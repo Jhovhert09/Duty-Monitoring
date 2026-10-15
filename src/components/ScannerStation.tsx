@@ -1,0 +1,683 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Html5Qrcode, Html5QrcodeCameraScanConfig } from 'html5-qrcode';
+import { Camera, CheckCircle2, AlertTriangle, RefreshCw, Upload, Keyboard, ShieldAlert, Sparkles, Volume2, VolumeX, Eye } from 'lucide-react';
+import { audioService } from '../services/audioService';
+import { attendanceService, formatDateDisplay, formatTimeDisplay } from '../services/attendanceService';
+import { rosterService } from '../services/rosterService';
+import { ScanResult, Scholar } from '../types';
+
+interface ScannerStationProps {
+  onOpenAdmin: () => void;
+}
+
+export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) => {
+  // Live Clock
+  const [currentTime, setCurrentTime] = useState(new Date());
+  
+  // Camera state
+  const [cameraActive, setCameraActive] = useState<boolean>(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [availableCameras, setAvailableCameras] = useState<{ id: string; label: string }[]>([]);
+  const [selectedCameraId, setSelectedCameraId] = useState<string>('');
+  const [isInitializing, setIsInitializing] = useState<boolean>(true);
+  
+  // Audio state
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+
+  // Scan Alert State
+  const [activeAlert, setActiveAlert] = useState<ScanResult | null>(null);
+  const [alertError, setAlertError] = useState<string | null>(null);
+  const [countdown, setCountdown] = useState<number>(3);
+  const [isProcessing, setIsProcessing] = useState<boolean>(false);
+
+  // Test Simulator Drawer (Collapsible for easy desktop testing)
+  const [showTestDrawer, setShowTestDrawer] = useState<boolean>(false);
+  const [manualCodeInput, setManualCodeInput] = useState<string>('');
+  const [activeScholarsList, setActiveScholarsList] = useState<Scholar[]>([]);
+
+  const html5QrCodeRef = useRef<Html5Qrcode | null>(null);
+  const lastScannedCodeRef = useRef<string>('');
+  const lastScanTimestampRef = useRef<number>(0);
+  const alertTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const countdownIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Live Clock updater
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setCurrentTime(new Date());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Subscribe to real-time roster updates across all devices
+  useEffect(() => {
+    const unsubscribe = rosterService.subscribe((list) => {
+      setActiveScholarsList(list);
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  // Listen for hidden keyboard shortcut (Ctrl + Shift + A or Cmd + Shift + A)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
+        e.preventDefault();
+        onOpenAdmin();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onOpenAdmin]);
+
+  // Handle Scan Event
+  const handleDecodedCode = async (decodedText: string) => {
+    const now = Date.now();
+    // Debounce 3.5s for same code, or 1.5s for any scan while processing
+    if (
+      isProcessing ||
+      (decodedText === lastScannedCodeRef.current && now - lastScanTimestampRef.current < 3500) ||
+      now - lastScanTimestampRef.current < 1500
+    ) {
+      return;
+    }
+
+    lastScannedCodeRef.current = decodedText;
+    lastScanTimestampRef.current = now;
+    setIsProcessing(true);
+
+    try {
+      const result = await attendanceService.processScan(decodedText);
+
+      if (result.success && result.scholar) {
+        // Audio chime
+        if (soundEnabled) {
+          if (result.action === 'TIME IN') {
+            audioService.playTimeInChime();
+          } else {
+            audioService.playTimeOutChime();
+          }
+        }
+
+        setAlertError(null);
+        setActiveAlert(result);
+        setCountdown(3);
+
+        // Countdown interval for visual progress
+        if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
+        countdownIntervalRef.current = setInterval(() => {
+          setCountdown((prev) => {
+            if (prev <= 1) {
+              clearInterval(countdownIntervalRef.current!);
+              return 0;
+            }
+            return prev - 1;
+          });
+        }, 1000);
+
+        // Auto dismiss after 2.8 seconds
+        if (alertTimeoutRef.current) clearTimeout(alertTimeoutRef.current);
+        alertTimeoutRef.current = setTimeout(() => {
+          dismissAlert();
+        }, 2800);
+      } else {
+        // Unrecognized QR code
+        if (soundEnabled) {
+          audioService.playErrorTone();
+        }
+
+        setActiveAlert(null);
+        setAlertError(result.errorMessage || 'Invalid Scholar QR Code');
+        setCountdown(3);
+
+        if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
+        countdownIntervalRef.current = setInterval(() => {
+          setCountdown((prev) => {
+            if (prev <= 1) {
+              clearInterval(countdownIntervalRef.current!);
+              return 0;
+            }
+            return prev - 1;
+          });
+        }, 1000);
+
+        if (alertTimeoutRef.current) clearTimeout(alertTimeoutRef.current);
+        alertTimeoutRef.current = setTimeout(() => {
+          dismissAlert();
+        }, 3000);
+      }
+    } catch (err) {
+      console.error('Error during duty scan:', err);
+      if (soundEnabled) audioService.playErrorTone();
+      setAlertError('System network error while recording duty. Please try again.');
+      setIsProcessing(false);
+    }
+  };
+
+  const dismissAlert = () => {
+    setActiveAlert(null);
+    setAlertError(null);
+    setIsProcessing(false);
+    if (alertTimeoutRef.current) clearTimeout(alertTimeoutRef.current);
+    if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
+  };
+
+  // Start Camera
+  const startCamera = async (cameraIdToUse?: string) => {
+    try {
+      setIsInitializing(true);
+      setCameraError(null);
+
+      // Clean up existing instance if any
+      if (html5QrCodeRef.current) {
+        try {
+          if (html5QrCodeRef.current.isScanning) {
+            await html5QrCodeRef.current.stop();
+          }
+          await html5QrCodeRef.current.clear();
+        } catch {
+          // ignore cleanup error
+        }
+      }
+
+      const qrCode = new Html5Qrcode('qr-reader-kiosk');
+      html5QrCodeRef.current = qrCode;
+
+      // Query cameras
+      const devices = await Html5Qrcode.getCameras();
+      if (!devices || devices.length === 0) {
+        throw new Error('No camera devices detected on this station.');
+      }
+
+      setAvailableCameras(devices.map((d) => ({ id: d.id, label: d.label || `Camera ${d.id.slice(0, 5)}` })));
+
+      const targetCameraId = cameraIdToUse || selectedCameraId || devices[0].id;
+      setSelectedCameraId(targetCameraId);
+
+      const config: Html5QrcodeCameraScanConfig = {
+        fps: 15,
+        qrbox: { width: 300, height: 300 },
+        aspectRatio: 1.0,
+      };
+
+      await qrCode.start(
+        targetCameraId,
+        config,
+        (decodedText) => {
+          handleDecodedCode(decodedText);
+        },
+        () => {
+          // Frame error (no QR detected in frame) - normal, ignore
+        }
+      );
+
+      setCameraActive(true);
+      setIsInitializing(false);
+    } catch (err: unknown) {
+      console.warn('Camera initialization notice:', err);
+      const errMsg = err instanceof Error ? err.message : 'Unable to access camera.';
+      setCameraError(errMsg);
+      setCameraActive(false);
+      setIsInitializing(false);
+    }
+  };
+
+  // Stop Camera
+  const stopCamera = async () => {
+    if (html5QrCodeRef.current && html5QrCodeRef.current.isScanning) {
+      try {
+        await html5QrCodeRef.current.stop();
+      } catch (e) {
+        console.error('Error stopping camera', e);
+      }
+    }
+    setCameraActive(false);
+  };
+
+  useEffect(() => {
+    startCamera();
+    return () => {
+      stopCamera();
+      if (alertTimeoutRef.current) clearTimeout(alertTimeoutRef.current);
+      if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
+    };
+  }, []);
+
+  const handleCameraChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const newId = e.target.value;
+    setSelectedCameraId(newId);
+    await startCamera(newId);
+  };
+
+  // File Upload Scan (Alternative)
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const html5QrCode = new Html5Qrcode('qr-file-reader-temp');
+      const decoded = await html5QrCode.scanFile(file, true);
+      handleDecodedCode(decoded);
+    } catch {
+      handleDecodedCode('INVALID_TEST_CODE_FROM_FILE');
+    }
+    // reset file input
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  // Manual code submission
+  const handleManualSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualCodeInput.trim()) return;
+    handleDecodedCode(manualCodeInput.trim());
+    setManualCodeInput('');
+  };
+
+  return (
+    <div className="relative w-screen h-screen overflow-hidden bg-neutral-950 text-neutral-100 flex flex-col select-none font-sans">
+      {/* Hidden file input for file scan */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleFileUpload}
+        className="hidden"
+      />
+      <div id="qr-file-reader-temp" className="hidden" />
+
+      {/* TOP HEADER: Minimalist, clean station metadata (Zero logos or graphics as strictly required) */}
+      <header className="z-10 flex items-center justify-between px-6 py-4 border-b border-neutral-800/80 bg-neutral-950/90 backdrop-blur-md">
+        <div className="flex items-center gap-3">
+          <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+          <div>
+            <h1 className="text-sm font-semibold tracking-wider text-neutral-200 uppercase font-mono">
+              OSC Duty Scholar Attendance Station
+            </h1>
+            <p className="text-xs text-neutral-500 font-mono">
+              Station 01 • Frontline Operations
+            </p>
+          </div>
+        </div>
+
+        {/* Live Clock */}
+        <div className="text-right">
+          <div className="text-2xl font-bold font-mono tracking-tight text-neutral-100 tabular-nums">
+            {formatTimeDisplay(currentTime)}
+          </div>
+          <div className="text-xs text-neutral-400 font-mono tracking-wide">
+            {formatDateDisplay(currentTime)}
+          </div>
+        </div>
+      </header>
+
+      {/* MAIN VIEWPORT: Full-Screen Viewfinder */}
+      <main className="relative flex-1 flex flex-col items-center justify-center p-4 overflow-hidden">
+        {/* Camera Video Container */}
+        <div className="relative w-full max-w-xl aspect-square md:max-w-2xl rounded-2xl overflow-hidden border border-neutral-800 bg-neutral-900/60 shadow-2xl flex items-center justify-center">
+          {/* HTML5 QR Code Mount Target */}
+          <div
+            id="qr-reader-kiosk"
+            className="w-full h-full [&_video]:w-full [&_video]:h-full [&_video]:object-cover"
+          />
+
+          {/* Scanner Overlay Graphics: Targeting Brackets & Animated Laser */}
+          <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center p-8">
+            <div className="relative w-64 h-64 md:w-80 md:h-80 border-2 border-dashed border-emerald-500/30 rounded-2xl flex items-center justify-center transition-all duration-300">
+              {/* Corner brackets */}
+              <div className="absolute -top-1 -left-1 w-8 h-8 border-t-4 border-l-4 border-emerald-400 rounded-tl-lg" />
+              <div className="absolute -top-1 -right-1 w-8 h-8 border-t-4 border-r-4 border-emerald-400 rounded-tr-lg" />
+              <div className="absolute -bottom-1 -left-1 w-8 h-8 border-b-4 border-l-4 border-emerald-400 rounded-bl-lg" />
+              <div className="absolute -bottom-1 -right-1 w-8 h-8 border-b-4 border-r-4 border-emerald-400 rounded-br-lg" />
+
+              {/* Animated Laser Bar */}
+              <div className="absolute left-3 right-3 h-0.5 bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_12px_rgba(52,211,153,0.8)] animate-pulse"
+                style={{
+                  animation: 'scannerLaser 2.2s ease-in-out infinite alternate',
+                }}
+              />
+
+              <div className="text-center px-4 py-2 rounded-lg bg-neutral-950/80 border border-neutral-800 text-xs font-mono text-neutral-300 tracking-wider">
+                Position Duty QR Code within Frame
+              </div>
+            </div>
+          </div>
+
+          {/* Camera Error / Fallback State */}
+          {(!cameraActive || cameraError) && !isInitializing && (
+            <div className="absolute inset-0 bg-neutral-950/90 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center z-10">
+              <Camera className="w-12 h-12 text-neutral-500 mb-3" />
+              <h3 className="text-base font-semibold text-neutral-200 mb-1">
+                Camera Feed Unavailable
+              </h3>
+              <p className="text-xs text-neutral-400 max-w-sm mb-4">
+                {cameraError || 'Camera permissions are restricted or no video capture device was detected.'}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => startCamera()}
+                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold tracking-wide transition-colors flex items-center gap-2 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Retry Camera
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-4 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold tracking-wide transition-colors flex items-center gap-2 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Scan QR from Image
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowTestDrawer(true)}
+                  className="px-4 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-emerald-400 text-xs font-semibold tracking-wide transition-colors flex items-center gap-2 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Quick Simulator
+                </button>
+              </div>
+            </div>
+          )}
+
+          {isInitializing && (
+            <div className="absolute inset-0 bg-neutral-950/80 flex items-center justify-center z-10">
+              <div className="flex items-center gap-3 text-neutral-300 text-sm font-mono">
+                <RefreshCw className="w-4 h-4 animate-spin text-emerald-400" />
+                Initializing Station Scanner...
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Viewfinder Bottom Controls (Clean and Minimalist) */}
+        <div className="mt-4 flex items-center gap-3 z-10">
+          {availableCameras.length > 1 && (
+            <select
+              value={selectedCameraId}
+              onChange={handleCameraChange}
+              className="bg-neutral-900 border border-neutral-800 text-neutral-300 text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-emerald-500 font-mono"
+            >
+              {availableCameras.map((cam) => (
+                <option key={cam.id} value={cam.id}>
+                  {cam.label}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setSoundEnabled(!soundEnabled)}
+            title={soundEnabled ? 'Mute audio chime' : 'Enable audio chime'}
+            className="p-2 rounded-lg bg-neutral-900/90 border border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer"
+          >
+            {soundEnabled ? <Volume2 className="w-4 h-4 text-emerald-400" /> : <VolumeX className="w-4 h-4 text-neutral-500" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            title="Scan QR Code from saved image"
+            className="p-2 rounded-lg bg-neutral-900/90 border border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer"
+          >
+            <Upload className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowTestDrawer(!showTestDrawer)}
+            title="Open Simulator & Manual Duty Logger"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900/90 border border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-neutral-200 text-xs font-mono transition-colors cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <span>Simulate / Test</span>
+          </button>
+        </div>
+      </main>
+
+      {/* FOOTER BAR: Kiosk operational status with hidden hotspot */}
+      <footer className="z-10 flex items-center justify-between px-6 py-3 border-t border-neutral-800/80 bg-neutral-950/90 text-xs font-mono text-neutral-500">
+        <div className="flex items-center gap-2">
+          <span>OSC Front Desk Kiosk</span>
+          <span>•</span>
+          <span>Hold QR steady to record attendance</span>
+        </div>
+
+        {/* HIDDEN HOTSPOT ACCESS: Clicking the bottom-right status dot/indicator opens admin portal */}
+        <button
+          type="button"
+          onClick={onOpenAdmin}
+          title="System Status Indicator"
+          aria-label="Admin Portal Hotspot"
+          className="group flex items-center gap-2 text-neutral-500 hover:text-neutral-400 transition-colors cursor-pointer focus:outline-none"
+        >
+          <span className="w-2 h-2 rounded-full bg-emerald-500/80 group-hover:bg-emerald-400 group-hover:ring-2 group-hover:ring-emerald-500/30 transition-all" />
+          <span className="text-[11px] tracking-wide text-neutral-600 group-hover:text-neutral-400">
+            Station Online
+          </span>
+        </button>
+      </footer>
+
+      {/* ======================================================== */}
+      {/* INSTANT FULL-SCREEN VISUAL ALERT (GREEN FOR SUCCESS)       */}
+      {/* Displays: Scholar Name, Action (TIME IN/OUT), Timestamp  */}
+      {/* Auto-dismisses in 2-3 seconds                            */}
+      {/* ======================================================== */}
+      {activeAlert && activeAlert.scholar && (
+        <div
+          onClick={dismissAlert}
+          className={`fixed inset-0 z-50 flex flex-col items-center justify-center p-6 transition-all duration-300 cursor-pointer ${
+            activeAlert.action === 'TIME IN'
+              ? 'bg-emerald-950/95 text-emerald-100 border-8 border-emerald-500'
+              : 'bg-teal-950/95 text-teal-100 border-8 border-teal-500'
+          }`}
+          style={{ animation: 'fadeInScale 0.25s cubic-bezier(0.16, 1, 0.3, 1)' }}
+        >
+          {/* Top Progress countdown */}
+          <div className="absolute top-6 right-6 flex items-center gap-2 text-xs font-mono opacity-80">
+            <span>Resetting in {countdown}s</span>
+            <div className="w-6 h-6 rounded-full border-2 border-white/40 border-t-white animate-spin" />
+          </div>
+
+          <div className="max-w-2xl w-full flex flex-col items-center text-center space-y-6">
+            {/* Visual Icon */}
+            <div className="w-24 h-24 rounded-full bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center shadow-2xl">
+              <CheckCircle2 className="w-14 h-14 text-white" />
+            </div>
+
+            {/* ACTION RECORDED: HIGH VISUAL PROMINENCE */}
+            <div className="space-y-2">
+              <span className="inline-block px-5 py-1.5 rounded-full text-sm font-bold tracking-widest font-mono uppercase bg-white/20 text-white backdrop-blur-sm border border-white/30">
+                DUTY ATTENDANCE RECORDED
+              </span>
+              <h2 className="text-5xl md:text-7xl font-extrabold tracking-tight text-white font-mono drop-shadow-md">
+                {activeAlert.action}
+              </h2>
+            </div>
+
+            {/* SCHOLAR NAME & DETAILS */}
+            <div className="space-y-2 pt-2 border-t border-white/20 w-full max-w-md">
+              <div className="text-3xl md:text-4xl font-bold text-white tracking-wide">
+                {activeAlert.scholar.name}
+              </div>
+              <div className="text-sm md:text-base font-mono text-white/80">
+                Student ID: <span className="font-semibold text-white">{activeAlert.scholar.studentId}</span>
+              </div>
+              <div className="text-xs md:text-sm font-mono text-white/70">
+                {activeAlert.scholar.assignedShift} • {activeAlert.scholar.unit}
+              </div>
+            </div>
+
+            {/* DURATION IF TIME OUT */}
+            {activeAlert.action === 'TIME OUT' && activeAlert.durationDisplay && (
+              <div className="px-6 py-2.5 rounded-xl bg-white/15 border border-white/25 text-white font-mono text-base md:text-lg">
+                Duty Duration: <span className="font-bold">{activeAlert.durationDisplay}</span>
+              </div>
+            )}
+
+            {/* EXACT TIMESTAMP & DATE */}
+            <div className="pt-2 text-center">
+              <div className="text-2xl md:text-3xl font-extrabold font-mono text-white tracking-wider tabular-nums">
+                {activeAlert.timeDisplay}
+              </div>
+              <div className="text-sm font-mono text-white/80 mt-1">
+                {activeAlert.dateDisplay}
+              </div>
+            </div>
+
+            <p className="text-xs font-mono text-white/60 pt-4">
+              Tap anywhere to dismiss immediately
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* RED WARNING BANNER FOR UNRECOGNIZED / INVALID QR CODE     */}
+      {/* ======================================================== */}
+      {alertError && (
+        <div
+          onClick={dismissAlert}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center p-6 bg-red-950/95 text-red-100 border-8 border-red-600 transition-all duration-300 cursor-pointer"
+          style={{ animation: 'fadeInScale 0.25s cubic-bezier(0.16, 1, 0.3, 1)' }}
+        >
+          <div className="max-w-lg w-full flex flex-col items-center text-center space-y-5">
+            <div className="w-20 h-20 rounded-full bg-red-900/60 border border-red-500/40 flex items-center justify-center shadow-xl">
+              <AlertTriangle className="w-12 h-12 text-red-400" />
+            </div>
+
+            <div className="space-y-1">
+              <span className="inline-block px-4 py-1 rounded-full text-xs font-bold tracking-widest font-mono uppercase bg-red-900/80 text-red-200 border border-red-700">
+                SCAN VERIFICATION FAILED
+              </span>
+              <h2 className="text-3xl md:text-4xl font-extrabold font-mono tracking-tight text-white">
+                Invalid Scholar QR Code
+              </h2>
+            </div>
+
+            <p className="text-sm md:text-base text-red-200/90 font-mono bg-red-900/40 px-5 py-3 rounded-xl border border-red-800/80">
+              {alertError}
+            </p>
+
+            <div className="text-xs font-mono text-red-300/70 pt-2">
+              Please present your official OSC Duty Scholar QR Card or contact the desk supervisor.
+            </div>
+
+            <div className="text-[11px] font-mono text-red-400/50 pt-3">
+              Resetting scanner in {countdown}s (Tap to dismiss)
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* TEST SIMULATOR DRAWER (Collapsible)                      */}
+      {/* Allows testing without webcam or physical QR printout    */}
+      {/* ======================================================== */}
+      {showTestDrawer && (
+        <div className="fixed inset-y-0 right-0 z-40 w-full max-w-md bg-neutral-900/95 border-l border-neutral-800 shadow-2xl p-6 flex flex-col backdrop-blur-xl animate-in slide-in-from-right duration-200">
+          <div className="flex items-center justify-between pb-4 border-b border-neutral-800">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-emerald-400" />
+              <h3 className="text-sm font-semibold text-neutral-100 font-mono">
+                Scanner Test Simulator
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowTestDrawer(false)}
+              className="text-neutral-400 hover:text-neutral-200 text-xs px-2 py-1 rounded bg-neutral-800 cursor-pointer font-mono"
+            >
+              Close
+            </button>
+          </div>
+
+          <p className="text-xs text-neutral-400 my-3 font-mono">
+            Test immediate duty logging without needing a physical camera or printed QR badge:
+          </p>
+
+          {/* Quick 1-Click Scholar Scan Simulator */}
+          <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+            <label className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase font-mono">
+              Registered Duty Scholars (Click to Simulate Scan)
+            </label>
+            {activeScholarsList.map((scholar) => (
+              <div
+                key={scholar.id}
+                className="p-3 rounded-xl bg-neutral-950/80 border border-neutral-800 hover:border-emerald-500/50 transition-all flex items-center justify-between group"
+              >
+                <div>
+                  <div className="text-xs font-semibold text-neutral-200 group-hover:text-emerald-400 transition-colors">
+                    {scholar.name}
+                  </div>
+                  <div className="text-[11px] text-neutral-500 font-mono">
+                    ID: {scholar.studentId} • {scholar.assignedShift.split(' ')[0]}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleDecodedCode(scholar.qrPayload);
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white text-xs font-mono transition-colors cursor-pointer"
+                >
+                  Simulate Scan
+                </button>
+              </div>
+            ))}
+
+            {/* Test Invalid QR */}
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => handleDecodedCode('SOME_RANDOM_UNAUTHORIZED_QR_CONTENT_999')}
+                className="w-full py-2 px-3 rounded-xl bg-red-950/40 border border-red-900/60 hover:bg-red-900/40 text-red-300 text-xs font-mono flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <ShieldAlert className="w-3.5 h-3.5" />
+                Simulate Invalid / Unknown QR Scan
+              </button>
+            </div>
+          </div>
+
+          {/* Manual String Payload Input */}
+          <form onSubmit={handleManualSubmit} className="pt-4 border-t border-neutral-800">
+            <label className="block text-[11px] text-neutral-400 font-mono mb-1.5">
+              Or manually feed raw QR payload / Student ID:
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={manualCodeInput}
+                onChange={(e) => setManualCodeInput(e.target.value)}
+                placeholder="e.g. 2024-10821"
+                className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-1.5 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
+              />
+              <button
+                type="submit"
+                className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono rounded-lg transition-colors cursor-pointer"
+              >
+                Feed
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Laser beam animation styles */}
+      <style>{`
+        @keyframes scannerLaser {
+          0% { top: 12px; }
+          100% { top: calc(100% - 14px); }
+        }
+        @keyframes fadeInScale {
+          0% { opacity: 0; transform: scale(0.96); }
+          100% { opacity: 1; transform: scale(1); }
+        }
+      `}</style>
+    </div>
+  );
+};

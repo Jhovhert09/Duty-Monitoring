@@ -1,0 +1,58 @@
+export type DutyAction = 'TIME IN' | 'TIME OUT';
+
+export type ShiftType = 
+  | 'Morning Shift (08:00 - 12:00)'
+  | 'Afternoon Shift (13:00 - 17:00)'
+  | 'Evening Shift (17:00 - 20:00)'
+  | 'Flexible / Special Duty'
+  | string;
+
+export interface Scholar {
+  id: string; // e.g., "SCH-1001"
+  studentId: string; // e.g., "2024-10023"
+  name: string;
+  email: string;
+  phone?: string;
+  assignedShift: ShiftType;
+  unit: string; // e.g., "Media Production", "Public Information", "Press & Editorial"
+  active: boolean;
+  qrPayload: string;
+  createdAt: string;
+}
+
+export interface AttendanceLog {
+  id: string;
+  scholarId: string;
+  studentId: string;
+  scholarName: string;
+  action: DutyAction;
+  timestamp: string; // ISO string
+  date: string; // YYYY-MM-DD
+  timeDisplay: string; // e.g., "08:14:22 AM"
+  assignedShift: string;
+  durationMinutes?: number; // duration if action is TIME OUT
+  durationDisplay?: string; // e.g., "3h 45m"
+  method: 'QR_SCAN' | 'MANUAL_ENTRY' | 'ADMIN_OVERRIDE';
+  notes?: string;
+}
+
+export interface ScanResult {
+  success: boolean;
+  scholar?: Scholar;
+  action?: DutyAction;
+  timestamp?: string;
+  timeDisplay?: string;
+  dateDisplay?: string;
+  durationDisplay?: string;
+  log?: AttendanceLog;
+  errorMessage?: string;
+}
+
+export interface AttendanceFilter {
+  date: string; // 'all', 'today', 'yesterday', 'this-week', or 'YYYY-MM-DD'
+  customStartDate?: string;
+  customEndDate?: string;
+  scholarId: string; // 'all' or specific ID
+  action: 'all' | 'TIME IN' | 'TIME OUT';
+  searchQuery: string;
+}

@@ -1,0 +1,160 @@
+import React, { useEffect, useState } from 'react';
+import { X, Printer, ArrowLeft } from 'lucide-react';
+import { Scholar } from '../types';
+import { generateQRDataUrl } from '../utils/qrGenerator';
+
+interface BatchPrintBadgesProps {
+  scholars: Scholar[];
+  onClose: () => void;
+}
+
+export const BatchPrintBadges: React.FC<BatchPrintBadgesProps> = ({ scholars, onClose }) => {
+  const [qrMap, setQrMap] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState<boolean>(true);
+
+  useEffect(() => {
+    let active = true;
+    const generateAll = async () => {
+      setLoading(true);
+      const map: Record<string, string> = {};
+      for (const s of scholars) {
+        try {
+          map[s.id] = await generateQRDataUrl(s.qrPayload, { width: 280, margin: 1 });
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      if (active) {
+        setQrMap(map);
+        setLoading(false);
+      }
+    };
+    generateAll();
+    return () => {
+      active = false;
+    };
+  }, [scholars]);
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-neutral-900 overflow-y-auto flex flex-col font-sans">
+      {/* Top action toolbar (hidden during print) */}
+      <div className="print:hidden sticky top-0 z-10 flex items-center justify-between px-6 py-4 bg-neutral-950/90 border-b border-neutral-800 backdrop-blur-md">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-lg bg-neutral-800 text-neutral-300 hover:text-white transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <div>
+            <h2 className="text-sm font-bold text-neutral-100 font-mono tracking-wide uppercase">
+              Print All Scholar ID Cards & QR Badges
+            </h2>
+            <p className="text-xs text-neutral-400 font-mono">
+              Ready for physical duty card lanyard badge printing ({scholars.length} scholars)
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handlePrint}
+            disabled={loading}
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            Print All ({scholars.length} Badges)
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Badges Grid View */}
+      <div className="flex-1 p-6 flex flex-col items-center">
+        {loading ? (
+          <div className="py-20 text-center font-mono text-neutral-400 text-sm">
+            Rendering high-resolution QR codes for all duty scholars...
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 max-w-6xl w-full">
+            {scholars.map((scholar) => (
+              <div
+                key={scholar.id}
+                className="bg-white text-neutral-900 rounded-xl p-4 border border-neutral-300 shadow-md flex flex-col items-center text-center page-break-inside-avoid print:border-neutral-400 print:shadow-none"
+              >
+                {/* Header */}
+                <div className="w-full pb-2 border-b border-neutral-200">
+                  <div className="text-[10px] font-extrabold tracking-widest text-emerald-800 uppercase font-mono">
+                    OFFICE OF STRATEGIC COMMUNICATIONS
+                  </div>
+                  <div className="text-xs font-bold text-neutral-800">
+                    DUTY SCHOLAR ID
+                  </div>
+                </div>
+
+                {/* QR Code */}
+                <div className="my-3 p-1.5 bg-neutral-50 rounded-lg border border-neutral-200">
+                  {qrMap[scholar.id] ? (
+                    <img
+                      src={qrMap[scholar.id]}
+                      alt={`QR code for ${scholar.name}`}
+                      className="w-40 h-40 object-contain"
+                    />
+                  ) : (
+                    <div className="w-40 h-40 bg-neutral-200" />
+                  )}
+                </div>
+
+                {/* Scholar Details */}
+                <div className="w-full space-y-0.5">
+                  <div className="text-base font-bold text-neutral-900 leading-tight">
+                    {scholar.name}
+                  </div>
+                  <div className="text-xs font-mono font-semibold text-neutral-700">
+                    ID: {scholar.studentId}
+                  </div>
+                  <div className="text-[11px] font-medium text-emerald-700">
+                    {scholar.unit}
+                  </div>
+                  <div className="text-[10px] text-neutral-500 font-mono pt-0.5">
+                    {scholar.assignedShift}
+                  </div>
+                </div>
+
+                {/* Token ID */}
+                <div className="mt-2 pt-1.5 border-t border-neutral-200 w-full text-[9px] text-neutral-400 font-mono">
+                  Station Access Token • {scholar.id}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <style>{`
+        @media print {
+          body {
+            background-color: white !important;
+            color: black !important;
+          }
+          .page-break-inside-avoid {
+            break-inside: avoid;
+            page-break-inside: avoid;
+          }
+        }
+      `}</style>
+    </div>
+  );
+};

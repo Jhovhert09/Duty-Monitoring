@@ -1,0 +1,152 @@
+{
+  "entities": {
+    "Scholar": {
+      "title": "Scholar",
+      "description": "Duty scholar registered with the Office of Strategic Communications.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique scholar ID e.g. SCH-1001",
+          "maxLength": 64
+        },
+        "studentId": {
+          "type": "string",
+          "description": "University Student ID Number e.g. 2024-10821",
+          "maxLength": 64
+        },
+        "name": {
+          "type": "string",
+          "description": "Scholar full name",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "description": "Scholar institutional email address",
+          "maxLength": 128
+        },
+        "phone": {
+          "type": "string",
+          "description": "Contact telephone or mobile number",
+          "maxLength": 32
+        },
+        "assignedShift": {
+          "type": "string",
+          "description": "Duty shift assigned to the scholar",
+          "maxLength": 128
+        },
+        "unit": {
+          "type": "string",
+          "description": "OSC operational unit or division",
+          "maxLength": 128
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether scholar is authorized and actively scheduled for duty"
+        },
+        "qrPayload": {
+          "type": "string",
+          "description": "Encoded QR string payload for physical ID scan",
+          "maxLength": 512
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp when registered",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp when last modified",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "studentId", "name", "assignedShift", "unit", "active", "qrPayload"]
+    },
+    "AttendanceLog": {
+      "title": "AttendanceLog",
+      "description": "Recorded duty attendance scan or manual log entry.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique log record ID",
+          "maxLength": 128
+        },
+        "scholarId": {
+          "type": "string",
+          "description": "Foreign key to scholar ID",
+          "maxLength": 64
+        },
+        "studentId": {
+          "type": "string",
+          "description": "Student ID of the duty scholar",
+          "maxLength": 64
+        },
+        "scholarName": {
+          "type": "string",
+          "description": "Full name of the scholar",
+          "maxLength": 128
+        },
+        "action": {
+          "type": "string",
+          "enum": ["TIME IN", "TIME OUT"],
+          "description": "Duty logging action recorded"
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO timestamp of duty log",
+          "maxLength": 64
+        },
+        "date": {
+          "type": "string",
+          "description": "Date string in YYYY-MM-DD",
+          "maxLength": 32
+        },
+        "timeDisplay": {
+          "type": "string",
+          "description": "12-hour formatted time display string",
+          "maxLength": 32
+        },
+        "assignedShift": {
+          "type": "string",
+          "description": "Shift schedule of the scholar",
+          "maxLength": 128
+        },
+        "durationMinutes": {
+          "type": "number",
+          "description": "Computed shift duration in minutes if action is TIME OUT"
+        },
+        "durationDisplay": {
+          "type": "string",
+          "description": "Human readable duration e.g. 3h 45m",
+          "maxLength": 64
+        },
+        "method": {
+          "type": "string",
+          "description": "Method of logging e.g. QR_SCAN or MANUAL_ENTRY",
+          "maxLength": 32
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional notes or admin remarks",
+          "maxLength": 512
+        }
+      },
+      "required": ["id", "scholarId", "studentId", "scholarName", "action", "timestamp", "date", "timeDisplay", "assignedShift", "method"]
+    }
+  },
+  "firestore": {
+    "/scholars/{scholarId}": {
+      "schema": {
+        "$ref": "#/entities/Scholar"
+      },
+      "description": "Collection of all authorized duty scholars in the OSC roster."
+    },
+    "/attendance_logs/{logId}": {
+      "schema": {
+        "$ref": "#/entities/AttendanceLog"
+      },
+      "description": "Collection of all duty time-in and time-out attendance logs."
+    }
+  }
+}

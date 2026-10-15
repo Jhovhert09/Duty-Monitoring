@@ -1,0 +1,10 @@
+{
+  "name": "OSC Duty Scholar Attendance Station",
+  "description": "Automated QR code duty logging and scholar attendance management system for the Office of Strategic Communications.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,811 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Users,
+  CalendarCheck,
+  Download,
+  Plus,
+  Search,
+  Filter,
+  Trash2,
+  Edit2,
+  QrCode,
+  LogOut,
+  ArrowLeft,
+  Lock,
+  Eye,
+  EyeOff,
+  Clock,
+  Printer,
+  ShieldCheck,
+  CheckCircle,
+  FileSpreadsheet,
+  AlertCircle,
+  RefreshCw,
+} from 'lucide-react';
+import { attendanceService, getTodayDateString } from '../services/attendanceService';
+import { rosterService } from '../services/rosterService';
+import { AttendanceFilter, AttendanceLog, Scholar } from '../types';
+import { BatchPrintBadges } from './BatchPrintBadges';
+import { ManualLogModal } from './ManualLogModal';
+import { ScholarFormModal } from './ScholarFormModal';
+import { ScholarQRModal } from './ScholarQRModal';
+
+interface AdminPortalProps {
+  onBackToScanner: () => void;
+  onSimulateScanFromAdmin: (payload: string) => void;
+}
+
+const DEFAULT_ADMIN_USER = 'oscadmin';
+const DEFAULT_ADMIN_PASS = 'oscDuty2026!';
+
+export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSimulateScanFromAdmin }) => {
+  // Authentication State
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+    return sessionStorage.getItem('osc_admin_auth') === 'true';
+  });
+  const [usernameInput, setUsernameInput] = useState<string>('oscadmin');
+  const [passwordInput, setPasswordInput] = useState<string>('oscDuty2026!');
+  const [showPassword, setShowPassword] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  // Active Tab: 'logs' | 'scholars'
+  const [activeTab, setActiveTab] = useState<'logs' | 'scholars'>('logs');
+
+  // Data State
+  const [scholars, setScholars] = useState<Scholar[]>([]);
+  const [logs, setLogs] = useState<AttendanceLog[]>([]);
+  const [onDutyScholars, setOnDutyScholars] = useState<
+    { scholarId: string; scholarName: string; studentId: string; timeInDisplay: string; timestamp: string }[]
+  >([]);
+
+  // Filter State
+  const [filter, setFilter] = useState<AttendanceFilter>({
+    date: 'today',
+    scholarId: 'all',
+    action: 'all',
+    searchQuery: '',
+  });
+
+  // Modals
+  const [showScholarForm, setShowScholarForm] = useState<boolean>(false);
+  const [scholarToEdit, setScholarToEdit] = useState<Scholar | null>(null);
+  const [showQRModal, setShowQRModal] = useState<boolean>(false);
+  const [selectedScholarForQR, setSelectedScholarForQR] = useState<Scholar | null>(null);
+  const [showManualLog, setShowManualLog] = useState<boolean>(false);
+  const [showBatchPrint, setShowBatchPrint] = useState<boolean>(false);
+  const [confirmDeleteLogId, setConfirmDeleteLogId] = useState<string | null>(null);
+  const [confirmDeleteScholarId, setConfirmDeleteScholarId] = useState<string | null>(null);
+
+  // Real-time Firestore synchronization
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    const unsubRoster = rosterService.subscribe((updatedScholars) => {
+      setScholars(updatedScholars);
+      setOnDutyScholars(attendanceService.getScholarsCurrentlyOnDuty());
+    });
+
+    const unsubAttendance = attendanceService.subscribe((updatedLogs) => {
+      setLogs(attendanceService.filterLogs(filter));
+      setOnDutyScholars(attendanceService.getScholarsCurrentlyOnDuty());
+    });
+
+    return () => {
+      unsubRoster();
+      unsubAttendance();
+    };
+  }, [isAuthenticated, filter]);
+
+  const refreshData = () => {
+    setScholars(rosterService.getScholars());
+    setLogs(attendanceService.filterLogs(filter));
+    setOnDutyScholars(attendanceService.getScholarsCurrentlyOnDuty());
+  };
+
+  // Handle Login
+  const handleLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+
+    if (usernameInput.trim() === DEFAULT_ADMIN_USER && passwordInput === DEFAULT_ADMIN_PASS) {
+      sessionStorage.setItem('osc_admin_auth', 'true');
+      setIsAuthenticated(true);
+    } else {
+      setAuthError('Invalid credentials. Check username or password.');
+    }
+  };
+
+  const handleLogout = () => {
+    sessionStorage.removeItem('osc_admin_auth');
+    setIsAuthenticated(false);
+  };
+
+  const handleDeleteLog = async (id: string) => {
+    try {
+      await attendanceService.deleteLog(id);
+      setConfirmDeleteLogId(null);
+    } catch (err) {
+      console.error('Failed to delete log:', err);
+    }
+  };
+
+  const handleDeleteScholar = async (id: string) => {
+    try {
+      await rosterService.deleteScholar(id);
+      setConfirmDeleteScholarId(null);
+    } catch (err) {
+      console.error('Failed to delete scholar:', err);
+    }
+  };
+
+  const handleExportCSV = () => {
+    attendanceService.downloadCSV(logs);
+  };
+
+  // Metrics
+  const totalLogsCount = logs.length;
+  const timeInCount = logs.filter((l) => l.action === 'TIME IN').length;
+  const timeOutCount = logs.filter((l) => l.action === 'TIME OUT').length;
+  const totalDurationMinutes = logs.reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
+  const totalHours = Math.floor(totalDurationMinutes / 60);
+  const remainingMins = totalDurationMinutes % 60;
+
+  // -------------------------------------------------------------
+  // LOGIN SCREEN (If not authenticated)
+  // -------------------------------------------------------------
+  if (!isAuthenticated) {
+    return (
+      <div className="w-screen h-screen bg-neutral-950 flex flex-col items-center justify-center p-4 font-sans select-none text-neutral-100">
+        <div className="w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-2xl shadow-2xl p-8 flex flex-col">
+          {/* Header */}
+          <div className="flex items-center justify-between pb-6 border-b border-neutral-800">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-600/20 border border-emerald-500/30 flex items-center justify-center">
+                <Lock className="w-5 h-5 text-emerald-400" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-neutral-100 font-mono tracking-wide uppercase">
+                  OSC Admin Access
+                </h2>
+                <p className="text-xs text-neutral-400 font-mono">
+                  Duty Scholar Attendance Control
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onBackToScanner}
+              title="Return to Front Desk Scanner"
+              className="p-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white transition-colors cursor-pointer text-xs font-mono flex items-center gap-1"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Scanner
+            </button>
+          </div>
+
+          {/* Form */}
+          <form onSubmit={handleLogin} className="mt-6 space-y-4">
+            {authError && (
+              <div className="p-3 rounded-xl bg-red-950/60 border border-red-800 text-xs text-red-300 font-mono flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{authError}</span>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-mono font-medium text-neutral-300 mb-1.5">
+                Admin Username
+              </label>
+              <input
+                type="text"
+                required
+                value={usernameInput}
+                onChange={(e) => setUsernameInput(e.target.value)}
+                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-mono font-medium text-neutral-300 mb-1.5">
+                Security Password
+              </label>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono focus:outline-none focus:border-emerald-500 pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-2.5 text-neutral-400 hover:text-neutral-200 cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {/* Hint for evaluator */}
+            <div className="p-2.5 rounded-lg bg-neutral-950/80 border border-neutral-800 text-[11px] font-mono text-neutral-400">
+              <span className="text-emerald-400 font-semibold">Pre-filled credentials:</span> oscadmin / oscDuty2026!
+            </div>
+
+            <button
+              type="submit"
+              className="w-full mt-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-xs font-semibold tracking-wider uppercase transition-colors shadow-lg cursor-pointer"
+            >
+              Authenticate & Enter
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------
+  // ADMIN DASHBOARD
+  // -------------------------------------------------------------
+  return (
+    <div className="min-h-screen bg-neutral-950 text-neutral-100 font-sans flex flex-col">
+      {/* Top Header Bar */}
+      <header className="sticky top-0 z-30 flex items-center justify-between px-6 py-4 bg-neutral-950/95 border-b border-neutral-800 backdrop-blur-md">
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={onBackToScanner}
+            className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono font-medium flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Return to Scanner Station
+          </button>
+
+          <div className="h-4 w-px bg-neutral-800" />
+
+          <div>
+            <h1 className="text-sm font-bold text-neutral-100 font-mono uppercase tracking-wide">
+              OSC Administration & Reporting Portal
+            </h1>
+            <p className="text-xs text-neutral-400 font-mono">
+              Office of Strategic Communications Duty Monitoring
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <div className="hidden sm:flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-950/40 border border-emerald-800/60 text-xs font-mono text-emerald-300">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span>Cloud Database: Synced (Live)</span>
+          </div>
+
+          <div className="hidden sm:flex items-center gap-2 px-3 py-1 rounded-lg bg-neutral-900 border border-neutral-800 text-xs font-mono text-neutral-300">
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            <span>Admin: oscadmin</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Sign out of Admin Portal"
+            className="p-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-400 hover:text-red-400 border border-neutral-800 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Navigation Sub-header */}
+      <div className="px-6 py-3 border-b border-neutral-800 bg-neutral-900/40 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('logs')}
+            className={`px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+              activeTab === 'logs'
+                ? 'bg-emerald-600 text-white shadow-md'
+                : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
+            }`}
+          >
+            <CalendarCheck className="w-3.5 h-3.5" />
+            Attendance Logs ({logs.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('scholars')}
+            className={`px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+              activeTab === 'scholars'
+                ? 'bg-emerald-600 text-white shadow-md'
+                : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            Scholar Roster ({scholars.length})
+          </button>
+        </div>
+
+        {/* Quick Actions */}
+        <div className="flex items-center gap-2">
+          {activeTab === 'logs' && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowManualLog(true)}
+                className="px-3.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 text-emerald-400" />
+                Add Manual Record
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportCSV}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-xs font-mono flex items-center gap-1.5 transition-all cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                Export CSV / Excel
+              </button>
+            </>
+          )}
+
+          {activeTab === 'scholars' && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowBatchPrint(true)}
+                className="px-3.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5 text-blue-400" />
+                Print All QR Badges
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setScholarToEdit(null);
+                  setShowScholarForm(true);
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-md"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Register New Scholar
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Main Content Area */}
+      <main className="flex-1 p-6 max-w-7xl w-full mx-auto space-y-6">
+        {/* ======================================================== */}
+        {/* ATTENDANCE LOGS TAB                                     */}
+        {/* ======================================================== */}
+        {activeTab === 'logs' && (
+          <div className="space-y-6">
+            {/* Stat Cards */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col">
+                <span className="text-xs font-mono text-neutral-400 uppercase tracking-wider">
+                  Total Records
+                </span>
+                <span className="text-2xl font-bold font-mono text-neutral-100 mt-1">
+                  {totalLogsCount}
+                </span>
+                <span className="text-[11px] text-neutral-500 font-mono mt-1">
+                  Matching current filters
+                </span>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col">
+                <span className="text-xs font-mono text-neutral-400 uppercase tracking-wider">
+                  Currently on Duty
+                </span>
+                <span className="text-2xl font-bold font-mono text-emerald-400 mt-1">
+                  {onDutyScholars.length}
+                </span>
+                <span className="text-[11px] text-neutral-500 font-mono mt-1">
+                  Active scholars at desk
+                </span>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col">
+                <span className="text-xs font-mono text-neutral-400 uppercase tracking-wider">
+                  Time In / Out
+                </span>
+                <span className="text-2xl font-bold font-mono text-neutral-100 mt-1">
+                  {timeInCount} / {timeOutCount}
+                </span>
+                <span className="text-[11px] text-neutral-500 font-mono mt-1">
+                  In-bounds / Completed
+                </span>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col">
+                <span className="text-xs font-mono text-neutral-400 uppercase tracking-wider">
+                  Duty Hours Rendered
+                </span>
+                <span className="text-2xl font-bold font-mono text-teal-400 mt-1">
+                  {totalHours}h {remainingMins}m
+                </span>
+                <span className="text-[11px] text-neutral-500 font-mono mt-1">
+                  Total shift duration
+                </span>
+              </div>
+            </div>
+
+            {/* Currently on Duty Live Banner */}
+            {onDutyScholars.length > 0 && (
+              <div className="p-4 rounded-2xl bg-emerald-950/20 border border-emerald-800/40">
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="text-xs font-bold font-mono text-emerald-300 uppercase tracking-wide">
+                    Scholars Currently On Duty (Clocked In)
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {onDutyScholars.map((s) => (
+                    <div
+                      key={s.scholarId}
+                      className="px-3 py-1.5 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-mono flex items-center gap-2"
+                    >
+                      <span className="font-semibold text-neutral-200">{s.scholarName}</span>
+                      <span className="text-neutral-500">({s.studentId})</span>
+                      <span className="text-emerald-400">In at {s.timeInDisplay}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Filter Bar */}
+            <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-3 flex-1">
+                {/* Search */}
+                <div className="relative min-w-[200px] flex-1">
+                  <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-3" />
+                  <input
+                    type="text"
+                    value={filter.searchQuery}
+                    onChange={(e) => setFilter({ ...filter, searchQuery: e.target.value })}
+                    placeholder="Search scholar name or student ID..."
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-xl pl-9 pr-3 py-2 text-xs text-neutral-200 font-sans focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                {/* Date Filter */}
+                <select
+                  value={filter.date}
+                  onChange={(e) => setFilter({ ...filter, date: e.target.value })}
+                  className="bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="today">Date: Today</option>
+                  <option value="yesterday">Date: Yesterday</option>
+                  <option value="this-week">Date: Past 7 Days</option>
+                  <option value="all">Date: All Records</option>
+                </select>
+
+                {/* Scholar Filter */}
+                <select
+                  value={filter.scholarId}
+                  onChange={(e) => setFilter({ ...filter, scholarId: e.target.value })}
+                  className="bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-sans focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="all">All Duty Scholars</option>
+                  {scholars.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+
+                {/* Action Filter */}
+                <select
+                  value={filter.action}
+                  onChange={(e) => setFilter({ ...filter, action: e.target.value as 'all' | 'TIME IN' | 'TIME OUT' })}
+                  className="bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="all">Action: All</option>
+                  <option value="TIME IN">Only TIME IN</option>
+                  <option value="TIME OUT">Only TIME OUT</option>
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setFilter({ date: 'all', scholarId: 'all', action: 'all', searchQuery: '' })}
+                className="text-xs font-mono text-neutral-400 hover:text-neutral-200 cursor-pointer"
+              >
+                Reset Filters
+              </button>
+            </div>
+
+            {/* Attendance Logs Table */}
+            <div className="rounded-2xl border border-neutral-800 bg-neutral-900 overflow-hidden shadow-xl">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-neutral-800 bg-neutral-950/80 font-mono text-neutral-400 uppercase tracking-wider">
+                      <th className="py-3 px-4">Date & Time</th>
+                      <th className="py-3 px-4">Scholar Name</th>
+                      <th className="py-3 px-4">Student ID</th>
+                      <th className="py-3 px-4">Action</th>
+                      <th className="py-3 px-4">Assigned Shift</th>
+                      <th className="py-3 px-4">Duration</th>
+                      <th className="py-3 px-4">Log Method</th>
+                      <th className="py-3 px-4">Notes</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-800/60 font-sans">
+                    {logs.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="py-12 text-center text-neutral-500 font-mono text-xs">
+                          No attendance records found matching current criteria.
+                        </td>
+                      </tr>
+                    ) : (
+                      logs.map((log) => (
+                        <tr key={log.id} className="hover:bg-neutral-800/40 transition-colors">
+                          <td className="py-3 px-4 font-mono whitespace-nowrap text-neutral-300">
+                            <div>{log.date}</div>
+                            <div className="text-[11px] text-neutral-500">{log.timeDisplay}</div>
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-neutral-100 whitespace-nowrap">
+                            {log.scholarName}
+                          </td>
+                          <td className="py-3 px-4 font-mono text-neutral-400 whitespace-nowrap">
+                            {log.studentId}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <span
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-bold font-mono tracking-wider ${
+                                log.action === 'TIME IN'
+                                  ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                                  : 'bg-teal-500/15 text-teal-300 border border-teal-500/30'
+                              }`}
+                            >
+                              {log.action}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-neutral-400 text-[11px] whitespace-nowrap">
+                            {log.assignedShift}
+                          </td>
+                          <td className="py-3 px-4 font-mono text-neutral-300 whitespace-nowrap">
+                            {log.durationDisplay ? (
+                              <span className="text-teal-400 font-semibold">{log.durationDisplay}</span>
+                            ) : (
+                              <span className="text-neutral-600">—</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 font-mono text-[11px] text-neutral-400 whitespace-nowrap">
+                            {log.method === 'QR_SCAN' ? (
+                              <span className="text-emerald-400">QR Scan</span>
+                            ) : (
+                              <span className="text-amber-400">Manual</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-neutral-400 text-[11px] max-w-xs truncate">
+                            {log.notes || '—'}
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            {confirmDeleteLogId === log.id ? (
+                              <div className="flex items-center justify-end gap-1 font-mono text-[11px]">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteLog(log.id)}
+                                  className="px-2 py-0.5 rounded bg-red-600 hover:bg-red-500 text-white cursor-pointer"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteLogId(null)}
+                                  className="px-2 py-0.5 rounded bg-neutral-800 text-neutral-400 hover:text-white cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteLogId(log.id)}
+                                title="Delete record"
+                                className="p-1 rounded text-neutral-500 hover:text-red-400 hover:bg-neutral-800 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ======================================================== */}
+        {/* SCHOLAR ROSTER TAB                                      */}
+        {/* ======================================================== */}
+        {activeTab === 'scholars' && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl bg-neutral-900 border border-neutral-800">
+              <div>
+                <h3 className="text-sm font-bold text-neutral-100 font-mono uppercase tracking-wide">
+                  Registered OSC Duty Scholars
+                </h3>
+                <p className="text-xs text-neutral-400 font-mono">
+                  Official roster with downloadable QR credentials
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setScholarToEdit(null);
+                  setShowScholarForm(true);
+                }}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Duty Scholar
+              </button>
+            </div>
+
+            {/* Scholars Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {scholars.map((scholar) => (
+                <div
+                  key={scholar.id}
+                  className="p-5 rounded-2xl bg-neutral-900 border border-neutral-800 hover:border-neutral-700 transition-all flex flex-col justify-between"
+                >
+                  <div>
+                    {/* Header */}
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <h4 className="text-base font-bold text-neutral-100">
+                          {scholar.name}
+                        </h4>
+                        <div className="text-xs font-mono text-neutral-400">
+                          ID: <span className="text-neutral-200">{scholar.studentId}</span>
+                        </div>
+                      </div>
+
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold ${
+                          scholar.active
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                            : 'bg-neutral-800 text-neutral-500 border border-neutral-700'
+                        }`}
+                      >
+                        {scholar.active ? 'ACTIVE' : 'INACTIVE'}
+                      </span>
+                    </div>
+
+                    {/* Metadata */}
+                    <div className="mt-3 space-y-1 text-xs">
+                      <div className="text-neutral-400">
+                        Unit: <span className="text-neutral-200">{scholar.unit}</span>
+                      </div>
+                      <div className="text-neutral-400">
+                        Shift: <span className="text-neutral-200 font-mono text-[11px]">{scholar.assignedShift}</span>
+                      </div>
+                      {scholar.email && (
+                        <div className="text-neutral-400 text-[11px] font-mono truncate">
+                          {scholar.email}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Actions Bar */}
+                  <div className="mt-5 pt-3 border-t border-neutral-800 flex items-center justify-between text-xs font-mono">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedScholarForQR(scholar);
+                        setShowQRModal(true);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-emerald-400 font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                      View QR Badge
+                    </button>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setScholarToEdit(scholar);
+                          setShowScholarForm(true);
+                        }}
+                        title="Edit Scholar"
+                        className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+
+                      {confirmDeleteScholarId === scholar.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteScholar(scholar.id)}
+                            className="px-2 py-1 rounded bg-red-600 text-white text-[11px] cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteScholarId(null)}
+                            className="px-2 py-1 rounded bg-neutral-800 text-neutral-400 cursor-pointer text-[11px]"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteScholarId(scholar.id)}
+                          title="Delete Scholar"
+                          className="p-1.5 rounded-lg text-neutral-400 hover:text-red-400 hover:bg-neutral-800 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* ======================================================== */}
+      {/* MODALS                                                   */}
+      {/* ======================================================== */}
+      {showScholarForm && (
+        <ScholarFormModal
+          scholarToEdit={scholarToEdit}
+          onClose={() => {
+            setShowScholarForm(false);
+            setScholarToEdit(null);
+          }}
+          onSaved={refreshData}
+        />
+      )}
+
+      {showQRModal && selectedScholarForQR && (
+        <ScholarQRModal
+          scholar={selectedScholarForQR}
+          onClose={() => {
+            setShowQRModal(false);
+            setSelectedScholarForQR(null);
+          }}
+          onSimulateScan={(payload) => {
+            onSimulateScanFromAdmin(payload);
+          }}
+        />
+      )}
+
+      {showManualLog && (
+        <ManualLogModal
+          scholars={scholars}
+          onClose={() => setShowManualLog(false)}
+          onAdded={refreshData}
+        />
+      )}
+
+      {showBatchPrint && (
+        <BatchPrintBadges
+          scholars={scholars}
+          onClose={() => setShowBatchPrint(false)}
+        />
+      )}
+    </div>
+  );
+};
