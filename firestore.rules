@@ -16,5 +16,10 @@ service cloud.firestore {
     match /attendance_logs/{logId} {
       allow read, write: if true;
     }
+
+    // Cross-device synchronization heartbeat and presence pings
+    match /system_sync/{docId} {
+      allow read, write: if true;
+    }
   }
 }

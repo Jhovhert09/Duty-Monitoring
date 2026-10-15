@@ -106,17 +106,12 @@ class AttendanceService {
             cloudLogs.push(d.data() as AttendanceLog);
           });
 
-          // Merge with any local logs that might not yet have synced
-          const logMap = new Map<string, AttendanceLog>();
-          this.logs.forEach((l) => logMap.set(l.id, l));
-          cloudLogs.forEach((l) => logMap.set(l.id, l));
-
-          const combined = Array.from(logMap.values());
-          combined.sort(
+          // Cloud Firestore is the centralized single source of truth across all devices
+          cloudLogs.sort(
             (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
           );
 
-          this.logs = combined;
+          this.logs = cloudLogs;
           this.persistLocal();
           this.notifyListeners();
         },

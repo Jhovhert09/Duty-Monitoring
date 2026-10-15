@@ -155,19 +155,10 @@ class RosterService {
             cloudScholars.push(data);
           });
 
-          if (cloudScholars.length > 0) {
-            const idMap = new Map<string, Scholar>();
-            // Add defaults first
-            DEFAULT_SCHOLARS.forEach((s) => idMap.set(s.id, s));
-            // Cloud overwrites defaults with latest registered/edited scholars
-            cloudScholars.forEach((s) => idMap.set(s.id, s));
-
-            const combined = Array.from(idMap.values());
-            combined.sort((a, b) => a.name.localeCompare(b.name));
-            this.scholars = combined;
-            this.persistLocal();
-          }
-
+          // The centralized cloud Firestore database is the single source of truth across all devices
+          cloudScholars.sort((a, b) => a.name.localeCompare(b.name));
+          this.scholars = cloudScholars;
+          this.persistLocal();
           this.isInitialized = true;
           this.notifyListeners();
         },

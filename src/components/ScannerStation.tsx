@@ -13,11 +13,14 @@ import {
   VolumeX,
   FlipHorizontal,
   User,
+  Database,
+  Activity,
+  Clock,
 } from 'lucide-react';
 import { audioService } from '../services/audioService';
 import { attendanceService, formatDateDisplay, formatTimeDisplay } from '../services/attendanceService';
 import { rosterService } from '../services/rosterService';
-import { ScanResult, Scholar } from '../types';
+import { AttendanceLog, ScanResult, Scholar } from '../types';
 
 interface ScannerStationProps {
   onOpenAdmin: () => void;
@@ -46,8 +49,17 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
 
   // Test Simulator Drawer
   const [showTestDrawer, setShowTestDrawer] = useState<boolean>(false);
+  const [drawerTab, setDrawerTab] = useState<'simulator' | 'live-feed'>('simulator');
   const [manualCodeInput, setManualCodeInput] = useState<string>('');
   const [activeScholarsList, setActiveScholarsList] = useState<Scholar[]>([]);
+  const [recentLogs, setRecentLogs] = useState<AttendanceLog[]>([]);
+  const [activeOnDutyList, setActiveOnDutyList] = useState<{
+    scholarId: string;
+    scholarName: string;
+    studentId: string;
+    timeInDisplay: string;
+    timestamp: string;
+  }[]>([]);
 
   const html5QrCodeRef = useRef<Html5Qrcode | null>(null);
   const lastScannedCodeRef = useRef<string>('');
@@ -68,6 +80,17 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
   useEffect(() => {
     const unsubscribe = rosterService.subscribe((list) => {
       setActiveScholarsList(list);
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  // Subscribe to real-time attendance logs across all devices
+  useEffect(() => {
+    const unsubscribe = attendanceService.subscribe((logs) => {
+      setRecentLogs(logs.slice(0, 15));
+      setActiveOnDutyList(attendanceService.getScholarsCurrentlyOnDuty());
     });
     return () => {
       unsubscribe();
@@ -344,7 +367,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
       />
       <div id="qr-file-reader-temp" className="hidden" />
 
-      {/* TOP HEADER: Minimalist, clean station metadata (Zero logos or graphics as strictly required) */}
+      {/* TOP HEADER: Minimalist, clean station metadata */}
       <header className="z-10 flex items-center justify-between px-6 py-4 border-b border-neutral-800/80 bg-neutral-950/90 backdrop-blur-md">
         <div className="flex items-center gap-3">
           <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -356,6 +379,17 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
               Station 01 • Office of Strategic Communications
             </p>
           </div>
+        </div>
+
+        {/* Central Cloud Database Shared System Indicator */}
+        <div className="hidden md:flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-neutral-900 border border-neutral-800 text-xs font-mono text-neutral-300">
+          <Database className="w-3.5 h-3.5 text-emerald-400" />
+          <span className="text-emerald-400 font-semibold">Central Database:</span>
+          <span>Live Synced</span>
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          <span className="text-[10px] text-neutral-400 bg-neutral-950 px-2 py-0.5 rounded-full border border-neutral-800">
+            {activeOnDutyList.length} Active on Duty
+          </span>
         </div>
 
         {/* Live Clock */}
@@ -653,15 +687,15 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
       )}
 
       {/* ======================================================== */}
-      {/* TEST / INSTANT SCANNER DRAWER (Collapsible)              */}
+      {/* TEST / INSTANT SCANNER & LIVE ACTIVITY DRAWER (Collapsible) */}
       {/* ======================================================== */}
       {showTestDrawer && (
         <div className="fixed inset-y-0 right-0 z-40 w-full max-w-md bg-neutral-900/95 border-l border-neutral-800 shadow-2xl p-6 flex flex-col backdrop-blur-xl animate-in slide-in-from-right duration-200">
           <div className="flex items-center justify-between pb-4 border-b border-neutral-800">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-emerald-400" />
+              <Database className="w-4 h-4 text-emerald-400" />
               <h3 className="text-sm font-semibold text-neutral-100 font-mono">
-                Instant Duty Logger & Simulator
+                Centralized Station Hub
               </h3>
             </div>
             <button
@@ -673,83 +707,176 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
             </button>
           </div>
 
-          <p className="text-xs text-neutral-400 my-3 font-mono">
-            Record attendance immediately by clicking any registered scholar or typing their Student ID:
-          </p>
-
-          {/* Quick 1-Click Scholar Scan Simulator */}
-          <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-            <label className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase font-mono">
-              Registered Duty Scholars
-            </label>
-            {activeScholarsList.map((scholar) => (
-              <div
-                key={scholar.id}
-                className="p-3 rounded-xl bg-neutral-950/80 border border-neutral-800 hover:border-emerald-500/50 transition-all flex items-center justify-between group"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-full overflow-hidden bg-neutral-900 border border-neutral-700 flex items-center justify-center shrink-0">
-                    {scholar.photoUrl ? (
-                      <img src={scholar.photoUrl} alt={scholar.name} className="w-full h-full object-cover" />
-                    ) : (
-                      <span className="text-xs font-bold text-emerald-400 font-mono">{scholar.name.charAt(0)}</span>
-                    )}
-                  </div>
-                  <div>
-                    <div className="text-xs font-semibold text-neutral-200 group-hover:text-emerald-400 transition-colors">
-                      {scholar.name}
-                    </div>
-                    <div className="text-[11px] text-neutral-500 font-mono">
-                      ID: {scholar.studentId} • {scholar.program || 'Scholar'}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleDecodedCode(scholar.qrPayload);
-                  }}
-                  className="px-2.5 py-1.5 rounded-md bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white text-xs font-mono font-medium transition-colors cursor-pointer"
-                >
-                  Log Duty
-                </button>
-              </div>
-            ))}
-
-            {/* Test Invalid QR */}
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => handleDecodedCode('SOME_RANDOM_UNAUTHORIZED_QR_CONTENT_999')}
-                className="w-full py-2 px-3 rounded-xl bg-red-950/40 border border-red-900/60 hover:bg-red-900/40 text-red-300 text-xs font-mono flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                <ShieldAlert className="w-3.5 h-3.5" />
-                Simulate Invalid / Unknown QR Scan
-              </button>
-            </div>
+          {/* Drawer Tabs */}
+          <div className="flex gap-2 my-3">
+            <button
+              type="button"
+              onClick={() => setDrawerTab('simulator')}
+              className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                drawerTab === 'simulator'
+                  ? 'bg-emerald-600 text-white shadow'
+                  : 'bg-neutral-950 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Instant Logger
+            </button>
+            <button
+              type="button"
+              onClick={() => setDrawerTab('live-feed')}
+              className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                drawerTab === 'live-feed'
+                  ? 'bg-emerald-600 text-white shadow'
+                  : 'bg-neutral-950 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
+              }`}
+            >
+              <Activity className="w-3.5 h-3.5" />
+              Live Stream ({recentLogs.length})
+            </button>
           </div>
 
-          {/* Manual String Payload / Student ID Input */}
-          <form onSubmit={handleManualSubmit} className="pt-4 border-t border-neutral-800">
-            <label className="block text-[11px] text-neutral-400 font-mono mb-1.5">
-              Or type/paste Student ID or QR Code payload:
-            </label>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={manualCodeInput}
-                onChange={(e) => setManualCodeInput(e.target.value)}
-                placeholder="e.g. 2024-10821"
-                className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-1.5 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
-              />
-              <button
-                type="submit"
-                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold rounded-lg transition-colors cursor-pointer"
-              >
-                Submit
-              </button>
+          {drawerTab === 'simulator' ? (
+            <>
+              <p className="text-xs text-neutral-400 mb-3 font-mono">
+                Record attendance immediately by clicking any registered scholar or typing their Student ID:
+              </p>
+
+              {/* Quick 1-Click Scholar Scan Simulator */}
+              <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+                <label className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase font-mono">
+                  Registered Duty Scholars ({activeScholarsList.length})
+                </label>
+                {activeScholarsList.map((scholar) => (
+                  <div
+                    key={scholar.id}
+                    className="p-3 rounded-xl bg-neutral-950/80 border border-neutral-800 hover:border-emerald-500/50 transition-all flex items-center justify-between group"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-full overflow-hidden bg-neutral-900 border border-neutral-700 flex items-center justify-center shrink-0">
+                        {scholar.photoUrl ? (
+                          <img src={scholar.photoUrl} alt={scholar.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <span className="text-xs font-bold text-emerald-400 font-mono">{scholar.name.charAt(0)}</span>
+                        )}
+                      </div>
+                      <div>
+                        <div className="text-xs font-semibold text-neutral-200 group-hover:text-emerald-400 transition-colors">
+                          {scholar.name}
+                        </div>
+                        <div className="text-[11px] text-neutral-500 font-mono">
+                          ID: {scholar.studentId} • {scholar.program || 'Scholar'}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleDecodedCode(scholar.qrPayload);
+                      }}
+                      className="px-2.5 py-1.5 rounded-md bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white text-xs font-mono font-medium transition-colors cursor-pointer"
+                    >
+                      Log Duty
+                    </button>
+                  </div>
+                ))}
+
+                {/* Test Invalid QR */}
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => handleDecodedCode('SOME_RANDOM_UNAUTHORIZED_QR_CONTENT_999')}
+                    className="w-full py-2 px-3 rounded-xl bg-red-950/40 border border-red-900/60 hover:bg-red-900/40 text-red-300 text-xs font-mono flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    Simulate Invalid / Unknown QR Scan
+                  </button>
+                </div>
+              </div>
+
+              {/* Manual String Payload / Student ID Input */}
+              <form onSubmit={handleManualSubmit} className="pt-4 border-t border-neutral-800">
+                <label className="block text-[11px] text-neutral-400 font-mono mb-1.5">
+                  Or type/paste Student ID or QR Code payload:
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={manualCodeInput}
+                    onChange={(e) => setManualCodeInput(e.target.value)}
+                    placeholder="e.g. 2024-10821"
+                    className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-1.5 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
+                  />
+                  <button
+                    type="submit"
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold rounded-lg transition-colors cursor-pointer"
+                  >
+                    Submit
+                  </button>
+                </div>
+              </form>
+            </>
+          ) : (
+            /* Real-Time Live Activity Feed synced from Cloud */
+            <div className="flex-1 flex flex-col overflow-hidden">
+              <div className="flex items-center justify-between text-xs font-mono text-neutral-400 mb-2">
+                <span>Recent Cloud Attendance Logs</span>
+                <span className="flex items-center gap-1.5 text-emerald-400 text-[11px]">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  Live Sync
+                </span>
+              </div>
+
+              <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+                {recentLogs.length === 0 ? (
+                  <div className="p-8 text-center text-xs font-mono text-neutral-500">
+                    No attendance logs recorded yet in cloud database.
+                  </div>
+                ) : (
+                  recentLogs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="p-3 rounded-xl bg-neutral-950/80 border border-neutral-800 flex items-center justify-between text-xs font-mono"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-full overflow-hidden bg-neutral-900 border border-neutral-700 flex items-center justify-center shrink-0">
+                          {log.photoUrl ? (
+                            <img src={log.photoUrl} alt={log.scholarName} className="w-full h-full object-cover" />
+                          ) : (
+                            <span className="text-xs font-bold text-emerald-400">{log.scholarName.charAt(0)}</span>
+                          )}
+                        </div>
+                        <div>
+                          <div className="font-semibold text-neutral-200">{log.scholarName}</div>
+                          <div className="text-[11px] text-neutral-500">
+                            {log.timeDisplay} • {log.date}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-right">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            log.action === 'TIME IN'
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                              : 'bg-teal-500/20 text-teal-300 border border-teal-500/30'
+                          }`}
+                        >
+                          {log.action}
+                        </span>
+                        {log.durationDisplay && (
+                          <div className="text-[10px] text-teal-400 mt-0.5">{log.durationDisplay}</div>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="mt-3 p-3 rounded-xl bg-neutral-950/90 border border-neutral-800 text-[11px] font-mono text-neutral-400">
+                <span className="text-emerald-400 font-semibold">Shared Central Database:</span> Synchronized across all connected browsers, tablets, and mobile stations in real-time.
+              </div>
             </div>
-          </form>
+          )}
         </div>
       )}
 

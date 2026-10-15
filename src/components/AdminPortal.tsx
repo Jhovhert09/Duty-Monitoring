@@ -21,9 +21,14 @@ import {
   FileSpreadsheet,
   AlertCircle,
   RefreshCw,
+  Database,
+  Radio,
+  Wifi,
+  Check,
 } from 'lucide-react';
 import { attendanceService, getTodayDateString } from '../services/attendanceService';
 import { rosterService } from '../services/rosterService';
+import { syncService, SyncPing } from '../services/syncService';
 import { AttendanceFilter, AttendanceLog, Scholar } from '../types';
 import { BatchPrintBadges } from './BatchPrintBadges';
 import { DutyHoursReport } from './DutyHoursReport';
@@ -77,6 +82,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const [confirmDeleteLogId, setConfirmDeleteLogId] = useState<string | null>(null);
   const [confirmDeleteScholarId, setConfirmDeleteScholarId] = useState<string | null>(null);
 
+  // Cross-device sync state
+  const [lastSyncPing, setLastSyncPing] = useState<SyncPing | null>(null);
+  const [isPinging, setIsPinging] = useState<boolean>(false);
+  const [syncSuccessMessage, setSyncSuccessMessage] = useState<string | null>(null);
+
   // Real-time Firestore synchronization
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -91,11 +101,33 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
       setOnDutyScholars(attendanceService.getScholarsCurrentlyOnDuty());
     });
 
+    const unsubSync = syncService.subscribe((ping) => {
+      setLastSyncPing(ping);
+      if (ping.senderDeviceId !== syncService.currentDeviceId) {
+        setSyncSuccessMessage(`Live ping received from ${ping.senderDeviceId}!`);
+        setTimeout(() => setSyncSuccessMessage(null), 4000);
+      }
+    });
+
     return () => {
       unsubRoster();
       unsubAttendance();
+      unsubSync();
     };
   }, [isAuthenticated, filter]);
+
+  const handleTestSyncPing = async () => {
+    setIsPinging(true);
+    try {
+      await syncService.sendTestPing();
+      setSyncSuccessMessage('Broadcasted sync ping to all connected devices!');
+      setTimeout(() => setSyncSuccessMessage(null), 3500);
+    } catch (err) {
+      console.error('Failed to send test ping:', err);
+    } finally {
+      setIsPinging(false);
+    }
+  };
 
   const refreshData = () => {
     setScholars(rosterService.getScholars());
@@ -408,6 +440,52 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
 
       {/* Main Content Area */}
       <main className="flex-1 p-6 max-w-7xl w-full mx-auto space-y-6">
+        {/* Central Cloud Database Real-Time Synchronization Card */}
+        <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-950/40 via-neutral-900 to-neutral-900 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-4 shadow-xl">
+          <div className="flex items-center gap-3.5">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+              <Database className="w-5 h-5 animate-pulse" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold font-mono uppercase tracking-wider text-emerald-300">
+                  Central Cloud Database Connected (Live Multi-Device Sync)
+                </span>
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+              </div>
+              <p className="text-xs text-neutral-400 font-mono mt-0.5">
+                Database: <span className="text-neutral-200">ai-studio-oscdutyscholarat-bef53089-5c76-43df-adf8-9a99491a3a03</span> • Device: <span className="text-emerald-400">{syncService.currentDeviceId}</span>
+              </p>
+              <p className="text-[11px] text-neutral-500 font-mono mt-0.5">
+                Any information added, edited, deleted, or scanned is instantly reflected across all browsers & devices.
+              </p>
+              {lastSyncPing && (
+                <p className="text-[10px] text-emerald-400/80 font-mono mt-1">
+                  Latest Cloud Activity: {lastSyncPing.message} ({new Date(lastSyncPing.timestamp).toLocaleTimeString()})
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {syncSuccessMessage && (
+              <span className="text-xs font-mono text-emerald-400 bg-emerald-950/60 px-3 py-1.5 rounded-xl border border-emerald-500/40 flex items-center gap-1.5">
+                <Check className="w-3.5 h-3.5" />
+                {syncSuccessMessage}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={handleTestSyncPing}
+              disabled={isPinging}
+              className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <Radio className="w-3.5 h-3.5 text-emerald-400" />
+              {isPinging ? 'Broadcasting...' : 'Broadcast Test Sync Ping'}
+            </button>
+          </div>
+        </div>
+
         {/* ======================================================== */}
         {/* ATTENDANCE LOGS TAB                                     */}
         {/* ======================================================== */}
