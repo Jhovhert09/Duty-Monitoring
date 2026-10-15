@@ -84,7 +84,7 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
             >
               {scholars.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} ({s.studentId}) - {s.assignedShift.split(' ')[0]}
+                  {s.name} ({s.studentId}) - {s.program || 'Duty Scholar'}
                 </option>
               ))}
             </select>

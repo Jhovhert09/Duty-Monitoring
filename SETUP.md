@@ -78,8 +78,13 @@ The supervisor interface is strictly hidden from the public station view:
 
 ### 3. Admin Features
 - **Attendance Logs Management**: Filter by date (Today, Yesterday, Last 7 Days, Custom range), scholar, and action. Live view of scholars currently on duty.
-- **CSV / Excel Export**: One-click download of attendance logs with timestamps, scholar names, student IDs, and shift durations.
-- **Scholar Roster Management**: Add new scholars, edit shift schedules, activate/deactivate, and auto-generate QR codes.
+- **Total Duty Hours Summary & Clearance Report**:
+  - Displays total accrued duty hours per scholar profile with hours, minutes, and decimal representation.
+  - Interactive period filters (All-Time, This Month, Past 7 Days, Today, Custom Date Range).
+  - Configurable semester duty hours goal (e.g. 50 hrs) with visual progress bar per scholar.
+  - Scholar shift history modal detailing every completed duty session with In/Out timestamps and durations.
+  - One-click **Export Duty Hours (CSV)** and **Print Official Clearance Report** formatted with official OSC supervisor sign-off lines.
+- **Scholar Roster Management**: Add new scholars with Full Name, ID Number, Program, and Profile Photo upload; auto-generate downloadable QR badges.
 - **ID Badge Production**: Download individual QR badges in PNG/SVG, or launch the "Batch Print All Badges" sheet for printing student ID lanyards.
 - **Test Simulator Drawer**: In the scanner view, click "Simulate / Test" to test duty logging without a physical camera or printed badge.
 

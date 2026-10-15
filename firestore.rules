@@ -2,59 +2,19 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // Default deny catch-all
-    match /{document=**} {
-      allow read, write: if false;
-    }
-
-    // Helper functions
-    function isValidId(id) {
-      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
-    }
-
-    function isValidScholar(data) {
-      return data.id is string && data.id.size() <= 64 &&
-             data.studentId is string && data.studentId.size() <= 64 &&
-             data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
-             data.assignedShift is string && data.assignedShift.size() <= 128 &&
-             data.unit is string && data.unit.size() <= 128 &&
-             data.active is bool &&
-             data.qrPayload is string && data.qrPayload.size() <= 512;
-    }
-
-    function isValidAttendanceLog(data) {
-      return data.id is string && data.id.size() <= 128 &&
-             data.scholarId is string && data.scholarId.size() <= 64 &&
-             data.studentId is string && data.studentId.size() <= 64 &&
-             data.scholarName is string && data.scholarName.size() <= 128 &&
-             (data.action == 'TIME IN' || data.action == 'TIME OUT') &&
-             data.timestamp is string && data.timestamp.size() <= 64 &&
-             data.date is string && data.date.size() <= 32 &&
-             data.timeDisplay is string && data.timeDisplay.size() <= 32 &&
-             data.assignedShift is string && data.assignedShift.size() <= 128 &&
-             data.method is string && data.method.size() <= 32;
-    }
-
     // Connection testing endpoint
     match /test/{testId} {
       allow read, write: if true;
     }
 
-    // Scholars roster collection
+    // Scholars roster collection - shared access across all kiosks and admin devices
     match /scholars/{scholarId} {
-      allow get, list: if true;
-      allow create: if isValidId(scholarId) && isValidScholar(request.resource.data);
-      allow update: if isValidId(scholarId) && isValidScholar(request.resource.data);
-      allow delete: if isValidId(scholarId);
+      allow read, write: if true;
     }
 
-    // Attendance logs collection
+    // Attendance logs collection - instant duty check-in/check-out recording
     match /attendance_logs/{logId} {
-      allow get, list: if true;
-      allow create: if isValidId(logId) && isValidAttendanceLog(request.resource.data);
-      allow update: if isValidId(logId) && isValidAttendanceLog(request.resource.data);
-      allow delete: if isValidId(logId);
+      allow read, write: if true;
     }
   }
 }

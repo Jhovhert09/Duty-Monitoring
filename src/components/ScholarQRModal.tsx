@@ -122,19 +122,26 @@ export const ScholarQRModal: React.FC<ScholarQRModalProps> = ({ scholar, onClose
               )}
             </div>
 
-            {/* Scholar Details */}
-            <div className="w-full space-y-1">
+            {/* Scholar Profile Photo & Details */}
+            <div className="w-full flex flex-col items-center space-y-1.5">
+              {scholar.photoUrl ? (
+                <div className="w-14 h-14 rounded-full overflow-hidden border-2 border-emerald-600 shadow-sm shrink-0 mb-1">
+                  <img
+                    src={scholar.photoUrl}
+                    alt={scholar.name}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              ) : null}
+
               <div className="text-lg font-bold text-neutral-900 leading-snug">
                 {scholar.name}
               </div>
               <div className="text-xs font-mono font-semibold text-neutral-700">
                 ID: {scholar.studentId}
               </div>
-              <div className="text-[11px] font-medium text-emerald-700 bg-emerald-50 py-0.5 px-2 rounded-full inline-block mt-1">
-                {scholar.unit}
-              </div>
-              <div className="text-[11px] text-neutral-500 font-mono pt-1">
-                {scholar.assignedShift}
+              <div className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 py-0.5 px-2.5 rounded-full inline-block">
+                {scholar.program || 'OSC Duty Scholar'}
               </div>
             </div>
 

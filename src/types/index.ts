@@ -11,13 +11,16 @@ export interface Scholar {
   id: string; // e.g., "SCH-1001"
   studentId: string; // e.g., "2024-10023"
   name: string;
-  email: string;
+  program: string; // e.g., "BS Development Communication"
+  photoUrl?: string; // base64 / URL for profile picture
+  email?: string;
   phone?: string;
-  assignedShift: ShiftType;
-  unit: string; // e.g., "Media Production", "Public Information", "Press & Editorial"
+  assignedShift?: string;
+  unit?: string;
   active: boolean;
   qrPayload: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface AttendanceLog {
@@ -25,11 +28,13 @@ export interface AttendanceLog {
   scholarId: string;
   studentId: string;
   scholarName: string;
+  program?: string;
+  photoUrl?: string;
   action: DutyAction;
   timestamp: string; // ISO string
   date: string; // YYYY-MM-DD
   timeDisplay: string; // e.g., "08:14:22 AM"
-  assignedShift: string;
+  assignedShift?: string;
   durationMinutes?: number; // duration if action is TIME OUT
   durationDisplay?: string; // e.g., "3h 45m"
   method: 'QR_SCAN' | 'MANUAL_ENTRY' | 'ADMIN_OVERRIDE';
@@ -55,4 +60,30 @@ export interface AttendanceFilter {
   scholarId: string; // 'all' or specific ID
   action: 'all' | 'TIME IN' | 'TIME OUT';
   searchQuery: string;
+}
+
+export interface ScholarDutySession {
+  logId: string;
+  date: string;
+  timeIn: string;
+  timeOut?: string;
+  durationMinutes: number;
+  durationDisplay: string;
+  method: string;
+  notes?: string;
+}
+
+export interface ScholarDutySummary {
+  scholarId: string;
+  studentId: string;
+  name: string;
+  program: string;
+  photoUrl?: string;
+  totalMinutes: number;
+  totalHoursDisplay: string;
+  decimalHours: number;
+  completedShiftsCount: number;
+  isCurrentlyOnDuty: boolean;
+  activeSince?: string;
+  sessions: ScholarDutySession[];
 }

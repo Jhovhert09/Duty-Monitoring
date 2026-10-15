@@ -15,8 +15,10 @@ interface DutyScholarRecord {
   id: string;
   studentId: string;
   name: string;
-  assignedShift: string;
-  unit: string;
+  program: string;
+  photoUrl?: string;
+  assignedShift?: string;
+  unit?: string;
   active: boolean;
   qrPayload: string;
 }
@@ -26,11 +28,13 @@ interface DutyAttendanceLog {
   scholarId: string;
   studentId: string;
   scholarName: string;
+  program?: string;
+  photoUrl?: string;
   action: 'TIME IN' | 'TIME OUT';
   timestamp: string;
   date: string;
   timeDisplay: string;
-  assignedShift: string;
+  assignedShift?: string;
   durationMinutes?: number;
   durationDisplay?: string;
   method: string;
@@ -42,6 +46,7 @@ const memoryScholars: DutyScholarRecord[] = [
     id: 'SCH-1001',
     studentId: '2024-10821',
     name: 'Sofia Reyes',
+    program: 'BA Communication Arts',
     assignedShift: 'Morning Shift (08:00 - 12:00)',
     unit: 'Media Production',
     active: true,
@@ -51,6 +56,7 @@ const memoryScholars: DutyScholarRecord[] = [
     id: 'SCH-1002',
     studentId: '2023-09412',
     name: 'Mark Anthony Santos',
+    program: 'BA Journalism',
     assignedShift: 'Morning Shift (08:00 - 12:00)',
     unit: 'Press & Editorial',
     active: true,
@@ -60,6 +66,7 @@ const memoryScholars: DutyScholarRecord[] = [
     id: 'SCH-1003',
     studentId: '2024-11005',
     name: 'Bea Beatrice Ramos',
+    program: 'BS Development Communication',
     assignedShift: 'Afternoon Shift (13:00 - 17:00)',
     unit: 'Social Media & Digital Assets',
     active: true,
@@ -84,7 +91,7 @@ app.get('/api/scholars', (_req: Request, res: Response) => {
 });
 
 app.post('/api/scholars', (req: Request, res: Response) => {
-  const { name, studentId, assignedShift, unit, active } = req.body;
+  const { name, studentId, program, photoUrl, active } = req.body;
   if (!name || !studentId) {
     return res.status(400).json({ error: 'Name and studentId are required' });
   }
@@ -101,8 +108,8 @@ app.post('/api/scholars', (req: Request, res: Response) => {
     id: nextId,
     studentId,
     name,
-    assignedShift: assignedShift || 'Flexible / Special Duty',
-    unit: unit || 'General Communications',
+    program: program || 'OSC Duty Scholar',
+    photoUrl,
     active: active ?? true,
     qrPayload,
   };

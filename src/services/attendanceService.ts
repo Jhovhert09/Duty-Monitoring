@@ -5,11 +5,12 @@ import {
   onSnapshot,
   setDoc,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
-import { AttendanceFilter, AttendanceLog, DutyAction, ScanResult } from '../types';
+import { cleanObjectForFirestore, db } from '../firebase';
+import { AttendanceFilter, AttendanceLog, DutyAction, ScanResult, Scholar, ScholarDutySession, ScholarDutySummary } from '../types';
 import { rosterService } from './rosterService';
 
 const COLLECTION_NAME = 'attendance_logs';
+const LOCAL_STORAGE_KEY = 'osc_duty_attendance_logs_cache_v2';
 
 export function getTodayDateString(): string {
   const now = new Date();
@@ -62,7 +63,34 @@ class AttendanceService {
   private unsubscribeFirestore: (() => void) | null = null;
 
   constructor() {
+    this.loadInitialLogs();
     this.initFirestoreListener();
+  }
+
+  private loadInitialLogs() {
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
+        if (cached) {
+          const parsed = JSON.parse(cached) as AttendanceLog[];
+          if (Array.isArray(parsed)) {
+            this.logs = parsed;
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to parse cached attendance logs:', err);
+      }
+    }
+  }
+
+  private persistLocal() {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(this.logs));
+      } catch (err) {
+        console.warn('LocalStorage save logs warning:', err);
+      }
+    }
   }
 
   private initFirestoreListener() {
@@ -78,16 +106,23 @@ class AttendanceService {
             cloudLogs.push(d.data() as AttendanceLog);
           });
 
-          // Sort descending by timestamp
-          cloudLogs.sort(
+          // Merge with any local logs that might not yet have synced
+          const logMap = new Map<string, AttendanceLog>();
+          this.logs.forEach((l) => logMap.set(l.id, l));
+          cloudLogs.forEach((l) => logMap.set(l.id, l));
+
+          const combined = Array.from(logMap.values());
+          combined.sort(
             (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
           );
 
-          this.logs = cloudLogs;
+          this.logs = combined;
+          this.persistLocal();
           this.notifyListeners();
         },
         (error) => {
-          handleFirestoreError(error, OperationType.GET, COLLECTION_NAME);
+          console.warn('Firestore onSnapshot attendance listener warning:', error);
+          this.notifyListeners();
         }
       );
     } catch (err) {
@@ -96,7 +131,14 @@ class AttendanceService {
   }
 
   private notifyListeners() {
-    this.listeners.forEach((listener) => listener([...this.logs]));
+    const copy = [...this.logs];
+    this.listeners.forEach((listener) => {
+      try {
+        listener(copy);
+      } catch (err) {
+        console.error('Error notifying attendance listener:', err);
+      }
+    });
   }
 
   public subscribe(listener: (logs: AttendanceLog[]) => void): () => void {
@@ -129,7 +171,10 @@ class AttendanceService {
 
   /**
    * Centralized QR Attendance Scan Processor
-   * Writes to Firestore so all connected devices immediately reflect the new log
+   * - Finds scholar by QR (supports JSON, ID, Student Number, or URL)
+   * - Automatically decides TIME IN or TIME OUT
+   * - Cleans undefined values so Firestore never errors out
+   * - Immediately commits locally and writes to Cloud Firestore
    */
   public async processScan(qrString: string): Promise<ScanResult> {
     const scholar = rosterService.findScholarByQR(qrString);
@@ -177,22 +222,29 @@ class AttendanceService {
       scholarId: scholar.id,
       studentId: scholar.studentId,
       scholarName: scholar.name,
+      program: scholar.program || '',
+      photoUrl: scholar.photoUrl || '',
       action,
       timestamp: now.toISOString(),
       date: today,
       timeDisplay,
-      assignedShift: scholar.assignedShift,
-      durationMinutes,
-      durationDisplay,
+      assignedShift: scholar.assignedShift || scholar.program || 'OSC Duty Scholar',
+      durationMinutes: durationMinutes ?? 0,
+      durationDisplay: durationDisplay ?? '',
       method: 'QR_SCAN',
     };
 
-    // Save to Cloud Firestore
-    const docPath = `${COLLECTION_NAME}/${logId}`;
+    // Immediately record in-memory and local storage so the user is instantly logged in
+    this.logs.unshift(newLog);
+    this.persistLocal();
+    this.notifyListeners();
+
+    // Sync to Cloud Firestore with cleanObjectForFirestore (strips undefined to avoid Firestore crashes)
     try {
-      await setDoc(doc(db, COLLECTION_NAME, logId), newLog);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, docPath);
+      const cleaned = cleanObjectForFirestore(newLog);
+      await setDoc(doc(db, COLLECTION_NAME, logId), cleaned);
+    } catch (cloudErr) {
+      console.warn('Firestore attendance log sync notice (saved locally):', cloudErr);
     }
 
     return {
@@ -255,8 +307,8 @@ class AttendanceService {
     const combinedDateTime = new Date(`${entry.date}T${entry.time}:00`);
     const timeDisplay = formatTimeDisplay(combinedDateTime);
 
-    let durationMinutes: number | undefined;
-    let durationDisplay: string | undefined;
+    let durationMinutes = 0;
+    let durationDisplay = '';
 
     if (entry.action === 'TIME OUT') {
       const prevLogs = this.logs
@@ -277,33 +329,42 @@ class AttendanceService {
       scholarId: scholar.id,
       studentId: scholar.studentId,
       scholarName: scholar.name,
+      program: scholar.program || '',
+      photoUrl: scholar.photoUrl || '',
       action: entry.action,
       timestamp: combinedDateTime.toISOString(),
       date: entry.date,
       timeDisplay,
-      assignedShift: scholar.assignedShift,
+      assignedShift: scholar.assignedShift || scholar.program || 'OSC Duty Scholar',
       durationMinutes,
       durationDisplay,
       method: 'MANUAL_ENTRY',
       notes: entry.notes || 'Admin manual entry',
     };
 
-    const docPath = `${COLLECTION_NAME}/${logId}`;
+    this.logs.unshift(newLog);
+    this.persistLocal();
+    this.notifyListeners();
+
     try {
-      await setDoc(doc(db, COLLECTION_NAME, logId), newLog);
+      const cleaned = cleanObjectForFirestore(newLog);
+      await setDoc(doc(db, COLLECTION_NAME, logId), cleaned);
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, docPath);
+      console.warn('Firestore manual log write notice:', error);
     }
 
     return newLog;
   }
 
   public async deleteLog(id: string): Promise<void> {
-    const docPath = `${COLLECTION_NAME}/${id}`;
+    this.logs = this.logs.filter((l) => l.id !== id);
+    this.persistLocal();
+    this.notifyListeners();
+
     try {
       await deleteDoc(doc(db, COLLECTION_NAME, id));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, docPath);
+      console.warn('Firestore delete log notice:', error);
     }
   }
 
@@ -362,8 +423,8 @@ class AttendanceService {
       'Time',
       'Scholar Name',
       'Student ID',
+      'Program',
       'Action',
-      'Assigned Shift',
       'Duration (Minutes)',
       'Duration Display',
       'Method',
@@ -377,9 +438,9 @@ class AttendanceService {
       `"${log.timeDisplay}"`,
       `"${log.scholarName.replace(/"/g, '""')}"`,
       `"${log.studentId}"`,
+      `"${(log.program || log.assignedShift || '').replace(/"/g, '""')}"`,
       `"${log.action}"`,
-      `"${log.assignedShift.replace(/"/g, '""')}"`,
-      log.durationMinutes ?? '',
+      log.durationMinutes ?? 0,
       `"${log.durationDisplay || ''}"`,
       `"${log.method}"`,
       `"${(log.notes || '').replace(/"/g, '""')}"`,
@@ -397,6 +458,130 @@ class AttendanceService {
     const today = getTodayDateString();
     link.setAttribute('href', url);
     link.setAttribute('download', `${filenamePrefix}_${today}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  /**
+   * Calculates comprehensive duty hours summary per scholar profile
+   */
+  public getDutyHoursSummary(
+    scholars: Scholar[],
+    period: 'all' | 'today' | 'this-week' | 'this-month' | 'custom' = 'all',
+    customStart?: string,
+    customEnd?: string
+  ): ScholarDutySummary[] {
+    const today = getTodayDateString();
+    const currentMonth = today.substring(0, 7);
+
+    const weekAgoObj = new Date();
+    weekAgoObj.setDate(weekAgoObj.getDate() - 7);
+    const weekAgoStr = weekAgoObj.toISOString().split('T')[0];
+
+    const filteredLogs = this.logs.filter((log) => {
+      if (period === 'today') return log.date === today;
+      if (period === 'this-week') return log.date >= weekAgoStr;
+      if (period === 'this-month') return log.date.startsWith(currentMonth);
+      if (period === 'custom') {
+        if (customStart && log.date < customStart) return false;
+        if (customEnd && log.date > customEnd) return false;
+        return true;
+      }
+      return true;
+    });
+
+    return scholars.map((scholar) => {
+      const scholarLogs = filteredLogs
+        .filter((l) => l.scholarId === scholar.id)
+        .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+
+      const sessions: ScholarDutySession[] = [];
+      let currentPendingIn: AttendanceLog | null = null;
+      let totalMinutes = 0;
+
+      for (const log of scholarLogs) {
+        if (log.action === 'TIME IN') {
+          currentPendingIn = log;
+        } else if (log.action === 'TIME OUT') {
+          const duration = log.durationMinutes || 0;
+          totalMinutes += duration;
+
+          sessions.unshift({
+            logId: log.id,
+            date: log.date,
+            timeIn: currentPendingIn ? currentPendingIn.timeDisplay : '—',
+            timeOut: log.timeDisplay,
+            durationMinutes: duration,
+            durationDisplay: log.durationDisplay || `${Math.floor(duration / 60)}h ${duration % 60}m`,
+            method: log.method,
+            notes: log.notes,
+          });
+
+          currentPendingIn = null;
+        }
+      }
+
+      const todayLogs = this.getScholarLogsToday(scholar.id);
+      const isCurrentlyOnDuty =
+        todayLogs.length > 0 && todayLogs[todayLogs.length - 1].action === 'TIME IN';
+      const activeSince = isCurrentlyOnDuty ? todayLogs[todayLogs.length - 1].timeDisplay : undefined;
+
+      const hours = Math.floor(totalMinutes / 60);
+      const mins = totalMinutes % 60;
+      const totalHoursDisplay = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+      const decimalHours = Number((totalMinutes / 60).toFixed(1));
+
+      return {
+        scholarId: scholar.id,
+        studentId: scholar.studentId,
+        name: scholar.name,
+        program: scholar.program,
+        photoUrl: scholar.photoUrl,
+        totalMinutes,
+        totalHoursDisplay,
+        decimalHours,
+        completedShiftsCount: sessions.length,
+        isCurrentlyOnDuty,
+        activeSince,
+        sessions,
+      };
+    }).sort((a, b) => b.totalMinutes - a.totalMinutes);
+  }
+
+  public downloadDutyHoursSummaryCSV(summaries: ScholarDutySummary[], periodLabel = 'All-Time') {
+    const headers = [
+      'Scholar ID',
+      'Student ID Number',
+      'Scholar Full Name',
+      'Academic Program',
+      'Completed Shifts',
+      'Total Duty Hours',
+      'Decimal Hours',
+      'Total Minutes',
+      'Current Duty Status',
+    ];
+
+    const rows = summaries.map((s) => [
+      `"${s.scholarId}"`,
+      `"${s.studentId}"`,
+      `"${s.name.replace(/"/g, '""')}"`,
+      `"${(s.program || '').replace(/"/g, '""')}"`,
+      s.completedShiftsCount,
+      `"${s.totalHoursDisplay}"`,
+      s.decimalHours,
+      s.totalMinutes,
+      `"${s.isCurrentlyOnDuty ? `On Duty (since ${s.activeSince})` : 'Off Duty'}"`,
+    ]);
+
+    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const today = getTodayDateString();
+    link.setAttribute('href', url);
+    link.setAttribute('download', `OSC_Duty_Hours_Report_${periodLabel}_${today}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

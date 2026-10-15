@@ -118,18 +118,20 @@ export const BatchPrintBadges: React.FC<BatchPrintBadgesProps> = ({ scholars, on
                 </div>
 
                 {/* Scholar Details */}
-                <div className="w-full space-y-0.5">
-                  <div className="text-base font-bold text-neutral-900 leading-tight">
+                <div className="w-full flex flex-col items-center space-y-1">
+                  {scholar.photoUrl ? (
+                    <div className="w-10 h-10 rounded-full overflow-hidden border border-emerald-600 mb-0.5">
+                      <img src={scholar.photoUrl} alt={scholar.name} className="w-full h-full object-cover" />
+                    </div>
+                  ) : null}
+                  <div className="text-sm font-bold text-neutral-900 leading-tight">
                     {scholar.name}
                   </div>
-                  <div className="text-xs font-mono font-semibold text-neutral-700">
+                  <div className="text-[11px] font-mono font-semibold text-neutral-700">
                     ID: {scholar.studentId}
                   </div>
-                  <div className="text-[11px] font-medium text-emerald-700">
-                    {scholar.unit}
-                  </div>
-                  <div className="text-[10px] text-neutral-500 font-mono pt-0.5">
-                    {scholar.assignedShift}
+                  <div className="text-[10px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full">
+                    {scholar.program || 'Duty Scholar'}
                   </div>
                 </div>
 

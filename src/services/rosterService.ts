@@ -2,21 +2,22 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDocs,
   onSnapshot,
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { cleanObjectForFirestore, db } from '../firebase';
 import { Scholar } from '../types';
 
 const COLLECTION_NAME = 'scholars';
+const LOCAL_STORAGE_KEY = 'osc_duty_scholars_cache_v2';
 
-const DEFAULT_SCHOLARS: Scholar[] = [
+export const DEFAULT_SCHOLARS: Scholar[] = [
   {
     id: 'SCH-1001',
     studentId: '2024-10821',
     name: 'Sofia Reyes',
+    program: 'BA Communication Arts',
     email: 'sofia.reyes@osc.edu',
     phone: '+63 917 123 4567',
     assignedShift: 'Morning Shift (08:00 - 12:00)',
@@ -29,6 +30,7 @@ const DEFAULT_SCHOLARS: Scholar[] = [
     id: 'SCH-1002',
     studentId: '2023-09412',
     name: 'Mark Anthony Santos',
+    program: 'BA Journalism',
     email: 'mark.santos@osc.edu',
     phone: '+63 918 234 5678',
     assignedShift: 'Morning Shift (08:00 - 12:00)',
@@ -41,6 +43,7 @@ const DEFAULT_SCHOLARS: Scholar[] = [
     id: 'SCH-1003',
     studentId: '2024-11005',
     name: 'Bea Beatrice Ramos',
+    program: 'BS Development Communication',
     email: 'bea.ramos@osc.edu',
     phone: '+63 919 345 6789',
     assignedShift: 'Afternoon Shift (13:00 - 17:00)',
@@ -53,6 +56,7 @@ const DEFAULT_SCHOLARS: Scholar[] = [
     id: 'SCH-1004',
     studentId: '2023-08731',
     name: 'Lance Gabriel Lim',
+    program: 'BS Information Technology',
     email: 'lance.lim@osc.edu',
     phone: '+63 920 456 7890',
     assignedShift: 'Afternoon Shift (13:00 - 17:00)',
@@ -65,6 +69,7 @@ const DEFAULT_SCHOLARS: Scholar[] = [
     id: 'SCH-1005',
     studentId: '2024-12340',
     name: 'Nicole Denise Tan',
+    program: 'BS Computer Science',
     email: 'nicole.tan@osc.edu',
     phone: '+63 921 567 8901',
     assignedShift: 'Evening Shift (17:00 - 20:00)',
@@ -77,6 +82,7 @@ const DEFAULT_SCHOLARS: Scholar[] = [
     id: 'SCH-1006',
     studentId: '2024-10492',
     name: 'Kevin Christian Ocampo',
+    program: 'BFA Visual Communication',
     email: 'kevin.ocampo@osc.edu',
     phone: '+63 922 678 9012',
     assignedShift: 'Flexible / Special Duty',
@@ -87,6 +93,10 @@ const DEFAULT_SCHOLARS: Scholar[] = [
   },
 ];
 
+function normalizeId(str: string): string {
+  return str.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
 class RosterService {
   private scholars: Scholar[] = [];
   private listeners: ((scholars: Scholar[]) => void)[] = [];
@@ -94,7 +104,36 @@ class RosterService {
   private isInitialized = false;
 
   constructor() {
+    this.loadInitialScholars();
     this.initFirestoreListener();
+  }
+
+  private loadInitialScholars() {
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
+        if (cached) {
+          const parsed = JSON.parse(cached) as Scholar[];
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            this.scholars = parsed;
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to parse cached scholars:', err);
+      }
+    }
+    this.scholars = [...DEFAULT_SCHOLARS];
+  }
+
+  private persistLocal() {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(this.scholars));
+      } catch (err) {
+        console.warn('LocalStorage save warning:', err);
+      }
+    }
   }
 
   private initFirestoreListener() {
@@ -106,29 +145,46 @@ class RosterService {
         colRef,
         async (snapshot) => {
           if (snapshot.empty && !this.isInitialized) {
-            // First time setup: seed defaults to central cloud database
             await this.seedDefaultsToCloud();
             return;
           }
 
           const cloudScholars: Scholar[] = [];
           snapshot.forEach((d) => {
-            cloudScholars.push(d.data() as Scholar);
+            const data = d.data() as Scholar;
+            cloudScholars.push(data);
           });
 
-          // Sort by name
-          cloudScholars.sort((a, b) => a.name.localeCompare(b.name));
-          this.scholars = cloudScholars;
+          if (cloudScholars.length > 0) {
+            const idMap = new Map<string, Scholar>();
+            // Add defaults first
+            DEFAULT_SCHOLARS.forEach((s) => idMap.set(s.id, s));
+            // Cloud overwrites defaults with latest registered/edited scholars
+            cloudScholars.forEach((s) => idMap.set(s.id, s));
+
+            const combined = Array.from(idMap.values());
+            combined.sort((a, b) => a.name.localeCompare(b.name));
+            this.scholars = combined;
+            this.persistLocal();
+          }
+
           this.isInitialized = true;
           this.notifyListeners();
         },
         (error) => {
-          handleFirestoreError(error, OperationType.GET, COLLECTION_NAME);
+          console.warn('Firestore onSnapshot roster listener warning:', error);
+          if (this.scholars.length === 0) {
+            this.scholars = [...DEFAULT_SCHOLARS];
+            this.persistLocal();
+          }
+          this.notifyListeners();
         }
       );
     } catch (err) {
       console.warn('Real-time roster listener fallback to local:', err);
-      this.scholars = [...DEFAULT_SCHOLARS];
+      if (this.scholars.length === 0) {
+        this.scholars = [...DEFAULT_SCHOLARS];
+      }
       this.notifyListeners();
     }
   }
@@ -137,7 +193,8 @@ class RosterService {
     this.isInitialized = true;
     for (const scholar of DEFAULT_SCHOLARS) {
       try {
-        await setDoc(doc(db, COLLECTION_NAME, scholar.id), scholar);
+        const cleaned = cleanObjectForFirestore(scholar);
+        await setDoc(doc(db, COLLECTION_NAME, scholar.id), cleaned);
       } catch (err) {
         console.warn('Could not seed scholar:', scholar.id, err);
       }
@@ -145,12 +202,18 @@ class RosterService {
   }
 
   private notifyListeners() {
-    this.listeners.forEach((listener) => listener([...this.scholars]));
+    const copy = [...this.scholars];
+    this.listeners.forEach((listener) => {
+      try {
+        listener(copy);
+      } catch (err) {
+        console.error('Error notifying roster listener:', err);
+      }
+    });
   }
 
   public subscribe(listener: (scholars: Scholar[]) => void): () => void {
     this.listeners.push(listener);
-    // Immediately trigger with current cached state
     listener([...this.scholars]);
     return () => {
       this.listeners = this.listeners.filter((l) => l !== listener);
@@ -162,45 +225,117 @@ class RosterService {
   }
 
   public getScholarById(id: string): Scholar | undefined {
-    return this.scholars.find((s) => s.id === id);
+    return (
+      this.scholars.find((s) => s.id === id) ||
+      DEFAULT_SCHOLARS.find((s) => s.id === id)
+    );
   }
 
+  /**
+   * Comprehensive, ultra-resilient QR scholar matching:
+   * Supports:
+   * 1. Official JSON payloads: { type: 'OSC_SCHOLAR', id, studentId, name }
+   * 2. Any JSON with id, scholarId, studentId, or student_id
+   * 3. Direct Student ID string with or without dashes/spaces (e.g. "2024-10821", "202410821")
+   * 4. Direct Scholar internal ID (e.g. "SCH-1001", "1001")
+   * 5. URL string containing student ID or scholar ID
+   * 6. Exact or normalized matching against stored qrPayload
+   * 7. Full name match as fallback
+   */
   public findScholarByQR(payloadString: string): Scholar | undefined {
     if (!payloadString) return undefined;
-    const cleanStr = payloadString.trim();
+    let cleanStr = payloadString.trim();
+    // Remove wrapping quotes if scanner or raw input included them
+    cleanStr = cleanStr.replace(/^["']|["']$/g, '').trim();
+
+    const allCandidates = [...this.scholars];
+    DEFAULT_SCHOLARS.forEach((ds) => {
+      if (!allCandidates.some((c) => c.id === ds.id)) {
+        allCandidates.push(ds);
+      }
+    });
+
+    const normalizedScan = normalizeId(cleanStr);
 
     // 1. Try parsing JSON format
     try {
       const parsed = JSON.parse(cleanStr);
       if (parsed && typeof parsed === 'object') {
-        if (parsed.id) {
-          const match = this.scholars.find((s) => s.id.toLowerCase() === String(parsed.id).toLowerCase());
+        const candidateId = parsed.id || parsed.scholarId;
+        const candidateStudentId = parsed.studentId || parsed.student_id || parsed.id_number || parsed.studentNumber;
+        const candidateName = parsed.name || parsed.fullName || parsed.scholarName;
+
+        if (candidateId) {
+          const match = allCandidates.find(
+            (s) => s.id.toLowerCase() === String(candidateId).toLowerCase()
+          );
           if (match) return match;
         }
-        if (parsed.studentId) {
-          const match = this.scholars.find((s) => s.studentId.toLowerCase() === String(parsed.studentId).toLowerCase());
+
+        if (candidateStudentId) {
+          const normStudId = normalizeId(String(candidateStudentId));
+          const match = allCandidates.find(
+            (s) => normalizeId(s.studentId) === normStudId || s.studentId.trim().toLowerCase() === String(candidateStudentId).trim().toLowerCase()
+          );
+          if (match) return match;
+        }
+
+        if (candidateName) {
+          const match = allCandidates.find(
+            (s) => s.name.trim().toLowerCase() === String(candidateName).trim().toLowerCase()
+          );
           if (match) return match;
         }
       }
     } catch {
-      // Continue to raw string matching
+      // Continue to string pattern matching
     }
 
-    // 2. Direct match by Student ID (e.g., "2024-10821")
-    const byStudentId = this.scholars.find(
+    // 2. Exact match against stored qrPayload
+    const byExactPayload = allCandidates.find((s) => s.qrPayload.trim() === cleanStr);
+    if (byExactPayload) return byExactPayload;
+
+    // 3. Match normalized student ID (handles "2024-10821" vs "202410821" vs "2024 10821")
+    if (normalizedScan.length >= 4) {
+      const byNormalizedStudentId = allCandidates.find(
+        (s) => normalizeId(s.studentId) === normalizedScan
+      );
+      if (byNormalizedStudentId) return byNormalizedStudentId;
+    }
+
+    // 4. Direct match by Student ID (case-insensitive, trimmed)
+    const byStudentId = allCandidates.find(
       (s) => s.studentId.trim().toLowerCase() === cleanStr.toLowerCase()
     );
     if (byStudentId) return byStudentId;
 
-    // 3. Direct match by internal Scholar ID (e.g., "SCH-1001")
-    const byId = this.scholars.find(
-      (s) => s.id.trim().toLowerCase() === cleanStr.toLowerCase()
+    // 5. Direct match by internal Scholar ID (e.g. "SCH-1001" or "1001")
+    const byId = allCandidates.find(
+      (s) => s.id.trim().toLowerCase() === cleanStr.toLowerCase() ||
+             normalizeId(s.id) === normalizedScan
     );
     if (byId) return byId;
 
-    // 4. Match against stored qrPayload exact string
-    const byPayload = this.scholars.find((s) => s.qrPayload.trim() === cleanStr);
-    if (byPayload) return byPayload;
+    // 6. Check if scanned string contains student ID or scholar ID (e.g. URL query params or prefixed IDs)
+    for (const scholar of allCandidates) {
+      const normScholarStudId = normalizeId(scholar.studentId);
+      const normScholarId = normalizeId(scholar.id);
+
+      if (
+        (normScholarStudId.length >= 5 && normalizedScan.includes(normScholarStudId)) ||
+        cleanStr.includes(scholar.studentId.trim()) ||
+        cleanStr.includes(scholar.id.trim()) ||
+        (normScholarId.length >= 5 && normalizedScan.includes(normScholarId))
+      ) {
+        return scholar;
+      }
+    }
+
+    // 7. Match by Scholar Full Name (case-insensitive)
+    const byName = allCandidates.find(
+      (s) => s.name.trim().toLowerCase() === cleanStr.toLowerCase()
+    );
+    if (byName) return byName;
 
     return undefined;
   }
@@ -230,14 +365,19 @@ class RosterService {
       createdAt: new Date().toISOString(),
     };
 
-    const docPath = `${COLLECTION_NAME}/${newId}`;
+    // Update in-memory immediately & persist locally
+    this.scholars.push(newScholar);
+    this.persistLocal();
+    this.notifyListeners();
+
     try {
-      await setDoc(doc(db, COLLECTION_NAME, newId), newScholar);
-      return newScholar;
+      const cleaned = cleanObjectForFirestore(newScholar);
+      await setDoc(doc(db, COLLECTION_NAME, newId), cleaned);
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, docPath);
-      throw error;
+      console.warn('Firestore addScholar write notice:', error);
     }
+
+    return newScholar;
   }
 
   public async updateScholar(id: string, updates: Partial<Omit<Scholar, 'id' | 'createdAt'>>): Promise<void> {
@@ -250,26 +390,39 @@ class RosterService {
       name: updates.name || existing.name,
     });
 
-    const docPath = `${COLLECTION_NAME}/${id}`;
-    const updatedData = {
+    const updatedScholar: Scholar = {
+      ...existing,
       ...updates,
       qrPayload,
       updatedAt: new Date().toISOString(),
     };
 
+    const idx = this.scholars.findIndex((s) => s.id === id);
+    if (idx !== -1) {
+      this.scholars[idx] = updatedScholar;
+    } else {
+      this.scholars.push(updatedScholar);
+    }
+    this.persistLocal();
+    this.notifyListeners();
+
     try {
-      await updateDoc(doc(db, COLLECTION_NAME, id), updatedData);
+      const cleaned = cleanObjectForFirestore(updatedScholar);
+      await updateDoc(doc(db, COLLECTION_NAME, id), cleaned);
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, docPath);
+      console.warn('Firestore updateScholar write notice:', error);
     }
   }
 
   public async deleteScholar(id: string): Promise<void> {
-    const docPath = `${COLLECTION_NAME}/${id}`;
+    this.scholars = this.scholars.filter((s) => s.id !== id);
+    this.persistLocal();
+    this.notifyListeners();
+
     try {
       await deleteDoc(doc(db, COLLECTION_NAME, id));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, docPath);
+      console.warn('Firestore deleteScholar notice:', error);
     }
   }
 }

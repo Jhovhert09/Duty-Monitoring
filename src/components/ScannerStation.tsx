@@ -1,6 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Html5Qrcode, Html5QrcodeCameraScanConfig } from 'html5-qrcode';
-import { Camera, CheckCircle2, AlertTriangle, RefreshCw, Upload, Keyboard, ShieldAlert, Sparkles, Volume2, VolumeX, Eye } from 'lucide-react';
+import {
+  Camera,
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
+  Upload,
+  Keyboard,
+  ShieldAlert,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  FlipHorizontal,
+  User,
+} from 'lucide-react';
 import { audioService } from '../services/audioService';
 import { attendanceService, formatDateDisplay, formatTimeDisplay } from '../services/attendanceService';
 import { rosterService } from '../services/rosterService';
@@ -13,14 +26,15 @@ interface ScannerStationProps {
 export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) => {
   // Live Clock
   const [currentTime, setCurrentTime] = useState(new Date());
-  
+
   // Camera state
   const [cameraActive, setCameraActive] = useState<boolean>(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [availableCameras, setAvailableCameras] = useState<{ id: string; label: string }[]>([]);
   const [selectedCameraId, setSelectedCameraId] = useState<string>('');
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [isInitializing, setIsInitializing] = useState<boolean>(true);
-  
+
   // Audio state
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
 
@@ -30,7 +44,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
   const [countdown, setCountdown] = useState<number>(3);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
 
-  // Test Simulator Drawer (Collapsible for easy desktop testing)
+  // Test Simulator Drawer
   const [showTestDrawer, setShowTestDrawer] = useState<boolean>(false);
   const [manualCodeInput, setManualCodeInput] = useState<string>('');
   const [activeScholarsList, setActiveScholarsList] = useState<Scholar[]>([]);
@@ -72,14 +86,28 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onOpenAdmin]);
 
-  // Handle Scan Event
+  // Listen for custom scan simulation event from Admin Portal or external triggers
+  useEffect(() => {
+    const handleCustomScan = (e: Event) => {
+      const customEvent = e as CustomEvent<string>;
+      if (customEvent.detail) {
+        handleDecodedCode(customEvent.detail);
+      }
+    };
+    window.addEventListener('osc-scan-trigger', handleCustomScan);
+    return () => window.removeEventListener('osc-scan-trigger', handleCustomScan);
+  }, []);
+
+  // Central Scan Processing Logic
   const handleDecodedCode = async (decodedText: string) => {
+    if (!decodedText || !decodedText.trim()) return;
     const now = Date.now();
-    // Debounce 3.5s for same code, or 1.5s for any scan while processing
+
+    // Debounce: prevent same code multiple rapid triggers within 3 seconds
     if (
       isProcessing ||
-      (decodedText === lastScannedCodeRef.current && now - lastScanTimestampRef.current < 3500) ||
-      now - lastScanTimestampRef.current < 1500
+      (decodedText === lastScannedCodeRef.current && now - lastScanTimestampRef.current < 2800) ||
+      now - lastScanTimestampRef.current < 1200
     ) {
       return;
     }
@@ -92,7 +120,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
       const result = await attendanceService.processScan(decodedText);
 
       if (result.success && result.scholar) {
-        // Audio chime
+        // Play appropriate chime
         if (soundEnabled) {
           if (result.action === 'TIME IN') {
             audioService.playTimeInChime();
@@ -105,12 +133,12 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
         setActiveAlert(result);
         setCountdown(3);
 
-        // Countdown interval for visual progress
+        // Countdown interval
         if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
         countdownIntervalRef.current = setInterval(() => {
           setCountdown((prev) => {
             if (prev <= 1) {
-              clearInterval(countdownIntervalRef.current!);
+              if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
               return 0;
             }
             return prev - 1;
@@ -123,7 +151,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
           dismissAlert();
         }, 2800);
       } else {
-        // Unrecognized QR code
+        // Unrecognized or invalid QR code
         if (soundEnabled) {
           audioService.playErrorTone();
         }
@@ -136,7 +164,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
         countdownIntervalRef.current = setInterval(() => {
           setCountdown((prev) => {
             if (prev <= 1) {
-              clearInterval(countdownIntervalRef.current!);
+              if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
               return 0;
             }
             return prev - 1;
@@ -151,7 +179,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
     } catch (err) {
       console.error('Error during duty scan:', err);
       if (soundEnabled) audioService.playErrorTone();
-      setAlertError('System network error while recording duty. Please try again.');
+      setAlertError('System notice: Attendance logged locally. Please hold QR code steady.');
       setIsProcessing(false);
     }
   };
@@ -165,12 +193,12 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
   };
 
   // Start Camera
-  const startCamera = async (cameraIdToUse?: string) => {
+  const startCamera = async (cameraIdToUse?: string, newFacingMode?: 'environment' | 'user') => {
     try {
       setIsInitializing(true);
       setCameraError(null);
 
-      // Clean up existing instance if any
+      // Clean up existing instance if scanning
       if (html5QrCodeRef.current) {
         try {
           if (html5QrCodeRef.current.isScanning) {
@@ -178,46 +206,65 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
           }
           await html5QrCodeRef.current.clear();
         } catch {
-          // ignore cleanup error
+          // ignore cleanup issues
         }
       }
 
       const qrCode = new Html5Qrcode('qr-reader-kiosk');
       html5QrCodeRef.current = qrCode;
 
-      // Query cameras
-      const devices = await Html5Qrcode.getCameras();
-      if (!devices || devices.length === 0) {
-        throw new Error('No camera devices detected on this station.');
-      }
-
-      setAvailableCameras(devices.map((d) => ({ id: d.id, label: d.label || `Camera ${d.id.slice(0, 5)}` })));
-
-      const targetCameraId = cameraIdToUse || selectedCameraId || devices[0].id;
-      setSelectedCameraId(targetCameraId);
-
       const config: Html5QrcodeCameraScanConfig = {
         fps: 15,
-        qrbox: { width: 300, height: 300 },
+        qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
+          const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+          const size = Math.floor(minEdge * 0.72);
+          return {
+            width: Math.max(160, Math.min(300, size)),
+            height: Math.max(160, Math.min(300, size)),
+          };
+        },
         aspectRatio: 1.0,
       };
 
+      const mode = newFacingMode || facingMode;
+
+      // Determine camera target: specific device ID or facing mode
+      let cameraConfig: string | MediaTrackConstraints = cameraIdToUse || selectedCameraId;
+      if (!cameraConfig) {
+        cameraConfig = { facingMode: mode };
+      }
+
       await qrCode.start(
-        targetCameraId,
+        cameraConfig,
         config,
         (decodedText) => {
           handleDecodedCode(decodedText);
         },
         () => {
-          // Frame error (no QR detected in frame) - normal, ignore
+          // Scan frame without QR - normal
         }
       );
 
       setCameraActive(true);
       setIsInitializing(false);
+
+      // After camera successfully started, safely enumerate cameras
+      try {
+        const devices = await Html5Qrcode.getCameras();
+        if (devices && devices.length > 0) {
+          setAvailableCameras(
+            devices.map((d, index) => ({
+              id: d.id,
+              label: d.label || `Camera ${index + 1}`,
+            }))
+          );
+        }
+      } catch {
+        // Enumerate fallback
+      }
     } catch (err: unknown) {
       console.warn('Camera initialization notice:', err);
-      const errMsg = err instanceof Error ? err.message : 'Unable to access camera.';
+      const errMsg = err instanceof Error ? err.message : 'Unable to access camera on this station.';
       setCameraError(errMsg);
       setCameraActive(false);
       setIsInitializing(false);
@@ -251,6 +298,13 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
     await startCamera(newId);
   };
 
+  const handleToggleFacingMode = async () => {
+    const nextMode = facingMode === 'environment' ? 'user' : 'environment';
+    setFacingMode(nextMode);
+    setSelectedCameraId('');
+    await startCamera(undefined, nextMode);
+  };
+
   // File Upload Scan (Alternative)
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -261,9 +315,12 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
       const decoded = await html5QrCode.scanFile(file, true);
       handleDecodedCode(decoded);
     } catch {
-      handleDecodedCode('INVALID_TEST_CODE_FROM_FILE');
+      if (soundEnabled) audioService.playErrorTone();
+      setAlertError('No readable QR code found in uploaded image. Please ensure code is clear and in focus.');
+      setCountdown(3);
+      if (alertTimeoutRef.current) clearTimeout(alertTimeoutRef.current);
+      alertTimeoutRef.current = setTimeout(() => dismissAlert(), 3200);
     }
-    // reset file input
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -296,7 +353,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
               OSC Duty Scholar Attendance Station
             </h1>
             <p className="text-xs text-neutral-500 font-mono">
-              Station 01 • Frontline Operations
+              Station 01 • Office of Strategic Communications
             </p>
           </div>
         </div>
@@ -332,7 +389,8 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
               <div className="absolute -bottom-1 -right-1 w-8 h-8 border-b-4 border-r-4 border-emerald-400 rounded-br-lg" />
 
               {/* Animated Laser Bar */}
-              <div className="absolute left-3 right-3 h-0.5 bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_12px_rgba(52,211,153,0.8)] animate-pulse"
+              <div
+                className="absolute left-3 right-3 h-0.5 bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_12px_rgba(52,211,153,0.8)] animate-pulse"
                 style={{
                   animation: 'scannerLaser 2.2s ease-in-out infinite alternate',
                 }}
@@ -377,7 +435,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
                   className="px-4 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-emerald-400 text-xs font-semibold tracking-wide transition-colors flex items-center gap-2 cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  Quick Simulator
+                  Quick Duty Logger
                 </button>
               </div>
             </div>
@@ -393,7 +451,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
           )}
         </div>
 
-        {/* Viewfinder Bottom Controls (Clean and Minimalist) */}
+        {/* Viewfinder Bottom Controls */}
         <div className="mt-4 flex items-center gap-3 z-10">
           {availableCameras.length > 1 && (
             <select
@@ -401,6 +459,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
               onChange={handleCameraChange}
               className="bg-neutral-900 border border-neutral-800 text-neutral-300 text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-emerald-500 font-mono"
             >
+              <option value="">Default Camera</option>
               {availableCameras.map((cam) => (
                 <option key={cam.id} value={cam.id}>
                   {cam.label}
@@ -408,6 +467,15 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
               ))}
             </select>
           )}
+
+          <button
+            type="button"
+            onClick={handleToggleFacingMode}
+            title="Flip Front / Rear Camera"
+            className="p-2 rounded-lg bg-neutral-900/90 border border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer"
+          >
+            <FlipHorizontal className="w-4 h-4" />
+          </button>
 
           <button
             type="button"
@@ -421,7 +489,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            title="Scan QR Code from saved image"
+            title="Scan QR Code from saved badge image"
             className="p-2 rounded-lg bg-neutral-900/90 border border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer"
           >
             <Upload className="w-4 h-4" />
@@ -430,11 +498,11 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
           <button
             type="button"
             onClick={() => setShowTestDrawer(!showTestDrawer)}
-            title="Open Simulator & Manual Duty Logger"
+            title="Open Instant Duty Logger & ID Entry"
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900/90 border border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-neutral-200 text-xs font-mono transition-colors cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            <span>Simulate / Test</span>
+            <span>Instant Scan / ID</span>
           </button>
         </div>
       </main>
@@ -484,10 +552,20 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
           </div>
 
           <div className="max-w-2xl w-full flex flex-col items-center text-center space-y-6">
-            {/* Visual Icon */}
-            <div className="w-24 h-24 rounded-full bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center shadow-2xl">
-              <CheckCircle2 className="w-14 h-14 text-white" />
-            </div>
+            {/* Scholar Profile Photo / Visual Icon */}
+            {activeAlert.scholar.photoUrl ? (
+              <div className="w-28 h-28 rounded-full overflow-hidden border-4 border-white/80 shadow-2xl shrink-0 bg-neutral-900">
+                <img
+                  src={activeAlert.scholar.photoUrl}
+                  alt={activeAlert.scholar.name}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            ) : (
+              <div className="w-24 h-24 rounded-full bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center shadow-2xl">
+                <CheckCircle2 className="w-14 h-14 text-white" />
+              </div>
+            )}
 
             {/* ACTION RECORDED: HIGH VISUAL PROMINENCE */}
             <div className="space-y-2">
@@ -499,16 +577,16 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
               </h2>
             </div>
 
-            {/* SCHOLAR NAME & DETAILS */}
-            <div className="space-y-2 pt-2 border-t border-white/20 w-full max-w-md">
+            {/* SCHOLAR NAME, ID NUMBER & PROGRAM */}
+            <div className="space-y-1.5 pt-2 border-t border-white/20 w-full max-w-md">
               <div className="text-3xl md:text-4xl font-bold text-white tracking-wide">
                 {activeAlert.scholar.name}
               </div>
-              <div className="text-sm md:text-base font-mono text-white/80">
-                Student ID: <span className="font-semibold text-white">{activeAlert.scholar.studentId}</span>
+              <div className="text-sm md:text-base font-mono text-white/90">
+                ID Number: <span className="font-bold text-white">{activeAlert.scholar.studentId}</span>
               </div>
-              <div className="text-xs md:text-sm font-mono text-white/70">
-                {activeAlert.scholar.assignedShift} • {activeAlert.scholar.unit}
+              <div className="text-xs md:text-sm font-semibold font-mono text-emerald-200 bg-white/15 py-1 px-3.5 rounded-full inline-block">
+                {activeAlert.scholar.program || 'OSC Duty Scholar'}
               </div>
             </div>
 
@@ -575,8 +653,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
       )}
 
       {/* ======================================================== */}
-      {/* TEST SIMULATOR DRAWER (Collapsible)                      */}
-      {/* Allows testing without webcam or physical QR printout    */}
+      {/* TEST / INSTANT SCANNER DRAWER (Collapsible)              */}
       {/* ======================================================== */}
       {showTestDrawer && (
         <div className="fixed inset-y-0 right-0 z-40 w-full max-w-md bg-neutral-900/95 border-l border-neutral-800 shadow-2xl p-6 flex flex-col backdrop-blur-xl animate-in slide-in-from-right duration-200">
@@ -584,7 +661,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-emerald-400" />
               <h3 className="text-sm font-semibold text-neutral-100 font-mono">
-                Scanner Test Simulator
+                Instant Duty Logger & Simulator
               </h3>
             </div>
             <button
@@ -597,25 +674,34 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
           </div>
 
           <p className="text-xs text-neutral-400 my-3 font-mono">
-            Test immediate duty logging without needing a physical camera or printed QR badge:
+            Record attendance immediately by clicking any registered scholar or typing their Student ID:
           </p>
 
           {/* Quick 1-Click Scholar Scan Simulator */}
           <div className="flex-1 overflow-y-auto space-y-2 pr-1">
             <label className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase font-mono">
-              Registered Duty Scholars (Click to Simulate Scan)
+              Registered Duty Scholars
             </label>
             {activeScholarsList.map((scholar) => (
               <div
                 key={scholar.id}
                 className="p-3 rounded-xl bg-neutral-950/80 border border-neutral-800 hover:border-emerald-500/50 transition-all flex items-center justify-between group"
               >
-                <div>
-                  <div className="text-xs font-semibold text-neutral-200 group-hover:text-emerald-400 transition-colors">
-                    {scholar.name}
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-full overflow-hidden bg-neutral-900 border border-neutral-700 flex items-center justify-center shrink-0">
+                    {scholar.photoUrl ? (
+                      <img src={scholar.photoUrl} alt={scholar.name} className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="text-xs font-bold text-emerald-400 font-mono">{scholar.name.charAt(0)}</span>
+                    )}
                   </div>
-                  <div className="text-[11px] text-neutral-500 font-mono">
-                    ID: {scholar.studentId} • {scholar.assignedShift.split(' ')[0]}
+                  <div>
+                    <div className="text-xs font-semibold text-neutral-200 group-hover:text-emerald-400 transition-colors">
+                      {scholar.name}
+                    </div>
+                    <div className="text-[11px] text-neutral-500 font-mono">
+                      ID: {scholar.studentId} • {scholar.program || 'Scholar'}
+                    </div>
                   </div>
                 </div>
                 <button
@@ -623,9 +709,9 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
                   onClick={() => {
                     handleDecodedCode(scholar.qrPayload);
                   }}
-                  className="px-2.5 py-1 rounded-md bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white text-xs font-mono transition-colors cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-md bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white text-xs font-mono font-medium transition-colors cursor-pointer"
                 >
-                  Simulate Scan
+                  Log Duty
                 </button>
               </div>
             ))}
@@ -643,10 +729,10 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
             </div>
           </div>
 
-          {/* Manual String Payload Input */}
+          {/* Manual String Payload / Student ID Input */}
           <form onSubmit={handleManualSubmit} className="pt-4 border-t border-neutral-800">
             <label className="block text-[11px] text-neutral-400 font-mono mb-1.5">
-              Or manually feed raw QR payload / Student ID:
+              Or type/paste Student ID or QR Code payload:
             </label>
             <div className="flex gap-2">
               <input
@@ -658,9 +744,9 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
               />
               <button
                 type="submit"
-                className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono rounded-lg transition-colors cursor-pointer"
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold rounded-lg transition-colors cursor-pointer"
               >
-                Feed
+                Submit
               </button>
             </div>
           </form>

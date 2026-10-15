@@ -20,9 +20,19 @@
           "description": "Scholar full name",
           "maxLength": 128
         },
+        "program": {
+          "type": "string",
+          "description": "Degree or academic program e.g. BS Development Communication",
+          "maxLength": 128
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Uploaded scholar profile photo as data URI or image URL",
+          "maxLength": 262144
+        },
         "email": {
           "type": "string",
-          "description": "Scholar institutional email address",
+          "description": "Scholar email address",
           "maxLength": 128
         },
         "phone": {
@@ -60,7 +70,7 @@
           "maxLength": 64
         }
       },
-      "required": ["id", "studentId", "name", "assignedShift", "unit", "active", "qrPayload"]
+      "required": ["id", "studentId", "name", "program", "active", "qrPayload"]
     },
     "AttendanceLog": {
       "title": "AttendanceLog",
@@ -86,6 +96,16 @@
           "type": "string",
           "description": "Full name of the scholar",
           "maxLength": 128
+        },
+        "program": {
+          "type": "string",
+          "description": "Academic program of the scholar",
+          "maxLength": 128
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Profile picture thumbnail of the scholar",
+          "maxLength": 262144
         },
         "action": {
           "type": "string",
@@ -132,7 +152,7 @@
           "maxLength": 512
         }
       },
-      "required": ["id", "scholarId", "studentId", "scholarName", "action", "timestamp", "date", "timeDisplay", "assignedShift", "method"]
+      "required": ["id", "scholarId", "studentId", "scholarName", "action", "timestamp", "date", "timeDisplay", "method"]
     }
   },
   "firestore": {

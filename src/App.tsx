@@ -6,7 +6,6 @@
 import React, { useEffect, useState } from 'react';
 import { AdminPortal } from './components/AdminPortal';
 import { ScannerStation } from './components/ScannerStation';
-import { attendanceService } from './services/attendanceService';
 
 export default function App() {
   const [view, setView] = useState<'scanner' | 'admin'>(() => {
@@ -59,13 +58,12 @@ export default function App() {
     }
   };
 
-  // Allow admin portal to trigger instant simulation on scanner
+  // Allow admin portal to trigger instant simulation on scanner station
   const handleSimulateScanFromAdmin = (payload: string) => {
     returnToScannerStation();
-    // Dispatch custom event or let scanner process it
     setTimeout(() => {
-      attendanceService.processScan(payload);
-    }, 150);
+      window.dispatchEvent(new CustomEvent('osc-scan-trigger', { detail: payload }));
+    }, 200);
   };
 
   return (

@@ -26,6 +26,7 @@ import { attendanceService, getTodayDateString } from '../services/attendanceSer
 import { rosterService } from '../services/rosterService';
 import { AttendanceFilter, AttendanceLog, Scholar } from '../types';
 import { BatchPrintBadges } from './BatchPrintBadges';
+import { DutyHoursReport } from './DutyHoursReport';
 import { ManualLogModal } from './ManualLogModal';
 import { ScholarFormModal } from './ScholarFormModal';
 import { ScholarQRModal } from './ScholarQRModal';
@@ -48,8 +49,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  // Active Tab: 'logs' | 'scholars'
-  const [activeTab, setActiveTab] = useState<'logs' | 'scholars'>('logs');
+  // Active Tab: 'logs' | 'scholars' | 'reports'
+  const [activeTab, setActiveTab] = useState<'logs' | 'scholars' | 'reports'>('logs');
 
   // Data State
   const [scholars, setScholars] = useState<Scholar[]>([]);
@@ -141,6 +142,21 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const handleExportCSV = () => {
     attendanceService.downloadCSV(logs);
   };
+
+  // Total duty hours map per scholar for quick profile cards display
+  const scholarHoursMap = React.useMemo(() => {
+    const map: Record<string, string> = {};
+    const allLogs = attendanceService.getLogs();
+    scholars.forEach((scholar) => {
+      const totalMinutes = allLogs
+        .filter((l) => l.scholarId === scholar.id && l.action === 'TIME OUT')
+        .reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
+      const hours = Math.floor(totalMinutes / 60);
+      const mins = totalMinutes % 60;
+      map[scholar.id] = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+    });
+    return map;
+  }, [scholars, logs]);
 
   // Metrics
   const totalLogsCount = logs.length;
@@ -310,6 +326,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
           >
             <CalendarCheck className="w-3.5 h-3.5" />
             Attendance Logs ({logs.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('reports')}
+            className={`px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+              activeTab === 'reports'
+                ? 'bg-emerald-600 text-white shadow-md'
+                : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5" />
+            Duty Hours Report
           </button>
 
           <button
@@ -529,9 +558,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                     <tr className="border-b border-neutral-800 bg-neutral-950/80 font-mono text-neutral-400 uppercase tracking-wider">
                       <th className="py-3 px-4">Date & Time</th>
                       <th className="py-3 px-4">Scholar Name</th>
-                      <th className="py-3 px-4">Student ID</th>
+                      <th className="py-3 px-4">ID Number</th>
+                      <th className="py-3 px-4">Program</th>
                       <th className="py-3 px-4">Action</th>
-                      <th className="py-3 px-4">Assigned Shift</th>
                       <th className="py-3 px-4">Duration</th>
                       <th className="py-3 px-4">Log Method</th>
                       <th className="py-3 px-4">Notes</th>
@@ -553,10 +582,28 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                             <div className="text-[11px] text-neutral-500">{log.timeDisplay}</div>
                           </td>
                           <td className="py-3 px-4 font-semibold text-neutral-100 whitespace-nowrap">
-                            {log.scholarName}
+                            <div className="flex items-center gap-2.5">
+                              {log.photoUrl ? (
+                                <img
+                                  src={log.photoUrl}
+                                  alt={log.scholarName}
+                                  className="w-7 h-7 rounded-full object-cover shrink-0 border border-neutral-700"
+                                />
+                              ) : (
+                                <div className="w-7 h-7 rounded-full bg-neutral-800 text-emerald-400 font-bold text-xs flex items-center justify-center shrink-0 border border-neutral-700">
+                                  {log.scholarName.charAt(0)}
+                                </div>
+                              )}
+                              <span>{log.scholarName}</span>
+                            </div>
                           </td>
                           <td className="py-3 px-4 font-mono text-neutral-400 whitespace-nowrap">
                             {log.studentId}
+                          </td>
+                          <td className="py-3 px-4 text-neutral-300 text-[11px] whitespace-nowrap">
+                            <span className="px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-300 border border-neutral-700/60 font-mono text-[10px]">
+                              {log.program || log.assignedShift || 'Scholar'}
+                            </span>
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
                             <span
@@ -568,9 +615,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                             >
                               {log.action}
                             </span>
-                          </td>
-                          <td className="py-3 px-4 text-neutral-400 text-[11px] whitespace-nowrap">
-                            {log.assignedShift}
                           </td>
                           <td className="py-3 px-4 font-mono text-neutral-300 whitespace-nowrap">
                             {log.durationDisplay ? (
@@ -629,6 +673,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
         )}
 
         {/* ======================================================== */}
+        {/* DUTY HOURS SUMMARY REPORT TAB                           */}
+        {/* ======================================================== */}
+        {activeTab === 'reports' && (
+          <DutyHoursReport scholars={scholars} />
+        )}
+
+        {/* ======================================================== */}
         {/* SCHOLAR ROSTER TAB                                      */}
         {/* ======================================================== */}
         {activeTab === 'scholars' && (
@@ -664,19 +715,37 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   className="p-5 rounded-2xl bg-neutral-900 border border-neutral-800 hover:border-neutral-700 transition-all flex flex-col justify-between"
                 >
                   <div>
-                    {/* Header */}
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <h4 className="text-base font-bold text-neutral-100">
-                          {scholar.name}
-                        </h4>
-                        <div className="text-xs font-mono text-neutral-400">
-                          ID: <span className="text-neutral-200">{scholar.studentId}</span>
+                    {/* Header with Profile Photo, Name, ID, and Program */}
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-12 h-12 rounded-full overflow-hidden bg-neutral-800 border-2 border-neutral-700 flex items-center justify-center shrink-0 shadow-md">
+                          {scholar.photoUrl ? (
+                            <img
+                              src={scholar.photoUrl}
+                              alt={scholar.name}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <span className="text-sm font-bold font-mono text-emerald-400">
+                              {scholar.name.charAt(0)}
+                            </span>
+                          )}
+                        </div>
+                        <div>
+                          <h4 className="text-base font-bold text-neutral-100">
+                            {scholar.name}
+                          </h4>
+                          <div className="text-xs font-mono text-neutral-400">
+                            ID: <span className="text-neutral-200">{scholar.studentId}</span>
+                          </div>
+                          <div className="text-[11px] font-semibold text-emerald-400 font-mono mt-0.5">
+                            {scholar.program || 'OSC Duty Scholar'}
+                          </div>
                         </div>
                       </div>
 
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold ${
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0 ${
                           scholar.active
                             ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                             : 'bg-neutral-800 text-neutral-500 border border-neutral-700'
@@ -686,19 +755,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                       </span>
                     </div>
 
-                    {/* Metadata */}
-                    <div className="mt-3 space-y-1 text-xs">
-                      <div className="text-neutral-400">
-                        Unit: <span className="text-neutral-200">{scholar.unit}</span>
-                      </div>
-                      <div className="text-neutral-400">
-                        Shift: <span className="text-neutral-200 font-mono text-[11px]">{scholar.assignedShift}</span>
-                      </div>
-                      {scholar.email && (
-                        <div className="text-neutral-400 text-[11px] font-mono truncate">
-                          {scholar.email}
-                        </div>
-                      )}
+                    {/* Total Duty Hours per Profile Badge */}
+                    <div className="mt-3.5 flex items-center justify-between p-2.5 rounded-xl bg-neutral-950/70 border border-neutral-800/80 text-[11px] font-mono">
+                      <span className="text-neutral-400 flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-emerald-400" />
+                        Accrued Duty Hours:
+                      </span>
+                      <span className="font-bold text-emerald-400">
+                        {scholarHoursMap[scholar.id] || '0m'}
+                      </span>
                     </div>
                   </div>
 
