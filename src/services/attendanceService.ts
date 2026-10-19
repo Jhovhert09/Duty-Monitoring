@@ -217,6 +217,7 @@ class AttendanceService {
       scholarId: scholar.id,
       studentId: scholar.studentId,
       scholarName: scholar.name,
+      affiliationType: scholar.affiliationType || 'Scholar',
       program: scholar.program || '',
       photoUrl: scholar.photoUrl || '',
       action,
@@ -324,6 +325,7 @@ class AttendanceService {
       scholarId: scholar.id,
       studentId: scholar.studentId,
       scholarName: scholar.name,
+      affiliationType: scholar.affiliationType || 'Scholar',
       program: scholar.program || '',
       photoUrl: scholar.photoUrl || '',
       action: entry.action,
@@ -395,6 +397,12 @@ class AttendanceService {
       // Scholar filter
       if (filter.scholarId !== 'all' && log.scholarId !== filter.scholarId) return false;
 
+      // Affiliation filter (Scholar / Volunteer / Both)
+      if (filter.affiliation && filter.affiliation !== 'all') {
+        const logAffiliation = log.affiliationType || 'Scholar';
+        if (logAffiliation !== filter.affiliation) return false;
+      }
+
       // Action filter
       if (filter.action !== 'all' && log.action !== filter.action) return false;
 
@@ -404,7 +412,8 @@ class AttendanceService {
         const matchName = log.scholarName.toLowerCase().includes(q);
         const matchStudentId = log.studentId.toLowerCase().includes(q);
         const matchNotes = (log.notes || '').toLowerCase().includes(q);
-        if (!matchName && !matchStudentId && !matchNotes) return false;
+        const matchAffiliation = (log.affiliationType || '').toLowerCase().includes(q);
+        if (!matchName && !matchStudentId && !matchNotes && !matchAffiliation) return false;
       }
 
       return true;
@@ -417,6 +426,7 @@ class AttendanceService {
       'Date',
       'Time',
       'Scholar Name',
+      'Affiliation / Role',
       'Student ID',
       'Program',
       'Action',
@@ -432,6 +442,7 @@ class AttendanceService {
       `"${log.date}"`,
       `"${log.timeDisplay}"`,
       `"${log.scholarName.replace(/"/g, '""')}"`,
+      `"${log.affiliationType || 'Scholar'}"`,
       `"${log.studentId}"`,
       `"${(log.program || log.assignedShift || '').replace(/"/g, '""')}"`,
       `"${log.action}"`,
@@ -532,6 +543,8 @@ class AttendanceService {
         scholarId: scholar.id,
         studentId: scholar.studentId,
         name: scholar.name,
+        affiliationType: scholar.affiliationType || 'Scholar',
+        targetDutyHours: scholar.targetDutyHours,
         program: scholar.program,
         photoUrl: scholar.photoUrl,
         totalMinutes,
@@ -545,30 +558,48 @@ class AttendanceService {
     }).sort((a, b) => b.totalMinutes - a.totalMinutes);
   }
 
-  public downloadDutyHoursSummaryCSV(summaries: ScholarDutySummary[], periodLabel = 'All-Time') {
+  public downloadDutyHoursSummaryCSV(
+    summaries: ScholarDutySummary[],
+    periodLabel = 'All-Time',
+    systemGoalHours = 50
+  ) {
     const headers = [
       'Scholar ID',
       'Student ID Number',
       'Scholar Full Name',
+      'Affiliation / Role',
       'Academic Program',
+      'Target Duty Goal (Hours)',
       'Completed Shifts',
       'Total Duty Hours',
       'Decimal Hours',
       'Total Minutes',
+      'Goal Progress (%)',
+      'Goal Status',
       'Current Duty Status',
     ];
 
-    const rows = summaries.map((s) => [
-      `"${s.scholarId}"`,
-      `"${s.studentId}"`,
-      `"${s.name.replace(/"/g, '""')}"`,
-      `"${(s.program || '').replace(/"/g, '""')}"`,
-      s.completedShiftsCount,
-      `"${s.totalHoursDisplay}"`,
-      s.decimalHours,
-      s.totalMinutes,
-      `"${s.isCurrentlyOnDuty ? `On Duty (since ${s.activeSince})` : 'Off Duty'}"`,
-    ]);
+    const rows = summaries.map((s) => {
+      const goal = s.targetDutyHours || systemGoalHours;
+      const progressPct = Math.min(100, Math.round((s.totalMinutes / (goal * 60)) * 100));
+      const metStatus = s.totalMinutes >= goal * 60 ? 'CLEARED / MET GOAL' : 'IN PROGRESS';
+
+      return [
+        `"${s.scholarId}"`,
+        `"${s.studentId}"`,
+        `"${s.name.replace(/"/g, '""')}"`,
+        `"${s.affiliationType || 'Scholar'}"`,
+        `"${(s.program || '').replace(/"/g, '""')}"`,
+        goal,
+        s.completedShiftsCount,
+        `"${s.totalHoursDisplay}"`,
+        s.decimalHours,
+        s.totalMinutes,
+        `${progressPct}%`,
+        `"${metStatus}"`,
+        `"${s.isCurrentlyOnDuty ? `On Duty (since ${s.activeSince})` : 'Off Duty'}"`,
+      ];
+    });
 
     const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });

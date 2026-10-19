@@ -25,12 +25,15 @@ import {
   Radio,
   Wifi,
   Check,
+  Target,
 } from 'lucide-react';
 import { attendanceService, getTodayDateString } from '../services/attendanceService';
 import { rosterService } from '../services/rosterService';
+import { settingsService } from '../services/settingsService';
 import { syncService, SyncPing } from '../services/syncService';
-import { AttendanceFilter, AttendanceLog, Scholar } from '../types';
+import { AttendanceFilter, AttendanceLog, Scholar, AffiliationType } from '../types';
 import { BatchPrintBadges } from './BatchPrintBadges';
+import { DutyGoalModal } from './DutyGoalModal';
 import { DutyHoursReport } from './DutyHoursReport';
 import { ManualLogModal } from './ManualLogModal';
 import { ScholarFormModal } from './ScholarFormModal';
@@ -79,8 +82,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const [selectedScholarForQR, setSelectedScholarForQR] = useState<Scholar | null>(null);
   const [showManualLog, setShowManualLog] = useState<boolean>(false);
   const [showBatchPrint, setShowBatchPrint] = useState<boolean>(false);
+  const [showDutyGoalModal, setShowDutyGoalModal] = useState<boolean>(false);
+  const [currentDutyGoal, setCurrentDutyGoal] = useState<number>(() => {
+    return settingsService.getSettings().defaultGoalHours || 50;
+  });
   const [confirmDeleteLogId, setConfirmDeleteLogId] = useState<string | null>(null);
   const [confirmDeleteScholarId, setConfirmDeleteScholarId] = useState<string | null>(null);
+
+  // Roster Tab Filtering & Search
+  const [rosterAffiliationFilter, setRosterAffiliationFilter] = useState<'all' | AffiliationType>('all');
+  const [rosterSearch, setRosterSearch] = useState<string>('');
 
   // Cross-device sync state
   const [lastSyncPing, setLastSyncPing] = useState<SyncPing | null>(null);
@@ -109,10 +120,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
       }
     });
 
+    const unsubSettings = settingsService.subscribe((settings) => {
+      if (settings.defaultGoalHours) {
+        setCurrentDutyGoal(settings.defaultGoalHours);
+      }
+    });
+
     return () => {
       unsubRoster();
       unsubAttendance();
       unsubSync();
+      unsubSettings();
     };
   }, [isAuthenticated, filter]);
 
@@ -388,7 +406,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
         </div>
 
         {/* Quick Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* Duty Goal Quick Adjust Button */}
+          <button
+            type="button"
+            onClick={() => setShowDutyGoalModal(true)}
+            className="px-3 py-1.5 rounded-xl bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-500/30 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+            title="Adjust semester required duty goal hours"
+          >
+            <Target className="w-3.5 h-3.5 text-blue-400" />
+            <span>Duty Goal: {currentDutyGoal}h</span>
+          </button>
           {activeTab === 'logs' && (
             <>
               <button
@@ -607,6 +635,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   ))}
                 </select>
 
+                {/* Affiliation / Role Filter */}
+                <select
+                  value={filter.affiliation || 'all'}
+                  onChange={(e) => setFilter({ ...filter, affiliation: e.target.value as 'all' | AffiliationType })}
+                  className="bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="all">Role: All (Scholars &amp; Volunteers)</option>
+                  <option value="Scholar">Scholars Only</option>
+                  <option value="Volunteer">Volunteers Only</option>
+                  <option value="Both">Both (Scholar &amp; Volunteer)</option>
+                </select>
+
                 {/* Action Filter */}
                 <select
                   value={filter.action}
@@ -621,7 +661,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
 
               <button
                 type="button"
-                onClick={() => setFilter({ date: 'all', scholarId: 'all', action: 'all', searchQuery: '' })}
+                onClick={() => setFilter({ date: 'all', scholarId: 'all', affiliation: 'all', action: 'all', searchQuery: '' })}
                 className="text-xs font-mono text-neutral-400 hover:text-neutral-200 cursor-pointer"
               >
                 Reset Filters
@@ -635,9 +675,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   <thead>
                     <tr className="border-b border-neutral-800 bg-neutral-950/80 font-mono text-neutral-400 uppercase tracking-wider">
                       <th className="py-3 px-4">Date & Time</th>
-                      <th className="py-3 px-4">Scholar Name</th>
+                      <th className="py-3 px-4">Name</th>
                       <th className="py-3 px-4">ID Number</th>
-                      <th className="py-3 px-4">Program</th>
+                      <th className="py-3 px-4">Role / Program</th>
                       <th className="py-3 px-4">Action</th>
                       <th className="py-3 px-4">Duration</th>
                       <th className="py-3 px-4">Log Method</th>
@@ -679,9 +719,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                             {log.studentId}
                           </td>
                           <td className="py-3 px-4 text-neutral-300 text-[11px] whitespace-nowrap">
-                            <span className="px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-300 border border-neutral-700/60 font-mono text-[10px]">
-                              {log.program || log.assignedShift || 'Scholar'}
-                            </span>
+                            <div className="flex flex-col gap-1 items-start">
+                              <span
+                                className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold border ${
+                                  (log.affiliationType || 'Scholar') === 'Volunteer'
+                                    ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                                    : (log.affiliationType || 'Scholar') === 'Both'
+                                    ? 'bg-purple-500/15 text-purple-300 border-purple-500/30'
+                                    : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                }`}
+                              >
+                                {(log.affiliationType || 'Scholar') === 'Both' ? 'Scholar & Volunteer' : (log.affiliationType || 'Scholar')}
+                              </span>
+                              <span className="text-neutral-400 font-mono text-[10px] truncate max-w-[150px]">
+                                {log.program || log.assignedShift || 'OSC Duty'}
+                              </span>
+                            </div>
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
                             <span
@@ -760,88 +813,212 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
         {/* ======================================================== */}
         {/* SCHOLAR ROSTER TAB                                      */}
         {/* ======================================================== */}
-        {activeTab === 'scholars' && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl bg-neutral-900 border border-neutral-800">
-              <div>
-                <h3 className="text-sm font-bold text-neutral-100 font-mono uppercase tracking-wide">
-                  Registered OSC Duty Scholars
-                </h3>
-                <p className="text-xs text-neutral-400 font-mono">
-                  Official roster with downloadable QR credentials
-                </p>
+        {activeTab === 'scholars' && (() => {
+          const scholarCount = scholars.filter((s) => (s.affiliationType || 'Scholar') === 'Scholar').length;
+          const volunteerCount = scholars.filter((s) => (s.affiliationType || 'Scholar') === 'Volunteer').length;
+          const bothCount = scholars.filter((s) => (s.affiliationType || 'Scholar') === 'Both').length;
+
+          const filteredRoster = scholars.filter((s) => {
+            if (rosterAffiliationFilter !== 'all') {
+              const aff = s.affiliationType || 'Scholar';
+              if (aff !== rosterAffiliationFilter) return false;
+            }
+            if (rosterSearch.trim()) {
+              const q = rosterSearch.toLowerCase().trim();
+              return (
+                s.name.toLowerCase().includes(q) ||
+                s.studentId.toLowerCase().includes(q) ||
+                (s.program || '').toLowerCase().includes(q)
+              );
+            }
+            return true;
+          });
+
+          return (
+            <div className="space-y-6">
+              {/* Header & Actions */}
+              <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl bg-neutral-900 border border-neutral-800">
+                <div>
+                  <h3 className="text-sm font-bold text-neutral-100 font-mono uppercase tracking-wide">
+                    Registered OSC Duty Scholars &amp; Volunteers
+                  </h3>
+                  <p className="text-xs text-neutral-400 font-mono">
+                    Official roster with downloadable QR credentials ({scholars.length} total)
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowBatchPrint(true)}
+                    className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-blue-400" />
+                    Print All Badges
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setScholarToEdit(null);
+                      setShowScholarForm(true);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Scholar / Volunteer
+                  </button>
+                </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setScholarToEdit(null);
-                  setShowScholarForm(true);
-                }}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Add Duty Scholar
-              </button>
-            </div>
+              {/* Roster Filter Bar */}
+              <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-wrap items-center justify-between gap-4">
+                {/* Search */}
+                <div className="relative min-w-[240px] flex-1">
+                  <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-3" />
+                  <input
+                    type="text"
+                    value={rosterSearch}
+                    onChange={(e) => setRosterSearch(e.target.value)}
+                    placeholder="Search by name, ID number, or program..."
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-xl pl-9 pr-3 py-2 text-xs text-neutral-200 font-sans focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
 
-            {/* Scholars Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {scholars.map((scholar) => (
-                <div
-                  key={scholar.id}
-                  className="p-5 rounded-2xl bg-neutral-900 border border-neutral-800 hover:border-neutral-700 transition-all flex flex-col justify-between"
-                >
-                  <div>
-                    {/* Header with Profile Photo, Name, ID, and Program */}
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-12 h-12 rounded-full overflow-hidden bg-neutral-800 border-2 border-neutral-700 flex items-center justify-center shrink-0 shadow-md">
-                          {scholar.photoUrl ? (
-                            <img
-                              src={scholar.photoUrl}
-                              alt={scholar.name}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <span className="text-sm font-bold font-mono text-emerald-400">
-                              {scholar.name.charAt(0)}
-                            </span>
-                          )}
-                        </div>
-                        <div>
-                          <h4 className="text-base font-bold text-neutral-100">
-                            {scholar.name}
-                          </h4>
-                          <div className="text-xs font-mono text-neutral-400">
-                            ID: <span className="text-neutral-200">{scholar.studentId}</span>
+                {/* Role Filter Pills */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setRosterAffiliationFilter('all')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer ${
+                      rosterAffiliationFilter === 'all'
+                        ? 'bg-neutral-100 text-neutral-950 font-semibold'
+                        : 'bg-neutral-950 text-neutral-400 hover:text-white border border-neutral-800'
+                    }`}
+                  >
+                    All ({scholars.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRosterAffiliationFilter('Scholar')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                      rosterAffiliationFilter === 'Scholar'
+                        ? 'bg-emerald-600 text-white font-semibold'
+                        : 'bg-neutral-950 text-neutral-400 hover:text-emerald-300 border border-neutral-800'
+                    }`}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    Scholars ({scholarCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRosterAffiliationFilter('Volunteer')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                      rosterAffiliationFilter === 'Volunteer'
+                        ? 'bg-sky-600 text-white font-semibold'
+                        : 'bg-neutral-950 text-neutral-400 hover:text-sky-300 border border-neutral-800'
+                    }`}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
+                    Volunteers ({volunteerCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRosterAffiliationFilter('Both')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                      rosterAffiliationFilter === 'Both'
+                        ? 'bg-purple-600 text-white font-semibold'
+                        : 'bg-neutral-950 text-neutral-400 hover:text-purple-300 border border-neutral-800'
+                    }`}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-purple-400" />
+                    Both ({bothCount})
+                  </button>
+                </div>
+              </div>
+
+              {/* Scholars Grid */}
+              {filteredRoster.length === 0 ? (
+                <div className="p-12 text-center rounded-2xl bg-neutral-900 border border-neutral-800 text-neutral-400 font-mono text-xs">
+                  No scholars or volunteers found matching the selected filter.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {filteredRoster.map((scholar) => (
+                    <div
+                      key={scholar.id}
+                      className="p-5 rounded-2xl bg-neutral-900 border border-neutral-800 hover:border-neutral-700 transition-all flex flex-col justify-between"
+                    >
+                      <div>
+                        {/* Header with Profile Photo, Name, ID, Affiliation, and Program */}
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <div className="w-12 h-12 rounded-full overflow-hidden bg-neutral-800 border-2 border-neutral-700 flex items-center justify-center shrink-0 shadow-md">
+                              {scholar.photoUrl ? (
+                                <img
+                                  src={scholar.photoUrl}
+                                  alt={scholar.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <span className="text-sm font-bold font-mono text-emerald-400">
+                                  {scholar.name.charAt(0)}
+                                </span>
+                              )}
+                            </div>
+                            <div>
+                              <h4 className="text-base font-bold text-neutral-100">
+                                {scholar.name}
+                              </h4>
+                              <div className="text-xs font-mono text-neutral-400">
+                                ID: <span className="text-neutral-200">{scholar.studentId}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
+                                    (scholar.affiliationType || 'Scholar') === 'Volunteer'
+                                      ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                                      : (scholar.affiliationType || 'Scholar') === 'Both'
+                                      ? 'bg-purple-500/20 text-purple-300 border-purple-500/30'
+                                      : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                                  }`}
+                                >
+                                  {(scholar.affiliationType || 'Scholar') === 'Both'
+                                    ? 'Scholar & Volunteer'
+                                    : (scholar.affiliationType || 'Scholar')}
+                                </span>
+                                <span className="text-[11px] font-medium text-neutral-400 font-sans truncate max-w-[130px]">
+                                  {scholar.program || 'OSC Duty'}
+                                </span>
+                              </div>
+                            </div>
                           </div>
-                          <div className="text-[11px] font-semibold text-emerald-400 font-mono mt-0.5">
-                            {scholar.program || 'OSC Duty Scholar'}
-                          </div>
+
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0 ${
+                              scholar.active
+                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                : 'bg-neutral-800 text-neutral-500 border border-neutral-700'
+                            }`}
+                          >
+                            {scholar.active ? 'ACTIVE' : 'INACTIVE'}
+                          </span>
                         </div>
-                      </div>
 
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0 ${
-                          scholar.active
-                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                            : 'bg-neutral-800 text-neutral-500 border border-neutral-700'
-                        }`}
-                      >
-                        {scholar.active ? 'ACTIVE' : 'INACTIVE'}
-                      </span>
-                    </div>
-
-                    {/* Total Duty Hours per Profile Badge */}
+                    {/* Total Duty Hours per Profile Badge with Goal */}
                     <div className="mt-3.5 flex items-center justify-between p-2.5 rounded-xl bg-neutral-950/70 border border-neutral-800/80 text-[11px] font-mono">
                       <span className="text-neutral-400 flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5 text-emerald-400" />
                         Accrued Duty Hours:
                       </span>
-                      <span className="font-bold text-emerald-400">
-                        {scholarHoursMap[scholar.id] || '0m'}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-emerald-400">
+                          {scholarHoursMap[scholar.id] || '0m'}
+                        </span>
+                        <span className="text-neutral-500 text-[10px]">
+                          / {scholar.targetDutyHours || currentDutyGoal}h goal
+                        </span>
+                      </div>
                     </div>
                   </div>
 
@@ -904,8 +1081,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                 </div>
               ))}
             </div>
-          </div>
-        )}
+          )}
+        </div>
+      );
+    })()}
       </main>
 
       {/* ======================================================== */}
@@ -947,6 +1126,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
         <BatchPrintBadges
           scholars={scholars}
           onClose={() => setShowBatchPrint(false)}
+        />
+      )}
+
+      {showDutyGoalModal && (
+        <DutyGoalModal
+          onClose={() => setShowDutyGoalModal(false)}
+          onGoalUpdated={(newGoal) => setCurrentDutyGoal(newGoal)}
         />
       )}
     </div>

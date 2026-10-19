@@ -18,12 +18,14 @@ export const DEFAULT_SCHOLARS: Scholar[] = [
     studentId: '2024-10821',
     name: 'Sofia Reyes',
     program: 'BA Communication Arts',
+    affiliationType: 'Scholar',
+    targetDutyHours: 50,
     email: 'sofia.reyes@osc.edu',
     phone: '+63 917 123 4567',
     assignedShift: 'Morning Shift (08:00 - 12:00)',
     unit: 'Media Production',
     active: true,
-    qrPayload: JSON.stringify({ type: 'OSC_SCHOLAR', id: 'SCH-1001', studentId: '2024-10821', name: 'Sofia Reyes' }),
+    qrPayload: JSON.stringify({ type: 'OSC_SCHOLAR', id: 'SCH-1001', studentId: '2024-10821', name: 'Sofia Reyes', affiliationType: 'Scholar' }),
     createdAt: '2026-09-01T08:00:00Z',
   },
   {
@@ -31,12 +33,14 @@ export const DEFAULT_SCHOLARS: Scholar[] = [
     studentId: '2023-09412',
     name: 'Mark Anthony Santos',
     program: 'BA Journalism',
+    affiliationType: 'Volunteer',
+    targetDutyHours: 30,
     email: 'mark.santos@osc.edu',
     phone: '+63 918 234 5678',
     assignedShift: 'Morning Shift (08:00 - 12:00)',
     unit: 'Press & Editorial',
     active: true,
-    qrPayload: JSON.stringify({ type: 'OSC_SCHOLAR', id: 'SCH-1002', studentId: '2023-09412', name: 'Mark Anthony Santos' }),
+    qrPayload: JSON.stringify({ type: 'OSC_SCHOLAR', id: 'SCH-1002', studentId: '2023-09412', name: 'Mark Anthony Santos', affiliationType: 'Volunteer' }),
     createdAt: '2026-09-01T08:00:00Z',
   },
   {
@@ -44,12 +48,14 @@ export const DEFAULT_SCHOLARS: Scholar[] = [
     studentId: '2024-11005',
     name: 'Bea Beatrice Ramos',
     program: 'BS Development Communication',
+    affiliationType: 'Both',
+    targetDutyHours: 60,
     email: 'bea.ramos@osc.edu',
     phone: '+63 919 345 6789',
     assignedShift: 'Afternoon Shift (13:00 - 17:00)',
     unit: 'Social Media & Digital Assets',
     active: true,
-    qrPayload: JSON.stringify({ type: 'OSC_SCHOLAR', id: 'SCH-1003', studentId: '2024-11005', name: 'Bea Beatrice Ramos' }),
+    qrPayload: JSON.stringify({ type: 'OSC_SCHOLAR', id: 'SCH-1003', studentId: '2024-11005', name: 'Bea Beatrice Ramos', affiliationType: 'Both' }),
     createdAt: '2026-09-01T08:00:00Z',
   },
   {
@@ -57,12 +63,14 @@ export const DEFAULT_SCHOLARS: Scholar[] = [
     studentId: '2023-08731',
     name: 'Lance Gabriel Lim',
     program: 'BS Information Technology',
+    affiliationType: 'Scholar',
+    targetDutyHours: 50,
     email: 'lance.lim@osc.edu',
     phone: '+63 920 456 7890',
     assignedShift: 'Afternoon Shift (13:00 - 17:00)',
     unit: 'Public Information & Front Desk',
     active: true,
-    qrPayload: JSON.stringify({ type: 'OSC_SCHOLAR', id: 'SCH-1004', studentId: '2023-08731', name: 'Lance Gabriel Lim' }),
+    qrPayload: JSON.stringify({ type: 'OSC_SCHOLAR', id: 'SCH-1004', studentId: '2023-08731', name: 'Lance Gabriel Lim', affiliationType: 'Scholar' }),
     createdAt: '2026-09-01T08:00:00Z',
   },
   {
@@ -70,12 +78,14 @@ export const DEFAULT_SCHOLARS: Scholar[] = [
     studentId: '2024-12340',
     name: 'Nicole Denise Tan',
     program: 'BS Computer Science',
+    affiliationType: 'Volunteer',
+    targetDutyHours: 30,
     email: 'nicole.tan@osc.edu',
     phone: '+63 921 567 8901',
     assignedShift: 'Evening Shift (17:00 - 20:00)',
     unit: 'Broadcast & Livestream Tech',
     active: true,
-    qrPayload: JSON.stringify({ type: 'OSC_SCHOLAR', id: 'SCH-1005', studentId: '2024-12340', name: 'Nicole Denise Tan' }),
+    qrPayload: JSON.stringify({ type: 'OSC_SCHOLAR', id: 'SCH-1005', studentId: '2024-12340', name: 'Nicole Denise Tan', affiliationType: 'Volunteer' }),
     createdAt: '2026-09-01T08:00:00Z',
   },
   {
@@ -83,12 +93,14 @@ export const DEFAULT_SCHOLARS: Scholar[] = [
     studentId: '2024-10492',
     name: 'Kevin Christian Ocampo',
     program: 'BFA Visual Communication',
+    affiliationType: 'Both',
+    targetDutyHours: 60,
     email: 'kevin.ocampo@osc.edu',
     phone: '+63 922 678 9012',
     assignedShift: 'Flexible / Special Duty',
     unit: 'Photojournalism & Coverage',
     active: true,
-    qrPayload: JSON.stringify({ type: 'OSC_SCHOLAR', id: 'SCH-1006', studentId: '2024-10492', name: 'Kevin Christian Ocampo' }),
+    qrPayload: JSON.stringify({ type: 'OSC_SCHOLAR', id: 'SCH-1006', studentId: '2024-10492', name: 'Kevin Christian Ocampo', affiliationType: 'Both' }),
     createdAt: '2026-09-01T08:00:00Z',
   },
 ];
@@ -331,26 +343,30 @@ class RosterService {
     return undefined;
   }
 
-  public createQRPayload(scholar: { id: string; studentId: string; name: string }): string {
+  public createQRPayload(scholar: { id: string; studentId: string; name: string; affiliationType?: string }): string {
     return JSON.stringify({
       type: 'OSC_SCHOLAR',
       id: scholar.id,
       studentId: scholar.studentId,
       name: scholar.name,
+      affiliationType: scholar.affiliationType || 'Scholar',
     });
   }
 
   public async addScholar(data: Omit<Scholar, 'id' | 'qrPayload' | 'createdAt'>): Promise<Scholar> {
     const nextNum = Date.now().toString().slice(-4);
     const newId = `SCH-${nextNum}`;
+    const affiliationType = data.affiliationType || 'Scholar';
     const qrPayload = this.createQRPayload({
       id: newId,
       studentId: data.studentId,
       name: data.name,
+      affiliationType,
     });
 
     const newScholar: Scholar = {
       ...data,
+      affiliationType,
       id: newId,
       qrPayload,
       createdAt: new Date().toISOString(),
@@ -375,15 +391,18 @@ class RosterService {
     const existing = this.getScholarById(id);
     if (!existing) throw new Error('Scholar not found');
 
+    const affiliationType = updates.affiliationType || existing.affiliationType || 'Scholar';
     const qrPayload = this.createQRPayload({
       id: existing.id,
       studentId: updates.studentId || existing.studentId,
       name: updates.name || existing.name,
+      affiliationType,
     });
 
     const updatedScholar: Scholar = {
       ...existing,
       ...updates,
+      affiliationType,
       qrPayload,
       updatedAt: new Date().toISOString(),
     };

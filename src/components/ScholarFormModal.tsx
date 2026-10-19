@@ -1,7 +1,8 @@
 import React, { useRef, useState } from 'react';
-import { X, UserPlus, Upload, Trash2, Camera, User, Check, Sparkles } from 'lucide-react';
+import { X, UserPlus, Upload, Trash2, Camera, User, Check, Sparkles, ChevronDown, Target, Clock } from 'lucide-react';
 import { rosterService } from '../services/rosterService';
-import { Scholar } from '../types';
+import { settingsService } from '../services/settingsService';
+import { Scholar, AffiliationType } from '../types';
 
 interface ScholarFormModalProps {
   scholarToEdit?: Scholar | null;
@@ -25,6 +26,13 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
   const [name, setName] = useState(scholarToEdit?.name || '');
   const [studentId, setStudentId] = useState(scholarToEdit?.studentId || '');
   const [program, setProgram] = useState(scholarToEdit?.program || '');
+  const [affiliationType, setAffiliationType] = useState<AffiliationType>(scholarToEdit?.affiliationType || 'Scholar');
+  const [targetDutyHours, setTargetDutyHours] = useState<number>(() => {
+    if (scholarToEdit?.targetDutyHours && scholarToEdit.targetDutyHours > 0) {
+      return scholarToEdit.targetDutyHours;
+    }
+    return settingsService.getGoalForAffiliation(scholarToEdit?.affiliationType || 'Scholar');
+  });
   const [photoUrl, setPhotoUrl] = useState<string>(scholarToEdit?.photoUrl || '');
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -115,11 +123,15 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
     }
 
     try {
+      const finalGoalHours = Number(targetDutyHours) > 0 ? Number(targetDutyHours) : 50;
+
       if (scholarToEdit) {
         await rosterService.updateScholar(scholarToEdit.id, {
           name: name.trim(),
           studentId: studentId.trim(),
           program: program.trim(),
+          affiliationType,
+          targetDutyHours: finalGoalHours,
           photoUrl: photoUrl || undefined,
           active: true,
         });
@@ -128,6 +140,8 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
           name: name.trim(),
           studentId: studentId.trim(),
           program: program.trim(),
+          affiliationType,
+          targetDutyHours: finalGoalHours,
           photoUrl: photoUrl || undefined,
           active: true,
         });
@@ -147,7 +161,7 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
           <div className="flex items-center gap-2.5">
             <UserPlus className="w-4 h-4 text-emerald-400" />
             <h3 className="text-sm font-bold text-neutral-100 font-mono tracking-wide uppercase">
-              {scholarToEdit ? 'EDIT DUTY SCHOLAR' : 'REGISTER NEW DUTY SCHOLAR'}
+              {scholarToEdit ? 'EDIT PROFILE (SCHOLAR / VOLUNTEER)' : 'REGISTER NEW SCHOLAR / VOLUNTEER'}
             </h3>
           </div>
           <button
@@ -278,6 +292,91 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
             </datalist>
             <p className="text-[11px] text-neutral-500 font-mono mt-1">
               Select or type the scholar's degree or academic program
+            </p>
+          </div>
+
+          {/* 5. CLASSIFICATION / ROLE DROPDOWN: Scholar, Volunteer, or Both */}
+          <div>
+            <label className="block text-xs font-mono font-medium text-neutral-300 mb-1.5 flex items-center justify-between">
+              <span>Classification / Role Type *</span>
+              <span className="text-[10px] text-emerald-400 font-mono">Scholar • Volunteer • Both</span>
+            </label>
+            <div className="relative">
+              <select
+                value={affiliationType}
+                onChange={(e) => {
+                  const newRole = e.target.value as AffiliationType;
+                  setAffiliationType(newRole);
+                  // Suggest recommended duty goal for this role if target is default
+                  if (!scholarToEdit) {
+                    setTargetDutyHours(settingsService.getGoalForAffiliation(newRole));
+                  }
+                }}
+                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 focus:outline-none focus:border-emerald-500 font-sans cursor-pointer appearance-none pr-9"
+              >
+                <option value="Scholar">Scholar</option>
+                <option value="Volunteer">Volunteer</option>
+                <option value="Both">Both (Scholar &amp; Volunteer)</option>
+              </select>
+              <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-neutral-400">
+                <ChevronDown className="w-4 h-4" />
+              </div>
+            </div>
+            <p className="text-[11px] text-neutral-500 font-mono mt-1">
+              Select whether this profile is a Scholar, Volunteer, or both
+            </p>
+          </div>
+
+          {/* 6. DUTY GOAL ADJUSTMENT: Admin can adjust or set required hours */}
+          <div className="p-3.5 rounded-xl bg-neutral-950/70 border border-neutral-800/80 space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-mono font-semibold text-neutral-200 flex items-center gap-1.5">
+                <Target className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Duty Goal (Target Hours) *</span>
+              </label>
+              <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 px-2 py-0.5 rounded-md">
+                Admin Adjustable
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <input
+                  type="number"
+                  min="1"
+                  max="500"
+                  required
+                  value={targetDutyHours || ''}
+                  onChange={(e) => setTargetDutyHours(Math.max(1, parseInt(e.target.value) || 0))}
+                  placeholder="e.g. 50"
+                  className="w-full bg-neutral-900 border border-neutral-700 rounded-xl pl-3 pr-12 py-2 text-sm text-neutral-100 font-mono font-bold focus:outline-none focus:border-emerald-500"
+                />
+                <span className="absolute right-3 top-2.5 text-xs font-mono text-neutral-400">
+                  hours
+                </span>
+              </div>
+
+              {/* Quick Presets */}
+              <div className="flex items-center gap-1">
+                {[30, 50, 60, 90].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setTargetDutyHours(preset)}
+                    className={`px-2 py-1.5 rounded-lg text-[11px] font-mono transition-colors cursor-pointer ${
+                      targetDutyHours === preset
+                        ? 'bg-emerald-600 text-white font-bold'
+                        : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-300'
+                    }`}
+                  >
+                    {preset}h
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <p className="text-[11px] text-neutral-500 font-mono">
+              Total required duty hours for semester clearance. Can be customized per individual or default to standard OSC requirement.
             </p>
           </div>
 

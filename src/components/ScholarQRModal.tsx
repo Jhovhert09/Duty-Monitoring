@@ -140,8 +140,22 @@ export const ScholarQRModal: React.FC<ScholarQRModalProps> = ({ scholar, onClose
               <div className="text-xs font-mono font-semibold text-neutral-700">
                 ID: {scholar.studentId}
               </div>
-              <div className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 py-0.5 px-2.5 rounded-full inline-block">
-                {scholar.program || 'OSC Duty Scholar'}
+              <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                <span className={`text-[10px] font-mono font-bold uppercase py-0.5 px-2.5 rounded-full border ${
+                  (scholar.affiliationType || 'Scholar') === 'Volunteer'
+                    ? 'bg-sky-50 text-sky-800 border-sky-300'
+                    : (scholar.affiliationType || 'Scholar') === 'Both'
+                    ? 'bg-purple-50 text-purple-800 border-purple-300'
+                    : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                }`}>
+                  {(scholar.affiliationType || 'Scholar') === 'Both' ? 'Scholar & Volunteer' : (scholar.affiliationType || 'Scholar')}
+                </span>
+                <span className="text-[11px] font-semibold text-neutral-700 bg-neutral-100 py-0.5 px-2 rounded-full">
+                  {scholar.program || 'OSC Duty'}
+                </span>
+                <span className="text-[10px] font-mono font-semibold text-neutral-600 bg-neutral-100 py-0.5 px-2 rounded-full border border-neutral-200">
+                  Goal: {scholar.targetDutyHours || 50}h
+                </span>
               </div>
             </div>
 

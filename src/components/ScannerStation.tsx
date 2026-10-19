@@ -612,15 +612,22 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
             </div>
 
             {/* SCHOLAR NAME, ID NUMBER & PROGRAM */}
-            <div className="space-y-1.5 pt-2 border-t border-white/20 w-full max-w-md">
+            <div className="space-y-2 pt-2 border-t border-white/20 w-full max-w-md flex flex-col items-center">
               <div className="text-3xl md:text-4xl font-bold text-white tracking-wide">
                 {activeAlert.scholar.name}
               </div>
               <div className="text-sm md:text-base font-mono text-white/90">
                 ID Number: <span className="font-bold text-white">{activeAlert.scholar.studentId}</span>
               </div>
-              <div className="text-xs md:text-sm font-semibold font-mono text-emerald-200 bg-white/15 py-1 px-3.5 rounded-full inline-block">
-                {activeAlert.scholar.program || 'OSC Duty Scholar'}
+              <div className="flex items-center justify-center gap-2 flex-wrap">
+                <span className="text-xs md:text-sm font-bold font-mono uppercase bg-white/25 text-white py-1 px-3.5 rounded-full border border-white/40 shadow-sm">
+                  {(activeAlert.scholar.affiliationType || 'Scholar') === 'Both'
+                    ? 'Scholar & Volunteer'
+                    : (activeAlert.scholar.affiliationType || 'Scholar')}
+                </span>
+                <span className="text-xs md:text-sm font-semibold font-mono text-emerald-200 bg-white/15 py-1 px-3.5 rounded-full inline-block">
+                  {activeAlert.scholar.program || 'OSC Duty'}
+                </span>
               </div>
             </div>
 
@@ -760,8 +767,19 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
                         )}
                       </div>
                       <div>
-                        <div className="text-xs font-semibold text-neutral-200 group-hover:text-emerald-400 transition-colors">
-                          {scholar.name}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs font-semibold text-neutral-200 group-hover:text-emerald-400 transition-colors">
+                            {scholar.name}
+                          </span>
+                          <span className={`text-[9px] font-mono font-semibold px-1.5 py-0.2 rounded border ${
+                            (scholar.affiliationType || 'Scholar') === 'Volunteer'
+                              ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                              : (scholar.affiliationType || 'Scholar') === 'Both'
+                              ? 'bg-purple-500/20 text-purple-300 border-purple-500/30'
+                              : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                          }`}>
+                            {(scholar.affiliationType || 'Scholar') === 'Both' ? 'Both' : (scholar.affiliationType || 'Scholar')}
+                          </span>
                         </div>
                         <div className="text-[11px] text-neutral-500 font-mono">
                           ID: {scholar.studentId} • {scholar.program || 'Scholar'}
@@ -846,7 +864,18 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
                           )}
                         </div>
                         <div>
-                          <div className="font-semibold text-neutral-200">{log.scholarName}</div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-semibold text-neutral-200">{log.scholarName}</span>
+                            <span className={`text-[9px] font-mono font-semibold px-1.5 py-0.2 rounded border ${
+                              (log.affiliationType || 'Scholar') === 'Volunteer'
+                                ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                                : (log.affiliationType || 'Scholar') === 'Both'
+                                ? 'bg-purple-500/20 text-purple-300 border-purple-500/30'
+                                : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                            }`}>
+                              {(log.affiliationType || 'Scholar') === 'Both' ? 'Both' : (log.affiliationType || 'Scholar')}
+                            </span>
+                          </div>
                           <div className="text-[11px] text-neutral-500">
                             {log.timeDisplay} • {log.date}
                           </div>

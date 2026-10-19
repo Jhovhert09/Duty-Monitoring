@@ -74,7 +74,7 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
 
           <div>
             <label className="block text-xs font-mono font-medium text-neutral-300 mb-1.5">
-              Select Duty Scholar *
+              Select Scholar or Volunteer *
             </label>
             <select
               required
@@ -84,7 +84,7 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
             >
               {scholars.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} ({s.studentId}) - {s.program || 'Duty Scholar'}
+                  {s.name} ({s.studentId}) • [{(s.affiliationType || 'Scholar') === 'Both' ? 'Scholar & Volunteer' : (s.affiliationType || 'Scholar')}] - {s.program || 'Duty Scholar'}
                 </option>
               ))}
             </select>

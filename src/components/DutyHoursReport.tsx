@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Clock,
   Download,
@@ -13,9 +13,14 @@ import {
   Layers,
   ArrowUpDown,
   Filter,
+  Target,
+  Edit3,
+  Sparkles,
 } from 'lucide-react';
 import { attendanceService, formatDateDisplay } from '../services/attendanceService';
+import { settingsService } from '../services/settingsService';
 import { Scholar, ScholarDutySummary } from '../types';
+import { DutyGoalModal } from './DutyGoalModal';
 
 interface DutyHoursReportProps {
   scholars: Scholar[];
@@ -26,9 +31,23 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [targetGoalHours, setTargetGoalHours] = useState<number>(50); // Default 50 hours duty goal
+  const [affiliationFilter, setAffiliationFilter] = useState<'all' | 'Scholar' | 'Volunteer' | 'Both'>('all');
+  const [targetGoalHours, setTargetGoalHours] = useState<number>(() => {
+    return settingsService.getSettings().defaultGoalHours || 50;
+  });
+  const [showGoalModal, setShowGoalModal] = useState<boolean>(false);
   const [selectedScholarSummary, setSelectedScholarSummary] = useState<ScholarDutySummary | null>(null);
   const [sortBy, setSortBy] = useState<'hours' | 'shifts' | 'name'>('hours');
+
+  // Real-time synchronization of Duty Goal settings across devices
+  useEffect(() => {
+    const unsub = settingsService.subscribe((settings) => {
+      if (settings.defaultGoalHours) {
+        setTargetGoalHours(settings.defaultGoalHours);
+      }
+    });
+    return () => unsub();
+  }, []);
 
   // Compute duty hours summaries from attendanceService
   const allSummaries = attendanceService.getDutyHoursSummary(
@@ -41,6 +60,10 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
   // Filter and Sort
   const filteredSummaries = allSummaries
     .filter((s) => {
+      if (affiliationFilter !== 'all') {
+        const aff = s.affiliationType || 'Scholar';
+        if (aff !== affiliationFilter) return false;
+      }
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase().trim();
       return (
@@ -66,11 +89,11 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
   const avgHours = Math.floor(averageMinutesPerScholar / 60);
   const avgMins = averageMinutesPerScholar % 60;
   const scholarsMetTarget = allSummaries.filter(
-    (s) => s.totalMinutes >= targetGoalHours * 60
+    (s) => s.totalMinutes >= (s.targetDutyHours || targetGoalHours) * 60
   ).length;
 
   const handleExportCSV = () => {
-    attendanceService.downloadDutyHoursSummaryCSV(filteredSummaries, period);
+    attendanceService.downloadDutyHoursSummaryCSV(filteredSummaries, period, targetGoalHours);
   };
 
   const handlePrint = () => {
@@ -93,7 +116,17 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
           </p>
         </div>
 
-        <div className="flex items-center gap-2 print:hidden">
+        <div className="flex items-center gap-2 print:hidden flex-wrap">
+          {/* Admin can adjust / set Duty Goal button */}
+          <button
+            type="button"
+            onClick={() => setShowGoalModal(true)}
+            className="px-3.5 py-2 rounded-xl bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-500/30 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+          >
+            <Target className="w-3.5 h-3.5 text-blue-400" />
+            Adjust Duty Goal ({targetGoalHours}h)
+          </button>
+
           <button
             type="button"
             onClick={handleExportCSV}
@@ -155,16 +188,30 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
           </span>
         </div>
 
-        <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col">
-          <span className="text-xs font-mono text-neutral-400 uppercase tracking-wider flex items-center gap-1.5">
-            <Award className="w-3.5 h-3.5 text-blue-400" />
-            Met Duty Goal ({targetGoalHours}h)
-          </span>
-          <span className="text-2xl font-bold font-mono text-blue-300 mt-1">
+        <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-mono text-neutral-400 uppercase tracking-wider flex items-center gap-1.5">
+              <Award className="w-3.5 h-3.5 text-blue-400" />
+              Met Duty Goal ({targetGoalHours}h)
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowGoalModal(true)}
+              className="px-2 py-0.5 rounded-lg bg-blue-500/20 hover:bg-blue-500/40 text-blue-300 text-[10px] font-mono font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+              title="Click to adjust duty goal"
+            >
+              <Target className="w-3 h-3 text-blue-400" />
+              Adjust
+            </button>
+          </div>
+          <span className="text-2xl font-bold font-mono text-blue-300 mt-2">
             {scholarsMetTarget} / {scholars.length}
           </span>
-          <span className="text-[11px] text-neutral-500 font-mono mt-1">
-            Scholars qualified for clearance
+          <span className="text-[11px] text-neutral-500 font-mono mt-1 flex items-center justify-between">
+            <span>Scholars qualified for clearance</span>
+            <span className="text-blue-400 font-semibold font-mono">
+              {scholars.length > 0 ? Math.round((scholarsMetTarget / scholars.length) * 100) : 0}%
+            </span>
           </span>
         </div>
       </div>
@@ -261,17 +308,31 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
             />
           </div>
 
-          <div className="flex items-center gap-1.5 text-xs font-mono text-neutral-400">
+          <div className="flex items-center gap-1.5 text-xs font-mono text-neutral-400 bg-neutral-950 px-3 py-1.5 rounded-xl border border-neutral-800">
+            <Target className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span>Goal:</span>
-            <input
-              type="number"
-              min="1"
-              max="500"
-              value={targetGoalHours}
-              onChange={(e) => setTargetGoalHours(Math.max(1, parseInt(e.target.value) || 1))}
-              className="w-16 bg-neutral-950 border border-neutral-800 rounded-lg px-2 py-1 text-xs text-center text-emerald-400 font-mono focus:outline-none focus:border-emerald-500"
-            />
-            <span>hrs</span>
+            <span className="font-bold font-mono text-emerald-400">{targetGoalHours}h</span>
+            <button
+              type="button"
+              onClick={() => setShowGoalModal(true)}
+              className="ml-1 text-[11px] text-blue-400 hover:text-blue-300 font-mono font-semibold underline cursor-pointer"
+            >
+              Adjust
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 text-xs font-mono">
+            <span className="text-neutral-500">Role:</span>
+            <select
+              value={affiliationFilter}
+              onChange={(e) => setAffiliationFilter(e.target.value as 'all' | 'Scholar' | 'Volunteer' | 'Both')}
+              className="bg-neutral-950 border border-neutral-800 text-neutral-300 rounded-lg px-2 py-1 text-xs font-mono focus:outline-none"
+            >
+              <option value="all">All Roles</option>
+              <option value="Scholar">Scholars Only</option>
+              <option value="Volunteer">Volunteers Only</option>
+              <option value="Both">Both (Scholar &amp; Volunteer)</option>
+            </select>
           </div>
 
           <div className="flex items-center gap-1 text-xs font-mono">
@@ -314,10 +375,10 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
               <tr className="border-b border-neutral-800 bg-neutral-950/80 font-mono text-neutral-400 uppercase tracking-wider print:bg-neutral-100 print:text-neutral-800 print:border-neutral-300">
                 <th className="py-3.5 px-4">Scholar Profile</th>
                 <th className="py-3.5 px-4">ID Number</th>
-                <th className="py-3.5 px-4">Degree / Program</th>
+                <th className="py-3.5 px-4">Role &amp; Program</th>
                 <th className="py-3.5 px-4 text-center">Completed Shifts</th>
                 <th className="py-3.5 px-4">Total Duty Hours</th>
-                <th className="py-3.5 px-4">Goal Progress ({targetGoalHours}h)</th>
+                <th className="py-3.5 px-4">Clearance &amp; Goal Progress</th>
                 <th className="py-3.5 px-4">Duty Status</th>
                 <th className="py-3.5 px-4 text-right print:hidden">Shift Breakdown</th>
               </tr>
@@ -331,11 +392,12 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
                 </tr>
               ) : (
                 filteredSummaries.map((summary) => {
+                  const scholarGoal = summary.targetDutyHours || targetGoalHours;
                   const percentOfGoal = Math.min(
                     100,
-                    Math.round((summary.totalMinutes / (targetGoalHours * 60)) * 100)
+                    Math.round((summary.totalMinutes / (scholarGoal * 60)) * 100)
                   );
-                  const metGoal = summary.totalMinutes >= targetGoalHours * 60;
+                  const metGoal = summary.totalMinutes >= scholarGoal * 60;
 
                   return (
                     <tr
@@ -374,11 +436,26 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
                         {summary.studentId}
                       </td>
 
-                      {/* Program */}
+                      {/* Role & Program */}
                       <td className="py-3 px-4 text-neutral-300 text-[11px] whitespace-nowrap print:text-neutral-800">
-                        <span className="px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-300 border border-neutral-700/60 font-mono text-[10px] print:bg-neutral-100 print:border-neutral-300">
-                          {summary.program || 'OSC Duty Scholar'}
-                        </span>
+                        <div className="flex flex-col gap-1 items-start">
+                          <span
+                            className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold border ${
+                              (summary.affiliationType || 'Scholar') === 'Volunteer'
+                                ? 'bg-sky-500/20 text-sky-300 border-sky-500/30 print:border-sky-800 print:text-sky-800'
+                                : (summary.affiliationType || 'Scholar') === 'Both'
+                                ? 'bg-purple-500/20 text-purple-300 border-purple-500/30 print:border-purple-800 print:text-purple-800'
+                                : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30 print:border-emerald-800 print:text-emerald-800'
+                            }`}
+                          >
+                            {(summary.affiliationType || 'Scholar') === 'Both'
+                              ? 'Scholar & Volunteer'
+                              : (summary.affiliationType || 'Scholar')}
+                          </span>
+                          <span className="text-neutral-400 font-mono text-[10px] truncate max-w-[140px] print:text-neutral-700">
+                            {summary.program || 'OSC Duty'}
+                          </span>
+                        </div>
                       </td>
 
                       {/* Completed Shifts */}
@@ -405,11 +482,16 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
                         <div className="w-full">
                           <div className="flex items-center justify-between text-[10px] font-mono mb-1">
                             <span className={metGoal ? 'text-emerald-400 font-bold' : 'text-neutral-400'}>
-                              {percentOfGoal}%
+                              {percentOfGoal}% {metGoal ? '✓ Cleared' : ''}
                             </span>
-                            <span className="text-neutral-500">
-                              Goal: {targetGoalHours}h
-                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setShowGoalModal(true)}
+                              className="text-neutral-400 hover:text-blue-400 cursor-pointer transition-colors"
+                              title="Click to adjust duty goal"
+                            >
+                              Goal: {scholarGoal}h
+                            </button>
                           </div>
                           <div className="w-full h-1.5 bg-neutral-800 rounded-full overflow-hidden print:bg-neutral-200">
                             <div
@@ -519,7 +601,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
             </div>
 
             {/* Modal Summary KPI Strip */}
-            <div className="grid grid-cols-3 gap-3 p-4 bg-neutral-950/50 border-b border-neutral-800 font-mono text-xs">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 bg-neutral-950/50 border-b border-neutral-800 font-mono text-xs">
               <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
                 <span className="text-neutral-400 block text-[11px]">Total Duty Rendered:</span>
                 <span className="text-lg font-bold text-emerald-400">
@@ -531,6 +613,26 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
                 <span className="text-lg font-bold text-neutral-100">
                   {selectedScholarSummary.completedShiftsCount}
                 </span>
+              </div>
+              <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-neutral-400">Clearance Goal:</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowGoalModal(true)}
+                    className="text-[10px] text-blue-400 hover:text-blue-300 underline font-semibold cursor-pointer"
+                  >
+                    Adjust
+                  </button>
+                </div>
+                <div className="flex items-baseline gap-1 mt-0.5">
+                  <span className="text-lg font-bold text-blue-400">
+                    {selectedScholarSummary.targetDutyHours || targetGoalHours}h
+                  </span>
+                  <span className="text-[10px] text-neutral-500">
+                    ({Math.min(100, Math.round((selectedScholarSummary.totalMinutes / ((selectedScholarSummary.targetDutyHours || targetGoalHours) * 60)) * 100))}% met)
+                  </span>
+                </div>
               </div>
               <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
                 <span className="text-neutral-400 block text-[11px]">Current Duty State:</span>
@@ -599,6 +701,16 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
             </div>
           </div>
         </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* ADJUST DUTY GOAL MODAL                                  */}
+      {/* ======================================================== */}
+      {showGoalModal && (
+        <DutyGoalModal
+          onClose={() => setShowGoalModal(false)}
+          onGoalUpdated={(newGoal) => setTargetGoalHours(newGoal)}
+        />
       )}
     </div>
   );
