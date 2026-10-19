@@ -38,23 +38,81 @@ export function formatDateDisplay(date: Date): string {
   });
 }
 
-function calculateDuration(startTimeIso: string, endTimeIso: string): { minutes: number; display: string } {
-  const start = new Date(startTimeIso).getTime();
-  const end = new Date(endTimeIso).getTime();
-  const diffMs = Math.max(0, end - start);
-  const diffMinutes = Math.round(diffMs / (1000 * 60));
+/**
+ * Calculates any overlapping minutes between the shift interval [start, end]
+ * and the daily lunch break window (12:00 PM to 1:00 PM).
+ */
+export function calculateLunchOverlapMinutes(start: Date, end: Date): number {
+  const startMs = start.getTime();
+  const endMs = end.getTime();
+  if (endMs <= startMs) return 0;
 
-  const hours = Math.floor(diffMinutes / 60);
-  const mins = diffMinutes % 60;
+  let totalLunchMs = 0;
+  const curr = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  const endDateOnly = new Date(end.getFullYear(), end.getMonth(), end.getDate());
 
-  let display = '';
-  if (hours > 0) {
-    display = `${hours}h ${mins}m`;
-  } else {
-    display = `${mins}m`;
+  while (curr.getTime() <= endDateOnly.getTime()) {
+    const lunchStart = new Date(curr.getFullYear(), curr.getMonth(), curr.getDate(), 12, 0, 0, 0);
+    const lunchEnd = new Date(curr.getFullYear(), curr.getMonth(), curr.getDate(), 13, 0, 0, 0);
+
+    const overlapStart = Math.max(startMs, lunchStart.getTime());
+    const overlapEnd = Math.min(endMs, lunchEnd.getTime());
+
+    if (overlapEnd > overlapStart) {
+      totalLunchMs += (overlapEnd - overlapStart);
+    }
+
+    curr.setDate(curr.getDate() + 1);
   }
 
-  return { minutes: diffMinutes, display };
+  return Math.round(totalLunchMs / (1000 * 60));
+}
+
+/**
+ * Calculates duty duration in minutes and human-readable string.
+ * Automatically excludes 12:00 PM to 1:00 PM lunch break from total duty hours:
+ * Any duty time falling between 12:00 PM and 1:00 PM is served as lunch break and uncounted.
+ */
+export function calculateDutyDuration(
+  startTimeIso: string,
+  endTimeIso: string
+): {
+  minutes: number;
+  display: string;
+  grossMinutes: number;
+  lunchDeductedMinutes: number;
+} {
+  const start = new Date(startTimeIso);
+  const end = new Date(endTimeIso);
+
+  const startMs = start.getTime();
+  const endMs = end.getTime();
+  const grossDiffMs = Math.max(0, endMs - startMs);
+  const grossMinutes = Math.round(grossDiffMs / (1000 * 60));
+
+  if (grossMinutes <= 0) {
+    return { minutes: 0, display: '0m', grossMinutes: 0, lunchDeductedMinutes: 0 };
+  }
+
+  const lunchDeductedMinutes = calculateLunchOverlapMinutes(start, end);
+  const netMinutes = Math.max(0, grossMinutes - lunchDeductedMinutes);
+
+  const hours = Math.floor(netMinutes / 60);
+  const mins = netMinutes % 60;
+
+  const display = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+
+  return {
+    minutes: netMinutes,
+    display,
+    grossMinutes,
+    lunchDeductedMinutes,
+  };
+}
+
+export function calculateDuration(startTimeIso: string, endTimeIso: string): { minutes: number; display: string } {
+  const res = calculateDutyDuration(startTimeIso, endTimeIso);
+  return { minutes: res.minutes, display: res.display };
 }
 
 class AttendanceService {
@@ -74,13 +132,57 @@ class AttendanceService {
         if (cached) {
           const parsed = JSON.parse(cached) as AttendanceLog[];
           if (Array.isArray(parsed)) {
-            this.logs = parsed;
+            this.logs = this.standardizeLogDurations(parsed);
           }
         }
       } catch (err) {
         console.warn('Failed to parse cached attendance logs:', err);
       }
     }
+  }
+
+  /**
+   * Recalculates and standardizes durations on all logs to ensure 12PM-1PM lunch break is strictly deducted
+   */
+  private standardizeLogDurations(logsList: AttendanceLog[]): AttendanceLog[] {
+    const grouped = new Map<string, AttendanceLog[]>();
+    for (const log of logsList) {
+      const key = `${log.scholarId}_${log.date}`;
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key)!.push(log);
+    }
+
+    const updated: AttendanceLog[] = [];
+    grouped.forEach((groupLogs) => {
+      groupLogs.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+
+      let lastIn: AttendanceLog | null = null;
+      for (const log of groupLogs) {
+        if (log.action === 'TIME IN') {
+          lastIn = log;
+          updated.push(log);
+        } else if (log.action === 'TIME OUT') {
+          if (lastIn) {
+            const calc = calculateDutyDuration(lastIn.timestamp, log.timestamp);
+            updated.push({
+              ...log,
+              timeIn: log.timeIn || lastIn.timeDisplay,
+              timeOut: log.timeOut || log.timeDisplay,
+              durationMinutes: calc.minutes,
+              durationDisplay: calc.display,
+              lunchDeductedMinutes: calc.lunchDeductedMinutes,
+            });
+          } else {
+            updated.push(log);
+          }
+          lastIn = null;
+        } else {
+          updated.push(log);
+        }
+      }
+    });
+
+    return updated.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }
 
   private persistLocal() {
@@ -107,11 +209,8 @@ class AttendanceService {
           });
 
           // Cloud Firestore is the centralized single source of truth across all devices
-          cloudLogs.sort(
-            (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-          );
-
-          this.logs = cloudLogs;
+          // Standardize durations so 12PM-1PM lunch break is guaranteed excluded everywhere
+          this.logs = this.standardizeLogDurations(cloudLogs);
           this.persistLocal();
           this.notifyListeners();
         },
@@ -195,21 +294,33 @@ class AttendanceService {
     let action: DutyAction = 'TIME IN';
     let durationMinutes: number | undefined;
     let durationDisplay: string | undefined;
+    let lunchDeductedMinutes: number | undefined;
+    let timeIn: string | undefined;
+    let timeOut: string | undefined;
+
+    const timeDisplay = formatTimeDisplay(now);
+    const dateDisplay = formatDateDisplay(now);
 
     if (todayScholarLogs.length > 0) {
       const lastLog = todayScholarLogs[todayScholarLogs.length - 1];
       if (lastLog.action === 'TIME IN') {
         action = 'TIME OUT';
-        const calc = calculateDuration(lastLog.timestamp, now.toISOString());
+        // Excludes 12:00 PM to 1:00 PM lunch break automatically
+        const calc = calculateDutyDuration(lastLog.timestamp, now.toISOString());
         durationMinutes = calc.minutes;
         durationDisplay = calc.display;
+        lunchDeductedMinutes = calc.lunchDeductedMinutes;
+        timeIn = lastLog.timeDisplay;
+        timeOut = timeDisplay;
       } else {
         action = 'TIME IN';
+        timeIn = timeDisplay;
       }
+    } else {
+      action = 'TIME IN';
+      timeIn = timeDisplay;
     }
 
-    const timeDisplay = formatTimeDisplay(now);
-    const dateDisplay = formatDateDisplay(now);
     const logId = `LOG-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
 
     const newLog: AttendanceLog = {
@@ -224,9 +335,12 @@ class AttendanceService {
       timestamp: now.toISOString(),
       date: today,
       timeDisplay,
+      timeIn,
+      timeOut,
       assignedShift: scholar.assignedShift || scholar.program || 'OSC Duty Scholar',
       durationMinutes: durationMinutes ?? 0,
       durationDisplay: durationDisplay ?? '',
+      lunchDeductedMinutes,
       method: 'QR_SCAN',
     };
 
@@ -249,8 +363,11 @@ class AttendanceService {
       action,
       timestamp: now.toISOString(),
       timeDisplay,
+      timeIn: newLog.timeIn || timeIn,
+      timeOut: newLog.timeOut || timeOut,
       dateDisplay,
       durationDisplay,
+      lunchDeductedMinutes,
       log: newLog,
     };
   }
@@ -305,6 +422,7 @@ class AttendanceService {
 
     let durationMinutes = 0;
     let durationDisplay = '';
+    let lunchDeductedMinutes = 0;
 
     if (entry.action === 'TIME OUT') {
       const prevLogs = this.logs
@@ -313,9 +431,10 @@ class AttendanceService {
 
       if (prevLogs.length > 0) {
         const lastIn = prevLogs[prevLogs.length - 1];
-        const calc = calculateDuration(lastIn.timestamp, combinedDateTime.toISOString());
+        const calc = calculateDutyDuration(lastIn.timestamp, combinedDateTime.toISOString());
         durationMinutes = calc.minutes;
         durationDisplay = calc.display;
+        lunchDeductedMinutes = calc.lunchDeductedMinutes;
       }
     }
 
@@ -332,9 +451,12 @@ class AttendanceService {
       timestamp: combinedDateTime.toISOString(),
       date: entry.date,
       timeDisplay,
+      timeIn: entry.action === 'TIME IN' ? timeDisplay : undefined,
+      timeOut: entry.action === 'TIME OUT' ? timeDisplay : undefined,
       assignedShift: scholar.assignedShift || scholar.program || 'OSC Duty Scholar',
       durationMinutes,
       durationDisplay,
+      lunchDeductedMinutes,
       method: 'MANUAL_ENTRY',
       notes: entry.notes || 'Admin manual entry',
     };
@@ -363,6 +485,77 @@ class AttendanceService {
     } catch (error) {
       console.warn('Firestore delete log notice:', error);
     }
+  }
+
+  /**
+   * Resolves exact Time In and Time Out for any attendance log
+   */
+  public getLogTimeDetails(log: AttendanceLog): { timeIn: string; timeOut?: string; isOnDuty: boolean } {
+    if (log.timeIn && log.timeOut) {
+      return { timeIn: log.timeIn, timeOut: log.timeOut, isOnDuty: false };
+    }
+
+    if (log.action === 'TIME OUT') {
+      const timeOut = log.timeOut || log.timeDisplay;
+      let timeIn = log.timeIn;
+
+      if (!timeIn) {
+        // Look up corresponding TIME IN for this scholar on the same date
+        const scholarLogs = this.logs
+          .filter((l) => l.scholarId === log.scholarId && l.date === log.date)
+          .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+
+        const prevIn = scholarLogs
+          .filter(
+            (l) => l.action === 'TIME IN' && new Date(l.timestamp).getTime() <= new Date(log.timestamp).getTime()
+          )
+          .pop();
+
+        if (prevIn) {
+          timeIn = prevIn.timeDisplay;
+        } else if (log.durationMinutes && log.durationMinutes > 0) {
+          const endMs = new Date(log.timestamp).getTime();
+          const startMs = new Date(endMs - log.durationMinutes * 60 * 1000);
+          timeIn = formatTimeDisplay(startMs);
+        } else {
+          timeIn = log.timeDisplay;
+        }
+      }
+
+      return { timeIn: timeIn || log.timeDisplay, timeOut, isOnDuty: false };
+    }
+
+    // It's a TIME IN log
+    const timeIn = log.timeIn || log.timeDisplay;
+
+    // Check if there is a later matching TIME OUT for this duty shift
+    const scholarLogs = this.logs
+      .filter((l) => l.scholarId === log.scholarId && l.date === log.date)
+      .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+
+    const thisIdx = scholarLogs.findIndex((l) => l.id === log.id);
+    let nextOut: AttendanceLog | undefined;
+    if (thisIdx !== -1) {
+      for (let i = thisIdx + 1; i < scholarLogs.length; i++) {
+        if (scholarLogs[i].action === 'TIME OUT') {
+          nextOut = scholarLogs[i];
+          break;
+        } else if (scholarLogs[i].action === 'TIME IN') {
+          break;
+        }
+      }
+    }
+
+    if (nextOut) {
+      return { timeIn, timeOut: nextOut.timeDisplay, isOnDuty: false };
+    }
+
+    // Check if scholar is currently on duty
+    const todayLogs = this.getScholarLogsToday(log.scholarId);
+    const lastToday = todayLogs.length > 0 ? todayLogs[todayLogs.length - 1] : null;
+    const isCurrentlyOnDuty = lastToday?.action === 'TIME IN' && lastToday?.id === log.id;
+
+    return { timeIn, timeOut: undefined, isOnDuty: isCurrentlyOnDuty };
   }
 
   public filterLogs(filter: AttendanceFilter): AttendanceLog[] {
@@ -424,12 +617,13 @@ class AttendanceService {
     const headers = [
       'Record ID',
       'Date',
-      'Time',
       'Scholar Name',
       'Affiliation / Role',
       'Student ID',
       'Program',
-      'Action',
+      'Time In',
+      'Time Out',
+      'Action Status',
       'Duration (Minutes)',
       'Duration Display',
       'Method',
@@ -437,21 +631,25 @@ class AttendanceService {
       'Timestamp (ISO)',
     ];
 
-    const rows = logsToExport.map((log) => [
-      `"${log.id}"`,
-      `"${log.date}"`,
-      `"${log.timeDisplay}"`,
-      `"${log.scholarName.replace(/"/g, '""')}"`,
-      `"${log.affiliationType || 'Scholar'}"`,
-      `"${log.studentId}"`,
-      `"${(log.program || log.assignedShift || '').replace(/"/g, '""')}"`,
-      `"${log.action}"`,
-      log.durationMinutes ?? 0,
-      `"${log.durationDisplay || ''}"`,
-      `"${log.method}"`,
-      `"${(log.notes || '').replace(/"/g, '""')}"`,
-      `"${log.timestamp}"`,
-    ]);
+    const rows = logsToExport.map((log) => {
+      const times = this.getLogTimeDetails(log);
+      return [
+        `"${log.id}"`,
+        `"${log.date}"`,
+        `"${log.scholarName.replace(/"/g, '""')}"`,
+        `"${log.affiliationType || 'Scholar'}"`,
+        `"${log.studentId}"`,
+        `"${(log.program || log.assignedShift || '').replace(/"/g, '""')}"`,
+        `"${times.timeIn}"`,
+        `"${times.timeOut || (times.isOnDuty ? 'Active On Duty' : '—')}"`,
+        `"${log.action}"`,
+        log.durationMinutes ?? 0,
+        `"${log.durationDisplay || ''}"`,
+        `"${log.method}"`,
+        `"${(log.notes || '').replace(/"/g, '""')}"`,
+        `"${log.timestamp}"`,
+      ];
+    });
 
     return [headers.join(','), ...rows.map((r) => r.join(','))].join('\r\n');
   }
@@ -511,16 +709,24 @@ class AttendanceService {
         if (log.action === 'TIME IN') {
           currentPendingIn = log;
         } else if (log.action === 'TIME OUT') {
-          const duration = log.durationMinutes || 0;
+          let duration = log.durationMinutes || 0;
+          let durationDisplay = log.durationDisplay || '';
+
+          if (currentPendingIn) {
+            const calc = calculateDutyDuration(currentPendingIn.timestamp, log.timestamp);
+            duration = calc.minutes;
+            durationDisplay = calc.display;
+          }
+
           totalMinutes += duration;
 
           sessions.unshift({
             logId: log.id,
             date: log.date,
-            timeIn: currentPendingIn ? currentPendingIn.timeDisplay : '—',
+            timeIn: currentPendingIn ? currentPendingIn.timeDisplay : (log.timeIn || '—'),
             timeOut: log.timeDisplay,
             durationMinutes: duration,
-            durationDisplay: log.durationDisplay || `${Math.floor(duration / 60)}h ${duration % 60}m`,
+            durationDisplay: durationDisplay || `${Math.floor(duration / 60)}h ${duration % 60}m`,
             method: log.method,
             notes: log.notes,
           });

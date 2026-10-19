@@ -601,14 +601,69 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
               </div>
             )}
 
-            {/* ACTION RECORDED: HIGH VISUAL PROMINENCE */}
-            <div className="space-y-2">
-              <span className="inline-block px-5 py-1.5 rounded-full text-sm font-bold tracking-widest font-mono uppercase bg-white/20 text-white backdrop-blur-sm border border-white/30">
-                DUTY ATTENDANCE RECORDED
+            {/* RECORDED STATUS & EXACT TIMINGS: TIME IN & TIME OUT */}
+            <div className="space-y-3 w-full max-w-lg">
+              <span className="inline-block px-5 py-1.5 rounded-full text-xs md:text-sm font-bold tracking-widest font-mono uppercase bg-white/20 text-white backdrop-blur-sm border border-white/30">
+                {activeAlert.action === 'TIME IN' ? 'TIME IN RECORDED' : 'TIME OUT RECORDED'}
               </span>
-              <h2 className="text-5xl md:text-7xl font-extrabold tracking-tight text-white font-mono drop-shadow-md">
+              <h2 className="text-5xl md:text-6xl font-extrabold tracking-tight text-white font-mono drop-shadow-md">
                 {activeAlert.action}
               </h2>
+
+              {/* Exact Time In & Time Out Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4 text-left">
+                {/* Time In Card */}
+                <div
+                  className={`p-3.5 rounded-xl border font-mono ${
+                    activeAlert.action === 'TIME IN'
+                      ? 'bg-emerald-900/70 border-emerald-400/70 shadow-lg ring-2 ring-emerald-400/40'
+                      : 'bg-white/10 border-white/20'
+                  }`}
+                >
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-300 flex items-center justify-between">
+                    <span>TIME IN</span>
+                    {activeAlert.action === 'TIME IN' && (
+                      <span className="px-1.5 py-0.5 rounded text-[9px] bg-emerald-500 text-white font-bold">
+                        JUST LOGGED
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xl md:text-2xl font-black text-white mt-1 tabular-nums">
+                    {activeAlert.timeIn || activeAlert.timeDisplay}
+                  </div>
+                  <div className="text-[10px] text-white/70 mt-0.5">
+                    {activeAlert.action === 'TIME IN' ? 'Clocked in at station' : 'Duty shift start time'}
+                  </div>
+                </div>
+
+                {/* Time Out Card */}
+                <div
+                  className={`p-3.5 rounded-xl border font-mono ${
+                    activeAlert.action === 'TIME OUT'
+                      ? 'bg-teal-900/70 border-teal-400/70 shadow-lg ring-2 ring-teal-400/40'
+                      : 'bg-white/5 border-white/10 opacity-75'
+                  }`}
+                >
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-teal-300 flex items-center justify-between">
+                    <span>TIME OUT</span>
+                    {activeAlert.action === 'TIME OUT' ? (
+                      <span className="px-1.5 py-0.5 rounded text-[9px] bg-teal-500 text-white font-bold">
+                        JUST LOGGED
+                      </span>
+                    ) : (
+                      <span className="text-[9px] text-emerald-300 animate-pulse font-semibold">
+                        ACTIVE ON DUTY
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xl md:text-2xl font-black text-white mt-1 tabular-nums">
+                    {activeAlert.action === 'TIME OUT' ? (activeAlert.timeOut || activeAlert.timeDisplay) : '—'}
+                  </div>
+                  <div className="text-[10px] text-white/70 mt-0.5">
+                    {activeAlert.action === 'TIME OUT' ? 'Clocked out at station' : 'In-progress duty session'}
+                  </div>
+                </div>
+              </div>
             </div>
 
             {/* SCHOLAR NAME, ID NUMBER & PROGRAM */}
@@ -633,22 +688,24 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
 
             {/* DURATION IF TIME OUT */}
             {activeAlert.action === 'TIME OUT' && activeAlert.durationDisplay && (
-              <div className="px-6 py-2.5 rounded-xl bg-white/15 border border-white/25 text-white font-mono text-base md:text-lg">
-                Duty Duration: <span className="font-bold">{activeAlert.durationDisplay}</span>
+              <div className="space-y-1.5 flex flex-col items-center">
+                <div className="px-6 py-2.5 rounded-xl bg-white/20 border border-white/30 text-white font-mono text-base md:text-lg">
+                  Rendered Duty Duration: <span className="font-bold text-teal-200">{activeAlert.durationDisplay}</span>
+                </div>
+                {activeAlert.lunchDeductedMinutes && activeAlert.lunchDeductedMinutes > 0 ? (
+                  <div className="text-[11px] font-mono text-emerald-200 bg-emerald-950/60 px-3 py-1 rounded-lg border border-emerald-500/30 shadow-sm">
+                    ✓ 12:00 PM – 1:00 PM lunch break ({activeAlert.lunchDeductedMinutes}m) excluded from duty hours
+                  </div>
+                ) : null}
               </div>
             )}
 
-            {/* EXACT TIMESTAMP & DATE */}
-            <div className="pt-2 text-center">
-              <div className="text-2xl md:text-3xl font-extrabold font-mono text-white tracking-wider tabular-nums">
-                {activeAlert.timeDisplay}
-              </div>
-              <div className="text-sm font-mono text-white/80 mt-1">
-                {activeAlert.dateDisplay}
-              </div>
+            {/* EXACT DATE */}
+            <div className="pt-1 text-center font-mono text-sm text-white/80">
+              {activeAlert.dateDisplay}
             </div>
 
-            <p className="text-xs font-mono text-white/60 pt-4">
+            <p className="text-xs font-mono text-white/60 pt-2">
               Tap anywhere to dismiss immediately
             </p>
           </div>
@@ -850,54 +907,76 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
                     No attendance logs recorded yet in cloud database.
                   </div>
                 ) : (
-                  recentLogs.map((log) => (
-                    <div
-                      key={log.id}
-                      className="p-3 rounded-xl bg-neutral-950/80 border border-neutral-800 flex items-center justify-between text-xs font-mono"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-full overflow-hidden bg-neutral-900 border border-neutral-700 flex items-center justify-center shrink-0">
-                          {log.photoUrl ? (
-                            <img src={log.photoUrl} alt={log.scholarName} className="w-full h-full object-cover" />
-                          ) : (
-                            <span className="text-xs font-bold text-emerald-400">{log.scholarName.charAt(0)}</span>
+                  recentLogs.map((log) => {
+                    const timeDetails = attendanceService.getLogTimeDetails(log);
+                    return (
+                      <div
+                        key={log.id}
+                        className="p-3 rounded-xl bg-neutral-950/80 border border-neutral-800 flex items-center justify-between text-xs font-mono"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-full overflow-hidden bg-neutral-900 border border-neutral-700 flex items-center justify-center shrink-0">
+                            {log.photoUrl ? (
+                              <img src={log.photoUrl} alt={log.scholarName} className="w-full h-full object-cover" />
+                            ) : (
+                              <span className="text-xs font-bold text-emerald-400">{log.scholarName.charAt(0)}</span>
+                            )}
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-semibold text-neutral-200">{log.scholarName}</span>
+                              <span
+                                className={`text-[9px] font-mono font-semibold px-1.5 py-0.2 rounded border ${
+                                  (log.affiliationType || 'Scholar') === 'Volunteer'
+                                    ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                                    : (log.affiliationType || 'Scholar') === 'Both'
+                                    ? 'bg-purple-500/20 text-purple-300 border-purple-500/30'
+                                    : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                                }`}
+                              >
+                                {(log.affiliationType || 'Scholar') === 'Both' ? 'Both' : (log.affiliationType || 'Scholar')}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-neutral-500 mt-0.5">
+                              ID: {log.studentId} • {log.date}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Exact Time In & Time Out Timestamps */}
+                        <div className="text-right flex flex-col items-end gap-1">
+                          <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wider bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                              TIME IN
+                            </span>
+                            <span className="text-neutral-200 font-semibold">{timeDetails.timeIn}</span>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                            {timeDetails.timeOut ? (
+                              <>
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wider bg-teal-500/20 text-teal-300 border border-teal-500/30">
+                                  TIME OUT
+                                </span>
+                                <span className="text-teal-300 font-semibold">{timeDetails.timeOut}</span>
+                              </>
+                            ) : (
+                              <span className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1 bg-emerald-950/50 px-2 py-0.5 rounded border border-emerald-800/50">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                                Active On Duty
+                              </span>
+                            )}
+                          </div>
+
+                          {log.durationDisplay && (
+                            <div className="text-[10px] text-teal-400 font-mono font-bold mt-0.5">
+                              {log.durationDisplay}
+                            </div>
                           )}
                         </div>
-                        <div>
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-semibold text-neutral-200">{log.scholarName}</span>
-                            <span className={`text-[9px] font-mono font-semibold px-1.5 py-0.2 rounded border ${
-                              (log.affiliationType || 'Scholar') === 'Volunteer'
-                                ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
-                                : (log.affiliationType || 'Scholar') === 'Both'
-                                ? 'bg-purple-500/20 text-purple-300 border-purple-500/30'
-                                : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                            }`}>
-                              {(log.affiliationType || 'Scholar') === 'Both' ? 'Both' : (log.affiliationType || 'Scholar')}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-neutral-500">
-                            {log.timeDisplay} • {log.date}
-                          </div>
-                        </div>
                       </div>
-
-                      <div className="text-right">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                            log.action === 'TIME IN'
-                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                              : 'bg-teal-500/20 text-teal-300 border border-teal-500/30'
-                          }`}
-                        >
-                          {log.action}
-                        </span>
-                        {log.durationDisplay && (
-                          <div className="text-[10px] text-teal-400 mt-0.5">{log.durationDisplay}</div>
-                        )}
-                      </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
 

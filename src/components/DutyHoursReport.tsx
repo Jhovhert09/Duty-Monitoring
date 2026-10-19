@@ -16,8 +16,11 @@ import {
   Target,
   Edit3,
   Sparkles,
+  FileText,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { attendanceService, formatDateDisplay } from '../services/attendanceService';
+import { pdfReportService } from '../services/pdfReportService';
 import { settingsService } from '../services/settingsService';
 import { Scholar, ScholarDutySummary } from '../types';
 import { DutyGoalModal } from './DutyGoalModal';
@@ -92,6 +95,10 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
     (s) => s.totalMinutes >= (s.targetDutyHours || targetGoalHours) * 60
   ).length;
 
+  const handleExportPDF = () => {
+    pdfReportService.generateDutyHoursSummaryPDF(filteredSummaries, period, targetGoalHours);
+  };
+
   const handleExportCSV = () => {
     attendanceService.downloadDutyHoursSummaryCSV(filteredSummaries, period, targetGoalHours);
   };
@@ -109,7 +116,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
         <div>
           <h2 className="text-base font-bold text-neutral-100 font-mono uppercase tracking-wide flex items-center gap-2">
             <Clock className="w-4 h-4 text-emerald-400" />
-            Duty Hours Summary & Clearance Report
+            Duty Hours Summary &amp; Clearance Report
           </h2>
           <p className="text-xs text-neutral-400 font-mono">
             Accrued duty hours and completed shift statistics per scholar profile
@@ -127,22 +134,36 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
             Adjust Duty Goal ({targetGoalHours}h)
           </button>
 
+          {/* Primary Action: Export Organized PDF Report */}
+          <button
+            type="button"
+            onClick={handleExportPDF}
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-lg shadow-emerald-950/50"
+            title="Download clean, structured PDF report with KPI summary, clearance stats & signature blocks"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            Export Official Report (PDF)
+          </button>
+
+          {/* Secondary: CSV export */}
           <button
             type="button"
             onClick={handleExportCSV}
-            className="px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+            className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-1.5 transition-all cursor-pointer"
+            title="Download spreadsheet CSV"
           >
-            <Download className="w-3.5 h-3.5" />
-            Export Summary (CSV)
+            <FileSpreadsheet className="w-3.5 h-3.5 text-neutral-400" />
+            CSV
           </button>
 
           <button
             type="button"
             onClick={handlePrint}
-            className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="Print sheet directly via browser dialog"
           >
-            <Printer className="w-3.5 h-3.5 text-blue-400" />
-            Print Official Report
+            <Printer className="w-3.5 h-3.5 text-neutral-400" />
+            Print
           </button>
         </div>
       </div>
@@ -158,7 +179,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
             {totalRenderedHours}h {remainingMins}m
           </span>
           <span className="text-[11px] text-neutral-500 font-mono mt-1">
-            Across {scholars.length} registered scholars
+            Across {scholars.length} scholars • Excl. 12PM–1PM lunch
           </span>
         </div>
 
@@ -365,6 +386,14 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
         </div>
       </div>
 
+      {/* Lunch Break Policy Notice Banner */}
+      <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-neutral-900/80 border border-neutral-800 text-xs font-mono text-neutral-400 print:hidden">
+        <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+        <span>
+          <strong className="text-neutral-200">Lunch Break Policy:</strong> Duty hours rendered between 12:00 PM and 1:00 PM are served as lunch break and automatically uncounted in total daily duty hours.
+        </span>
+      </div>
+
       {/* ======================================================== */}
       {/* TOTAL DUTY HOURS PER PROFILE TABLE                       */}
       {/* ======================================================== */}
@@ -377,7 +406,10 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
                 <th className="py-3.5 px-4">ID Number</th>
                 <th className="py-3.5 px-4">Role &amp; Program</th>
                 <th className="py-3.5 px-4 text-center">Completed Shifts</th>
-                <th className="py-3.5 px-4">Total Duty Hours</th>
+                <th className="py-3.5 px-4">
+                  <div>Total Duty Hours</div>
+                  <div className="text-[10px] text-emerald-400/80 font-normal normal-case">Excl. 12–1 PM lunch</div>
+                </th>
                 <th className="py-3.5 px-4">Clearance &amp; Goal Progress</th>
                 <th className="py-3.5 px-4">Duty Status</th>
                 <th className="py-3.5 px-4 text-right print:hidden">Shift Breakdown</th>
@@ -518,16 +550,35 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
                         )}
                       </td>
 
-                      {/* Shift Breakdown Action */}
+                      {/* Shift Breakdown Action & Transcript PDF Download */}
                       <td className="py-3 px-4 text-right whitespace-nowrap print:hidden">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedScholarSummary(summary)}
-                          className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono font-medium flex items-center gap-1 ml-auto transition-colors cursor-pointer"
-                        >
-                          <span>{summary.sessions.length} Shifts</span>
-                          <ChevronRight className="w-3.5 h-3.5 text-neutral-400" />
-                        </button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              pdfReportService.generateScholarIndividualReportPDF(
+                                summary,
+                                period,
+                                targetGoalHours
+                              );
+                            }}
+                            title="Download Official Scholar Clearance Transcript (PDF)"
+                            className="p-1.5 rounded-lg bg-neutral-800 hover:bg-emerald-950/60 text-neutral-400 hover:text-emerald-300 border border-neutral-700/80 hover:border-emerald-500/40 transition-colors cursor-pointer flex items-center gap-1 text-[11px] font-mono"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-emerald-400" />
+                            <span className="hidden lg:inline text-[10px]">PDF</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setSelectedScholarSummary(summary)}
+                            className="px-2.5 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono font-medium flex items-center gap-1 transition-colors cursor-pointer"
+                          >
+                            <span>{summary.sessions.length} Shifts</span>
+                            <ChevronRight className="w-3.5 h-3.5 text-neutral-400" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -690,7 +741,22 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 border-t border-neutral-800 bg-neutral-950/70 flex items-center justify-end">
+            <div className="p-4 border-t border-neutral-800 bg-neutral-950/70 flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  pdfReportService.generateScholarIndividualReportPDF(
+                    selectedScholarSummary,
+                    period,
+                    targetGoalHours
+                  );
+                }}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-2 transition-all cursor-pointer shadow-md"
+              >
+                <FileText className="w-4 h-4" />
+                Download Scholar Clearance Transcript (PDF)
+              </button>
+
               <button
                 type="button"
                 onClick={() => setSelectedScholarSummary(null)}

@@ -39,9 +39,12 @@ export interface AttendanceLog {
   timestamp: string; // ISO string
   date: string; // YYYY-MM-DD
   timeDisplay: string; // e.g., "08:14:22 AM"
+  timeIn?: string; // Time they timed in (e.g., "08:14:22 AM")
+  timeOut?: string; // Time they timed out (e.g., "12:00:15 PM")
   assignedShift?: string;
-  durationMinutes?: number; // duration if action is TIME OUT
+  durationMinutes?: number; // duration if action is TIME OUT (excludes 12PM-1PM lunch break)
   durationDisplay?: string; // e.g., "3h 45m"
+  lunchDeductedMinutes?: number; // minutes deducted for 12PM-1PM lunch break
   method: 'QR_SCAN' | 'MANUAL_ENTRY' | 'ADMIN_OVERRIDE';
   notes?: string;
 }
@@ -52,8 +55,11 @@ export interface ScanResult {
   action?: DutyAction;
   timestamp?: string;
   timeDisplay?: string;
+  timeIn?: string;
+  timeOut?: string;
   dateDisplay?: string;
   durationDisplay?: string;
+  lunchDeductedMinutes?: number;
   log?: AttendanceLog;
   errorMessage?: string;
 }

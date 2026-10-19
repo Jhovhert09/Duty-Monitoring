@@ -26,8 +26,10 @@ import {
   Wifi,
   Check,
   Target,
+  FileText,
 } from 'lucide-react';
 import { attendanceService, getTodayDateString } from '../services/attendanceService';
+import { pdfReportService } from '../services/pdfReportService';
 import { rosterService } from '../services/rosterService';
 import { settingsService } from '../services/settingsService';
 import { syncService, SyncPing } from '../services/syncService';
@@ -187,6 +189,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
     } catch (err) {
       console.error('Failed to delete scholar:', err);
     }
+  };
+
+  const handleExportPDF = () => {
+    let scopeDesc = 'All Records';
+    if (filter.date === 'today') scopeDesc = 'Today';
+    else if (filter.date === 'yesterday') scopeDesc = 'Yesterday';
+    else if (filter.date === 'this-week') scopeDesc = 'Past 7 Days';
+    else if (filter.date !== 'all') scopeDesc = `Date: ${filter.date}`;
+
+    if (filter.affiliation && filter.affiliation !== 'all') {
+      scopeDesc += ` • ${filter.affiliation}s`;
+    }
+    if (filter.action && filter.action !== 'all') {
+      scopeDesc += ` • ${filter.action}`;
+    }
+    pdfReportService.generateAttendanceLogsPDF(logs, scopeDesc);
   };
 
   const handleExportCSV = () => {
@@ -430,11 +448,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
 
               <button
                 type="button"
-                onClick={handleExportCSV}
-                className="px-3.5 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-xs font-mono flex items-center gap-1.5 transition-all cursor-pointer"
+                onClick={handleExportPDF}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
+                title="Download organized, official PDF attendance sheet with Time In & Time Out"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                Export CSV / Excel
+                <FileText className="w-3.5 h-3.5" />
+                Export Attendance Log (PDF)
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportCSV}
+                className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-1.5 transition-all cursor-pointer"
+                title="Download spreadsheet CSV"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-neutral-400" />
+                CSV
               </button>
             </>
           )}
@@ -565,7 +594,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   {totalHours}h {remainingMins}m
                 </span>
                 <span className="text-[11px] text-neutral-500 font-mono mt-1">
-                  Total shift duration
+                  Shift total (excl. 12PM–1PM lunch)
                 </span>
               </div>
             </div>
@@ -647,15 +676,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   <option value="Both">Both (Scholar &amp; Volunteer)</option>
                 </select>
 
-                {/* Action Filter */}
+                {/* Time In / Time Out Filter */}
                 <select
                   value={filter.action}
                   onChange={(e) => setFilter({ ...filter, action: e.target.value as 'all' | 'TIME IN' | 'TIME OUT' })}
                   className="bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
                 >
-                  <option value="all">Action: All</option>
-                  <option value="TIME IN">Only TIME IN</option>
-                  <option value="TIME OUT">Only TIME OUT</option>
+                  <option value="all">Time In &amp; Out: All</option>
+                  <option value="TIME IN">Time In Only</option>
+                  <option value="TIME OUT">Time Out Only</option>
                 </select>
               </div>
 
@@ -674,11 +703,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-neutral-800 bg-neutral-950/80 font-mono text-neutral-400 uppercase tracking-wider">
-                      <th className="py-3 px-4">Date & Time</th>
+                      <th className="py-3 px-4">Date</th>
                       <th className="py-3 px-4">Name</th>
                       <th className="py-3 px-4">ID Number</th>
                       <th className="py-3 px-4">Role / Program</th>
-                      <th className="py-3 px-4">Action</th>
+                      <th className="py-3 px-4 text-emerald-400">Time In</th>
+                      <th className="py-3 px-4 text-teal-400">Time Out</th>
                       <th className="py-3 px-4">Duration</th>
                       <th className="py-3 px-4">Log Method</th>
                       <th className="py-3 px-4">Notes</th>
@@ -688,72 +718,94 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   <tbody className="divide-y divide-neutral-800/60 font-sans">
                     {logs.length === 0 ? (
                       <tr>
-                        <td colSpan={9} className="py-12 text-center text-neutral-500 font-mono text-xs">
+                        <td colSpan={10} className="py-12 text-center text-neutral-500 font-mono text-xs">
                           No attendance records found matching current criteria.
                         </td>
                       </tr>
                     ) : (
-                      logs.map((log) => (
-                        <tr key={log.id} className="hover:bg-neutral-800/40 transition-colors">
-                          <td className="py-3 px-4 font-mono whitespace-nowrap text-neutral-300">
-                            <div>{log.date}</div>
-                            <div className="text-[11px] text-neutral-500">{log.timeDisplay}</div>
-                          </td>
-                          <td className="py-3 px-4 font-semibold text-neutral-100 whitespace-nowrap">
-                            <div className="flex items-center gap-2.5">
-                              {log.photoUrl ? (
-                                <img
-                                  src={log.photoUrl}
-                                  alt={log.scholarName}
-                                  className="w-7 h-7 rounded-full object-cover shrink-0 border border-neutral-700"
-                                />
-                              ) : (
-                                <div className="w-7 h-7 rounded-full bg-neutral-800 text-emerald-400 font-bold text-xs flex items-center justify-center shrink-0 border border-neutral-700">
-                                  {log.scholarName.charAt(0)}
+                      logs.map((log) => {
+                        const timeDetails = attendanceService.getLogTimeDetails(log);
+                        return (
+                          <tr key={log.id} className="hover:bg-neutral-800/40 transition-colors">
+                            <td className="py-3 px-4 font-mono whitespace-nowrap text-neutral-300">
+                              <div>{log.date}</div>
+                            </td>
+                            <td className="py-3 px-4 font-semibold text-neutral-100 whitespace-nowrap">
+                              <div className="flex items-center gap-2.5">
+                                {log.photoUrl ? (
+                                  <img
+                                    src={log.photoUrl}
+                                    alt={log.scholarName}
+                                    className="w-7 h-7 rounded-full object-cover shrink-0 border border-neutral-700"
+                                  />
+                                ) : (
+                                  <div className="w-7 h-7 rounded-full bg-neutral-800 text-emerald-400 font-bold text-xs flex items-center justify-center shrink-0 border border-neutral-700">
+                                    {log.scholarName.charAt(0)}
+                                  </div>
+                                )}
+                                <span>{log.scholarName}</span>
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 font-mono text-neutral-400 whitespace-nowrap">
+                              {log.studentId}
+                            </td>
+                            <td className="py-3 px-4 text-neutral-300 text-[11px] whitespace-nowrap">
+                              <div className="flex flex-col gap-1 items-start">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold border ${
+                                    (log.affiliationType || 'Scholar') === 'Volunteer'
+                                      ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                                      : (log.affiliationType || 'Scholar') === 'Both'
+                                      ? 'bg-purple-500/15 text-purple-300 border-purple-500/30'
+                                      : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                  }`}
+                                >
+                                  {(log.affiliationType || 'Scholar') === 'Both' ? 'Scholar & Volunteer' : (log.affiliationType || 'Scholar')}
+                                </span>
+                                <span className="text-neutral-400 font-mono text-[10px] truncate max-w-[150px]">
+                                  {log.program || log.assignedShift || 'OSC Duty'}
+                                </span>
+                              </div>
+                            </td>
+
+                            {/* TIME IN COLUMN: Shows exact time in with badge */}
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <div className="flex items-center gap-1.5 font-mono text-xs">
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold tracking-wider bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0">
+                                  TIME IN
+                                </span>
+                                <span className="font-bold text-neutral-100">
+                                  {timeDetails.timeIn}
+                                </span>
+                              </div>
+                            </td>
+
+                            {/* TIME OUT COLUMN: Shows exact time out with badge or active status */}
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              {timeDetails.timeOut ? (
+                                <div className="flex items-center gap-1.5 font-mono text-xs">
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold tracking-wider bg-teal-500/15 text-teal-300 border border-teal-500/30 shrink-0">
+                                    TIME OUT
+                                  </span>
+                                  <span className="font-bold text-teal-300">
+                                    {timeDetails.timeOut}
+                                  </span>
                                 </div>
+                              ) : (
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 animate-pulse">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                                  Active On Duty
+                                </span>
                               )}
-                              <span>{log.scholarName}</span>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 font-mono text-neutral-400 whitespace-nowrap">
-                            {log.studentId}
-                          </td>
-                          <td className="py-3 px-4 text-neutral-300 text-[11px] whitespace-nowrap">
-                            <div className="flex flex-col gap-1 items-start">
-                              <span
-                                className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold border ${
-                                  (log.affiliationType || 'Scholar') === 'Volunteer'
-                                    ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
-                                    : (log.affiliationType || 'Scholar') === 'Both'
-                                    ? 'bg-purple-500/15 text-purple-300 border-purple-500/30'
-                                    : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                                }`}
-                              >
-                                {(log.affiliationType || 'Scholar') === 'Both' ? 'Scholar & Volunteer' : (log.affiliationType || 'Scholar')}
-                              </span>
-                              <span className="text-neutral-400 font-mono text-[10px] truncate max-w-[150px]">
-                                {log.program || log.assignedShift || 'OSC Duty'}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 whitespace-nowrap">
-                            <span
-                              className={`px-2.5 py-1 rounded-md text-[11px] font-bold font-mono tracking-wider ${
-                                log.action === 'TIME IN'
-                                  ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                                  : 'bg-teal-500/15 text-teal-300 border border-teal-500/30'
-                              }`}
-                            >
-                              {log.action}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 font-mono text-neutral-300 whitespace-nowrap">
-                            {log.durationDisplay ? (
-                              <span className="text-teal-400 font-semibold">{log.durationDisplay}</span>
-                            ) : (
-                              <span className="text-neutral-600">—</span>
-                            )}
-                          </td>
+                            </td>
+
+                            <td className="py-3 px-4 font-mono text-neutral-300 whitespace-nowrap">
+                              {log.durationDisplay ? (
+                                <span className="text-teal-400 font-semibold">{log.durationDisplay}</span>
+                              ) : (
+                                <span className="text-neutral-600">—</span>
+                              )}
+                            </td>
                           <td className="py-3 px-4 font-mono text-[11px] text-neutral-400 whitespace-nowrap">
                             {log.method === 'QR_SCAN' ? (
                               <span className="text-emerald-400">QR Scan</span>
@@ -794,7 +846,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                             )}
                           </td>
                         </tr>
-                      ))
+                      );
+                    })
                     )}
                   </tbody>
                 </table>
