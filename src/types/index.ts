@@ -81,6 +81,7 @@ export interface ScholarDutySession {
   timeOut?: string;
   durationMinutes: number;
   durationDisplay: string;
+  lunchDeductedMinutes?: number;
   method: string;
   notes?: string;
 }
@@ -96,10 +97,28 @@ export interface ScholarDutySummary {
   totalMinutes: number;
   totalHoursDisplay: string;
   decimalHours: number;
+  totalLunchDeductedMinutes?: number;
   completedShiftsCount: number;
   isCurrentlyOnDuty: boolean;
   activeSince?: string;
   sessions: ScholarDutySession[];
+}
+
+export interface DailyScholarDutyTotal {
+  scholarId: string;
+  studentId: string;
+  scholarName: string;
+  program: string;
+  affiliationType: AffiliationType;
+  date: string;
+  formattedDate: string;
+  shiftsCount: number;
+  firstTimeIn: string;
+  lastTimeOut: string;
+  grossMinutes: number;
+  lunchDeductedMinutes: number;
+  netMinutes: number;
+  netHoursDisplay: string;
 }
 
 export interface DutyGoalSettings {

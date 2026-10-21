@@ -37,6 +37,7 @@ import { AttendanceFilter, AttendanceLog, Scholar, AffiliationType } from '../ty
 import { BatchPrintBadges } from './BatchPrintBadges';
 import { DutyGoalModal } from './DutyGoalModal';
 import { DutyHoursReport } from './DutyHoursReport';
+import { EditLogModal } from './EditLogModal';
 import { ManualLogModal } from './ManualLogModal';
 import { ScholarFormModal } from './ScholarFormModal';
 import { ScholarQRModal } from './ScholarQRModal';
@@ -90,6 +91,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   });
   const [confirmDeleteLogId, setConfirmDeleteLogId] = useState<string | null>(null);
   const [confirmDeleteScholarId, setConfirmDeleteScholarId] = useState<string | null>(null);
+  const [logsViewMode, setLogsViewMode] = useState<'itemized' | 'dailyTotals'>('itemized');
+  const [editingLog, setEditingLog] = useState<AttendanceLog | null>(null);
 
   // Roster Tab Filtering & Search
   const [rosterAffiliationFilter, setRosterAffiliationFilter] = useState<'all' | AffiliationType>('all');
@@ -204,8 +207,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
     if (filter.action && filter.action !== 'all') {
       scopeDesc += ` • ${filter.action}`;
     }
-    pdfReportService.generateAttendanceLogsPDF(logs, scopeDesc);
+    pdfReportService.generateAttendanceLogsPDF(logs, scopeDesc, scholars, currentDutyGoal);
   };
+
+  const dailyTotals = React.useMemo(() => {
+    return attendanceService.getDailyDutyTotals(scholars, logs);
+  }, [scholars, logs]);
 
   const handleExportCSV = () => {
     attendanceService.downloadCSV(logs);
@@ -449,11 +456,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
               <button
                 type="button"
                 onClick={handleExportPDF}
-                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
-                title="Download organized, official PDF attendance sheet with Time In & Time Out"
+                className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
+                title="Download organized official PDF report with Student Overall Summary, Daily Duty Totals (excl. 12-1PM lunch), and itemized logs"
               >
                 <FileText className="w-3.5 h-3.5" />
-                Export Attendance Log (PDF)
+                Export Attendance &amp; Student Report (PDF)
               </button>
 
               <button
@@ -697,10 +704,116 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
               </button>
             </div>
 
+            {/* View Mode Toggle: Itemized Logs vs Daily Duty Totals per Student */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLogsViewMode('itemized')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-mono font-semibold transition-all cursor-pointer ${
+                    logsViewMode === 'itemized'
+                      ? 'bg-neutral-800 text-white border border-neutral-700 shadow-sm'
+                      : 'bg-neutral-950 text-neutral-400 hover:text-neutral-200 border border-neutral-900'
+                  }`}
+                >
+                  Itemized Clock In &amp; Out Logs ({logs.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLogsViewMode('dailyTotals')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-mono font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    logsViewMode === 'dailyTotals'
+                      ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-600/60 shadow-sm'
+                      : 'bg-neutral-950 text-neutral-400 hover:text-neutral-200 border border-neutral-900'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Daily Totals per Student ({dailyTotals.length} entries • 12PM–1PM Lunch Excluded)</span>
+                </button>
+              </div>
+
+              <div className="text-[11px] font-mono text-neutral-500">
+                {logsViewMode === 'dailyTotals'
+                  ? 'Total per day hours strictly exclude 12:00 PM – 1:00 PM lunch'
+                  : 'Real-time verified QR & manual attendance records'}
+              </div>
+            </div>
+
             {/* Attendance Logs Table */}
             <div className="rounded-2xl border border-neutral-800 bg-neutral-900 overflow-hidden shadow-xl">
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
+                {logsViewMode === 'dailyTotals' ? (
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-neutral-800 bg-neutral-950/80 font-mono text-neutral-400 uppercase tracking-wider">
+                        <th className="py-3 px-4">Duty Date</th>
+                        <th className="py-3 px-4">Scholar Name</th>
+                        <th className="py-3 px-4">Student ID</th>
+                        <th className="py-3 px-4">Role / Program</th>
+                        <th className="py-3 px-4 text-emerald-400">First In</th>
+                        <th className="py-3 px-4 text-teal-400">Last Out</th>
+                        <th className="py-3 px-4 text-center">Gross Time</th>
+                        <th className="py-3 px-4 text-center">Lunch Excluded (12–1PM)</th>
+                        <th className="py-3 px-4 text-center text-emerald-400">Net Total Per Day</th>
+                        <th className="py-3 px-4 text-center">Shifts</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-neutral-800/60 font-sans">
+                      {dailyTotals.length === 0 ? (
+                        <tr>
+                          <td colSpan={10} className="py-12 text-center text-neutral-500 font-mono text-xs">
+                            No daily duty records found matching current criteria.
+                          </td>
+                        </tr>
+                      ) : (
+                        dailyTotals.map((d, idx) => (
+                          <tr key={`${d.scholarId}-${d.date}-${idx}`} className="hover:bg-neutral-800/40 transition-colors">
+                            <td className="py-3 px-4 font-mono whitespace-nowrap text-neutral-200">
+                              {d.formattedDate}
+                            </td>
+                            <td className="py-3 px-4 font-semibold text-neutral-100 whitespace-nowrap">
+                              {d.scholarName}
+                            </td>
+                            <td className="py-3 px-4 font-mono text-neutral-400">
+                              {d.studentId}
+                            </td>
+                            <td className="py-3 px-4 font-sans text-neutral-300">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-mono mr-1.5 bg-neutral-800 text-neutral-300">
+                                {d.affiliationType}
+                              </span>
+                              <span className="text-neutral-400">{d.program}</span>
+                            </td>
+                            <td className="py-3 px-4 font-mono font-bold text-emerald-400 whitespace-nowrap">
+                              {d.firstTimeIn}
+                            </td>
+                            <td className="py-3 px-4 font-mono font-bold text-teal-400 whitespace-nowrap">
+                              {d.lastTimeOut}
+                            </td>
+                            <td className="py-3 px-4 text-center font-mono text-neutral-400">
+                              {Math.floor(d.grossMinutes / 60)}h {d.grossMinutes % 60}m
+                            </td>
+                            <td className="py-3 px-4 text-center font-mono">
+                              {d.lunchDeductedMinutes > 0 ? (
+                                <span className="px-2 py-0.5 rounded-md bg-amber-950/40 border border-amber-800/50 text-amber-300 text-[11px]">
+                                  {Math.floor(d.lunchDeductedMinutes / 60)}h {d.lunchDeductedMinutes % 60}m excluded
+                                </span>
+                              ) : (
+                                <span className="text-neutral-600">—</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-center font-mono font-bold text-emerald-400 text-sm">
+                              {d.netHoursDisplay}
+                            </td>
+                            <td className="py-3 px-4 text-center font-mono text-neutral-300">
+                              {d.shiftsCount}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                ) : (
+                  <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-neutral-800 bg-neutral-950/80 font-mono text-neutral-400 uppercase tracking-wider">
                       <th className="py-3 px-4">Date</th>
@@ -800,8 +913,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                             </td>
 
                             <td className="py-3 px-4 font-mono text-neutral-300 whitespace-nowrap">
-                              {log.durationDisplay ? (
-                                <span className="text-teal-400 font-semibold">{log.durationDisplay}</span>
+                              {(log.durationDisplay || timeDetails.durationDisplay) ? (
+                                <div className="flex flex-col">
+                                  <span className="text-teal-400 font-semibold">
+                                    {log.durationDisplay || timeDetails.durationDisplay}
+                                  </span>
+                                  {(log.lunchDeductedMinutes || timeDetails.lunchDeductedMinutes) ? (
+                                    <span className="text-[10px] text-amber-400/80 font-mono">
+                                      {(log.lunchDeductedMinutes || timeDetails.lunchDeductedMinutes)}m lunch excluded
+                                    </span>
+                                  ) : null}
+                                </div>
                               ) : (
                                 <span className="text-neutral-600">—</span>
                               )}
@@ -810,7 +932,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                             {log.method === 'QR_SCAN' ? (
                               <span className="text-emerald-400">QR Scan</span>
                             ) : (
-                              <span className="text-amber-400">Manual</span>
+                              <span className="text-amber-400 font-semibold">Manual</span>
                             )}
                           </td>
                           <td className="py-3 px-4 text-neutral-400 text-[11px] max-w-xs truncate">
@@ -835,14 +957,24 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                 </button>
                               </div>
                             ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteLogId(log.id)}
-                                title="Delete record"
-                                className="p-1 rounded text-neutral-500 hover:text-red-400 hover:bg-neutral-800 transition-colors cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              <div className="flex items-center justify-end gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingLog(log)}
+                                  title="Edit record & duration"
+                                  className="p-1 rounded text-neutral-400 hover:text-emerald-400 hover:bg-neutral-800 transition-colors cursor-pointer"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteLogId(log.id)}
+                                  title="Delete record"
+                                  className="p-1 rounded text-neutral-500 hover:text-red-400 hover:bg-neutral-800 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             )}
                           </td>
                         </tr>
@@ -851,7 +983,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                     )}
                   </tbody>
                 </table>
-              </div>
+              )}
+            </div>
             </div>
           </div>
         )}
@@ -1172,6 +1305,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
           scholars={scholars}
           onClose={() => setShowManualLog(false)}
           onAdded={refreshData}
+        />
+      )}
+
+      {editingLog && (
+        <EditLogModal
+          log={editingLog}
+          onClose={() => setEditingLog(null)}
+          onUpdated={refreshData}
         />
       )}
 

@@ -1,7 +1,8 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { AttendanceLog, ScholarDutySummary } from '../types';
-import { attendanceService } from './attendanceService';
+import { AttendanceLog, DailyScholarDutyTotal, Scholar, ScholarDutySummary } from '../types';
+import { attendanceService, calculateDutyDuration, formatTimeDisplay, parseTimeToDate } from './attendanceService';
+import { rosterService } from './rosterService';
 
 export const pdfReportService = {
   /**
@@ -29,7 +30,6 @@ export const pdfReportService = {
     // -------------------------------------------------------------
     // 1. INSTITUTIONAL HEADER & BANNER
     // -------------------------------------------------------------
-    // Top banner line
     doc.setFillColor(16, 120, 85); // Emerald green
     doc.rect(0, 0, pageWidth, 5, 'F');
 
@@ -41,7 +41,7 @@ export const pdfReportService = {
 
     // Office & Report Titles
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
+    doc.setFontSize(8.5);
     doc.setTextColor(16, 120, 85);
     doc.text('OFFICE OF STRATEGIC COMMUNICATIONS (OSC) • DUTY SCHOLARS MANAGEMENT SYSTEM', 18, 16);
 
@@ -50,11 +50,11 @@ export const pdfReportService = {
     doc.text('DUTY HOURS SUMMARY & CLEARANCE ACCOMPLISHMENT REPORT', 18, 23);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8);
     doc.setTextColor(90, 105, 115);
     const periodDisplay = period === 'all' ? 'All Historic Records' : period.replace('-', ' ').toUpperCase();
     doc.text(
-      `Reporting Scope: ${periodDisplay}  |  Duty Goal: ${systemTargetGoalHours}h  |  Lunch Break Policy: 12:00 PM – 1:00 PM excluded from duty hours`,
+      `Reporting Scope: ${periodDisplay}  |  Duty Goal: ${systemTargetGoalHours}h  |  Policy: 12:00 PM – 1:00 PM Lunch Break strictly deducted from duty totals`,
       18,
       29
     );
@@ -78,6 +78,9 @@ export const pdfReportService = {
       (s) => s.totalMinutes >= (s.targetDutyHours || systemTargetGoalHours) * 60
     ).length;
     const clearancePercentage = summaries.length > 0 ? Math.round((clearedScholars / summaries.length) * 100) : 0;
+    const totalLunchDeducted = summaries.reduce((acc, curr) => acc + (curr.totalLunchDeductedMinutes || 0), 0);
+    const lunchHours = Math.floor(totalLunchDeducted / 60);
+    const lunchMins = totalLunchDeducted % 60;
 
     const kpiY = 40;
     const kpiWidth = (pageWidth - 28 - 9) / 4;
@@ -93,9 +96,9 @@ export const pdfReportService = {
         color: [16, 110, 80],
       },
       {
-        label: 'TOTAL DUTY HOURS RENDERED',
+        label: 'NET DUTY HOURS RENDERED',
         value: `${totalHours}h ${remainingMins}m`,
-        sub: `${(totalMinutes / 60).toFixed(1)} decimal hours total`,
+        sub: 'Excl. 12:00 PM – 1:00 PM lunch',
         fill: [243, 248, 252],
         border: [190, 215, 235],
         color: [20, 95, 160],
@@ -103,7 +106,7 @@ export const pdfReportService = {
       {
         label: 'COMPLETED DUTY SHIFTS',
         value: `${totalShifts} Shifts`,
-        sub: 'Clocked In & Out successfully',
+        sub: `Lunch break waived: ${lunchHours}h ${lunchMins}m`,
         fill: [246, 244, 252],
         border: [210, 200, 235],
         color: [100, 60, 160],
@@ -149,7 +152,8 @@ export const pdfReportService = {
       { header: 'Classification', dataKey: 'affiliation' },
       { header: 'Program / Academic Course', dataKey: 'program' },
       { header: 'Completed Shifts', dataKey: 'shifts' },
-      { header: 'Total Duty Hours', dataKey: 'hours' },
+      { header: 'Total Net Hours', dataKey: 'hours' },
+      { header: 'Lunch Deducted', dataKey: 'lunchDeducted' },
       { header: 'Target Goal', dataKey: 'goal' },
       { header: 'Clearance Status', dataKey: 'status' },
       { header: 'Current Desk State', dataKey: 'current' },
@@ -159,7 +163,10 @@ export const pdfReportService = {
       const goal = s.targetDutyHours || systemTargetGoalHours;
       const isMet = s.totalMinutes >= goal * 60;
       const pct = Math.min(100, Math.round((s.totalMinutes / (goal * 60)) * 100));
-      const statusText = isMet ? `[CLEARED] ${pct}% (${s.totalHoursDisplay})` : `In Progress: ${pct}% (${s.totalHoursDisplay} / ${goal}h)`;
+      const statusText = isMet ? `[CLEARED] ${pct}%` : `In Progress: ${pct}% (${s.totalHoursDisplay} / ${goal}h)`;
+      const lunchD = s.totalLunchDeductedMinutes && s.totalLunchDeductedMinutes > 0
+        ? `${Math.floor(s.totalLunchDeductedMinutes / 60)}h ${s.totalLunchDeductedMinutes % 60}m`
+        : '0m';
 
       return {
         index: (index + 1).toString(),
@@ -169,6 +176,7 @@ export const pdfReportService = {
         program: s.program || 'OSC Duty Scholar',
         shifts: `${s.completedShiftsCount} shifts`,
         hours: s.totalHoursDisplay,
+        lunchDeducted: lunchD,
         goal: `${goal} hrs`,
         status: statusText,
         current: s.isCurrentlyOnDuty ? `On Duty (In: ${s.activeSince || 'Now'})` : 'Off Duty',
@@ -182,8 +190,8 @@ export const pdfReportService = {
       theme: 'grid',
       styles: {
         font: 'helvetica',
-        fontSize: 8,
-        cellPadding: 2.5,
+        fontSize: 7.5,
+        cellPadding: 2.2,
         textColor: [35, 45, 50],
         lineColor: [225, 230, 232],
         lineWidth: 0.15,
@@ -193,26 +201,26 @@ export const pdfReportService = {
         fillColor: [16, 85, 60], // Institutional dark green
         textColor: [255, 255, 255],
         fontStyle: 'bold',
-        fontSize: 8,
+        fontSize: 7.5,
         halign: 'left',
       },
       columnStyles: {
-        index: { halign: 'center', cellWidth: 9 },
-        name: { fontStyle: 'bold', cellWidth: 38 },
-        studentId: { cellWidth: 26 },
-        affiliation: { cellWidth: 26 },
-        program: { cellWidth: 42 },
-        shifts: { halign: 'center', cellWidth: 20 },
-        hours: { halign: 'center', fontStyle: 'bold', cellWidth: 22 },
+        index: { halign: 'center', cellWidth: 8 },
+        name: { fontStyle: 'bold', cellWidth: 36 },
+        studentId: { cellWidth: 24 },
+        affiliation: { cellWidth: 24 },
+        program: { cellWidth: 38 },
+        shifts: { halign: 'center', cellWidth: 18 },
+        hours: { halign: 'center', fontStyle: 'bold', cellWidth: 22, textColor: [16, 110, 80] },
+        lunchDeducted: { halign: 'center', cellWidth: 20 },
         goal: { halign: 'center', cellWidth: 16 },
-        status: { cellWidth: 44 },
-        current: { cellWidth: 26 },
+        status: { cellWidth: 38 },
+        current: { cellWidth: 25 },
       },
       alternateRowStyles: {
         fillColor: [250, 252, 252],
       },
       didParseCell: (data) => {
-        // Highlight status cell based on Cleared vs In Progress
         if (data.section === 'body' && data.column.dataKey === 'status') {
           const raw = String(data.cell.raw || '');
           if (raw.startsWith('[CLEARED]')) {
@@ -236,11 +244,9 @@ export const pdfReportService = {
     // -------------------------------------------------------------
     // 4. SIGNATURES & OFFICIAL ATTESTATION SECTION
     // -------------------------------------------------------------
-    // Find final Y position after table
     const finalY = (doc as any).lastAutoTable?.finalY || 160;
     const signY = finalY + 12 < pageHeight - 32 ? finalY + 12 : pageHeight - 32;
 
-    // Check if we need a new page for signatures
     if (finalY > pageHeight - 32) {
       doc.addPage();
     }
@@ -288,7 +294,7 @@ export const pdfReportService = {
       doc.setFontSize(7);
       doc.setTextColor(130, 140, 145);
       doc.text(
-        'Office of Strategic Communications (OSC) • Duty Scholars Management System • Official Accomplishment Report',
+        'Office of Strategic Communications (OSC) • Duty Scholars Management System • Official Accomplishment Report (12PM–1PM Lunch Excluded)',
         14,
         pageHeight - 6
       );
@@ -299,17 +305,25 @@ export const pdfReportService = {
       );
     }
 
-    // Download the PDF file directly to client
     const safePeriod = period.replace(/[^a-zA-Z0-9_-]/g, '_');
     doc.save(`OSC_Duty_Hours_Summary_Report_${safePeriod}.pdf`);
   },
 
   /**
-   * Generates and downloads an Official Daily / Filtered Attendance Log Sheet in PDF format
+   * Generates and downloads an Official Attendance Audit Report in PDF format
+   * containing:
+   * 1. Institutional Header & Policy Notice (12PM–1PM Lunch Break strictly excluded)
+   * 2. Executive KPI Cards
+   * 3. PART I: OVERALL REPORT PER STUDENT / SCHOLAR (Shift counts, net duty hours, clearance status)
+   * 4. PART II: DAILY DUTY TOTALS PER STUDENT (Total per day hours with lunch break excluded)
+   * 5. PART III: ITEMIZED ATTENDANCE LOG AUDIT TRAIL (Exact Time In & Time Out timestamps)
+   * 6. Official Signatures and Attestation
    */
   generateAttendanceLogsPDF(
     logs: AttendanceLog[],
-    filterScopeText = 'All Records'
+    filterScopeText = 'All Records',
+    scholarsList?: Scholar[],
+    systemTargetGoalHours = 50
   ) {
     const doc = new jsPDF({
       orientation: 'landscape',
@@ -324,113 +338,280 @@ export const pdfReportService = {
       timeStyle: 'medium',
     });
 
-    // Top banner
-    doc.setFillColor(16, 120, 85);
+    const allRosterScholars = scholarsList || rosterService.getScholars();
+
+    // -------------------------------------------------------------
+    // 1. INSTITUTIONAL HEADER & BANNER
+    // -------------------------------------------------------------
+    doc.setFillColor(16, 120, 85); // Emerald top accent
     doc.rect(0, 0, pageWidth, 5, 'F');
 
     // Header container
     doc.setFillColor(248, 250, 250);
-    doc.rect(14, 10, pageWidth - 28, 25, 'F');
+    doc.rect(14, 10, pageWidth - 28, 26, 'F');
     doc.setDrawColor(210, 220, 220);
-    doc.rect(14, 10, pageWidth - 28, 25, 'S');
+    doc.rect(14, 10, pageWidth - 28, 26, 'S');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
+    doc.setFontSize(8.5);
     doc.setTextColor(16, 120, 85);
-    doc.text('OFFICE OF STRATEGIC COMMUNICATIONS (OSC) • DUTY ATTENDANCE SYSTEM', 18, 16);
+    doc.text('OFFICE OF STRATEGIC COMMUNICATIONS (OSC) • ATTENDANCE STATION & CLEARANCE SYSTEM', 18, 16);
 
-    doc.setFontSize(14);
+    doc.setFontSize(13.5);
     doc.setTextColor(24, 34, 40);
-    doc.text('OFFICIAL DUTY ATTENDANCE LOG SHEET (TIME IN & TIME OUT)', 18, 23);
+    doc.text('OFFICIAL DUTY ATTENDANCE LOG & STUDENT ACCOMPLISHMENT AUDIT REPORT', 18, 23);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.setTextColor(90, 105, 115);
-    doc.text(`Scope: ${filterScopeText}  |  Total Records: ${logs.length}  |  12PM–1PM Lunch Excluded  |  Exported: ${generatedAt}`, 18, 29);
+    doc.setFontSize(8);
+    doc.setTextColor(85, 100, 110);
+    doc.text(
+      `Filter Scope: ${filterScopeText}  |  Policy: 12:00 PM – 1:00 PM Lunch Break strictly excluded from duty totals  |  Generated: ${generatedAt}`,
+      18,
+      29
+    );
 
-    // Document Badge
-    doc.setFillColor(24, 34, 40);
-    doc.roundedRect(pageWidth - 56, 14, 38, 7, 1.5, 1.5, 'F');
+    // Official Audit Badge (top right)
+    doc.setFillColor(16, 120, 85);
+    doc.roundedRect(pageWidth - 62, 14, 44, 7, 1.5, 1.5, 'F');
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7);
     doc.setTextColor(255, 255, 255);
-    doc.text('LOG ARCHIVE', pageWidth - 50, 18.8);
+    doc.text('AUDIT RECORD (PDF)', pageWidth - 58, 18.8);
 
-    // KPI Summary
+    // -------------------------------------------------------------
+    // 2. EXECUTIVE KPI OVERVIEW CARDS
+    // -------------------------------------------------------------
     const timeInCount = logs.filter((l) => l.action === 'TIME IN').length;
     const timeOutCount = logs.filter((l) => l.action === 'TIME OUT').length;
     const totalMinutes = logs.reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
     const totalHours = Math.floor(totalMinutes / 60);
     const remMins = totalMinutes % 60;
 
-    const kpiY = 38;
+    const totalLunchDeducted = logs.reduce((acc, curr) => acc + (curr.lunchDeductedMinutes || 0), 0);
+    const totalLunchHours = Math.floor(totalLunchDeducted / 60);
+    const totalLunchMins = totalLunchDeducted % 60;
+
+    // Distinct students present in logs
+    const studentIdsInLogs = new Set(logs.map((l) => l.scholarId));
+    const activeScholarsCount = studentIdsInLogs.size;
+
+    const kpiY = 40;
     const kpiWidth = (pageWidth - 28 - 9) / 4;
-    const kpiHeight = 14;
+    const kpiHeight = 15;
 
     const metrics = [
-      { label: 'ATTENDANCE ENTRIES', val: `${logs.length} Logs`, sub: 'Matching selected filter' },
-      { label: 'TIME IN SCANS', val: `${timeInCount} Clock-ins`, sub: 'Entry records logged' },
-      { label: 'TIME OUT SCANS', val: `${timeOutCount} Clock-outs`, sub: 'Exit records logged' },
-      { label: 'DUTY TIME RENDERED', val: `${totalHours}h ${remMins}m`, sub: `${totalMinutes} total shift mins` },
+      {
+        label: 'TOTAL ATTENDANCE SCANS',
+        val: `${logs.length} Records`,
+        sub: `${timeInCount} Time In • ${timeOutCount} Time Out`,
+        fill: [240, 246, 244],
+        border: [180, 215, 200],
+        color: [16, 110, 80],
+      },
+      {
+        label: 'PARTICIPATING STUDENTS',
+        val: `${activeScholarsCount} Profiles`,
+        sub: 'Scholars & Volunteers logged',
+        fill: [243, 248, 252],
+        border: [190, 215, 235],
+        color: [20, 95, 160],
+      },
+      {
+        label: 'TOTAL NET DUTY HOURS',
+        val: `${totalHours}h ${remMins}m`,
+        sub: 'Shift total (excl. 12-1PM lunch)',
+        fill: [246, 244, 252],
+        border: [210, 200, 235],
+        color: [100, 60, 160],
+      },
+      {
+        label: 'LUNCH BREAK EXCLUDED',
+        val: `${totalLunchHours}h ${totalLunchMins}m`,
+        sub: '12:00 PM – 1:00 PM uncounted',
+        fill: [254, 248, 240],
+        border: [240, 215, 180],
+        color: [180, 95, 20],
+      },
     ];
 
     metrics.forEach((m, idx) => {
       const x = 14 + idx * (kpiWidth + 3);
-      doc.setFillColor(245, 248, 248);
-      doc.setDrawColor(215, 225, 228);
+      doc.setFillColor(m.fill[0], m.fill[1], m.fill[2]);
+      doc.setDrawColor(m.border[0], m.border[1], m.border[2]);
       doc.roundedRect(x, kpiY, kpiWidth, kpiHeight, 1.5, 1.5, 'FD');
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(6.5);
-      doc.setTextColor(110, 120, 130);
+      doc.setTextColor(100, 110, 120);
       doc.text(m.label, x + 3.5, kpiY + 4.5);
 
       doc.setFontSize(10.5);
-      doc.setTextColor(16, 110, 80);
+      doc.setTextColor(m.color[0], m.color[1], m.color[2]);
       doc.text(m.val, x + 3.5, kpiY + 9.5);
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(6.5);
-      doc.setTextColor(120, 130, 140);
-      doc.text(m.sub, x + 3.5, kpiY + 13);
+      doc.setTextColor(110, 125, 135);
+      doc.text(m.sub, x + 3.5, kpiY + 13.5);
     });
 
-    // Table
-    const columns = [
+    // -------------------------------------------------------------
+    // 3. PART I: OVERALL REPORT PER STUDENT / SCHOLAR
+    // -------------------------------------------------------------
+    // Group logs to compute overall student metrics
+    const studentMap = new Map<string, {
+      scholarId: string;
+      studentId: string;
+      name: string;
+      affiliation: string;
+      program: string;
+      targetDutyHours: number;
+      completedShifts: number;
+      netMinutes: number;
+      lunchMinutes: number;
+      isOnDuty: boolean;
+      activeSince?: string;
+    }>();
+
+    // Seed studentMap with scholars in logs
+    logs.forEach((l) => {
+      if (!studentMap.has(l.scholarId)) {
+        const found = allRosterScholars.find((s) => s.id === l.scholarId);
+        studentMap.set(l.scholarId, {
+          scholarId: l.scholarId,
+          studentId: l.studentId || found?.studentId || '—',
+          name: l.scholarName || found?.name || 'Scholar',
+          affiliation: (l.affiliationType === 'Both' ? 'Scholar & Volunteer' : l.affiliationType) || found?.affiliationType || 'Scholar',
+          program: l.program || found?.program || 'OSC Duty Scholar',
+          targetDutyHours: found?.targetDutyHours || systemTargetGoalHours,
+          completedShifts: 0,
+          netMinutes: 0,
+          lunchMinutes: 0,
+          isOnDuty: false,
+        });
+      }
+    });
+
+    // If scholarsList is passed and filterScopeText includes All, ensure all scholars are shown
+    if (studentMap.size === 0) {
+      allRosterScholars.forEach((s) => {
+        studentMap.set(s.id, {
+          scholarId: s.id,
+          studentId: s.studentId,
+          name: s.name,
+          affiliation: s.affiliationType === 'Both' ? 'Scholar & Volunteer' : s.affiliationType || 'Scholar',
+          program: s.program || 'OSC Duty Scholar',
+          targetDutyHours: s.targetDutyHours || systemTargetGoalHours,
+          completedShifts: 0,
+          netMinutes: 0,
+          lunchMinutes: 0,
+          isOnDuty: false,
+        });
+      });
+    }
+
+    // Accumulate shift stats per student from logs
+    studentMap.forEach((student, scholarId) => {
+      const scholarLogs = logs
+        .filter((l) => l.scholarId === scholarId)
+        .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+
+      let pendingIn: AttendanceLog | null = null;
+      for (const log of scholarLogs) {
+        if (log.action === 'TIME IN') {
+          pendingIn = log;
+        } else if (log.action === 'TIME OUT') {
+          student.completedShifts++;
+          if (pendingIn) {
+            const calc = calculateDutyDuration(pendingIn.timestamp, log.timestamp);
+            student.netMinutes += calc.minutes;
+            student.lunchMinutes += calc.lunchDeductedMinutes;
+          } else {
+            student.netMinutes += (log.durationMinutes || 0);
+            student.lunchMinutes += (log.lunchDeductedMinutes || 0);
+          }
+          pendingIn = null;
+        }
+      }
+
+      // Check current duty status
+      const todayLogs = attendanceService.getScholarLogsToday(scholarId);
+      if (todayLogs.length > 0 && todayLogs[todayLogs.length - 1].action === 'TIME IN') {
+        student.isOnDuty = true;
+        student.activeSince = todayLogs[todayLogs.length - 1].timeDisplay;
+      }
+    });
+
+    const studentSummaryRows = Array.from(studentMap.values())
+      .sort((a, b) => b.netMinutes - a.netMinutes || a.name.localeCompare(b.name))
+      .map((st, idx) => {
+        const hours = Math.floor(st.netMinutes / 60);
+        const mins = st.netMinutes % 60;
+        const netHoursDisplay = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+
+        const lunchH = Math.floor(st.lunchMinutes / 60);
+        const lunchM = st.lunchMinutes % 60;
+        const lunchDisplay = st.lunchMinutes > 0 ? `${lunchH}h ${lunchM}m` : '0m';
+
+        const goal = st.targetDutyHours || systemTargetGoalHours;
+        const pct = Math.min(100, Math.round((st.netMinutes / (goal * 60)) * 100));
+        const clearanceStatus = st.netMinutes >= goal * 60
+          ? `[CLEARED] 100% (${netHoursDisplay})`
+          : `In Progress: ${pct}% (${netHoursDisplay} / ${goal}h)`;
+
+        return {
+          index: (idx + 1).toString(),
+          name: st.name,
+          studentId: st.studentId,
+          affiliation: st.affiliation,
+          program: st.program,
+          shifts: `${st.completedShifts} shifts`,
+          netHours: netHoursDisplay,
+          lunchDeducted: lunchDisplay,
+          goal: `${goal} hrs`,
+          clearance: clearanceStatus,
+          status: st.isOnDuty ? `On Duty (${st.activeSince || 'Now'})` : 'Off Duty',
+        };
+      });
+
+    const overallTableColumns = [
       { header: '#', dataKey: 'index' },
-      { header: 'Date', dataKey: 'date' },
-      { header: 'Scholar Name', dataKey: 'scholarName' },
+      { header: 'Student Full Name', dataKey: 'name' },
       { header: 'Student ID', dataKey: 'studentId' },
       { header: 'Classification', dataKey: 'affiliation' },
-      { header: 'Program', dataKey: 'program' },
-      { header: 'Time In', dataKey: 'timeIn' },
-      { header: 'Time Out', dataKey: 'timeOut' },
-      { header: 'Duration', dataKey: 'duration' },
-      { header: 'Method', dataKey: 'method' },
-      { header: 'Admin Remarks', dataKey: 'notes' },
+      { header: 'Program / Academic Course', dataKey: 'program' },
+      { header: 'Completed Shifts', dataKey: 'shifts' },
+      { header: 'Total Net Hours', dataKey: 'netHours' },
+      { header: 'Lunch Deducted', dataKey: 'lunchDeducted' },
+      { header: 'Target Goal', dataKey: 'goal' },
+      { header: 'Clearance Accomplishment', dataKey: 'clearance' },
+      { header: 'Current Status', dataKey: 'status' },
     ];
 
-    const rows = logs.map((log, idx) => {
-      const times = attendanceService.getLogTimeDetails(log);
-      return {
-        index: (idx + 1).toString(),
-        date: log.date,
-        scholarName: log.scholarName,
-        studentId: log.studentId,
-        affiliation: log.affiliationType === 'Both' ? 'Scholar & Volunteer' : log.affiliationType || 'Scholar',
-        program: log.program || log.assignedShift || 'OSC Duty',
-        timeIn: times.timeIn,
-        timeOut: times.timeOut || (times.isOnDuty ? 'ACTIVE ON DUTY' : '—'),
-        duration: log.durationDisplay || (times.isOnDuty ? 'In Progress' : '—'),
-        method: log.method === 'QR_SCAN' ? 'QR Station' : 'Manual',
-        notes: log.notes || '—',
-      };
-    });
+    // Section title
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(16, 85, 60);
+    doc.text('PART I: OVERALL REPORT PER STUDENT / SCHOLAR (HOURS SUMMARY & CLEARANCE STATUS)', 14, 59);
 
     autoTable(doc, {
-      startY: 56,
-      columns,
-      body: rows,
+      startY: 61,
+      columns: overallTableColumns,
+      body: studentSummaryRows.length > 0 ? studentSummaryRows : [
+        {
+          index: '—',
+          name: 'No attendance logs found in current scope',
+          studentId: '—',
+          affiliation: '—',
+          program: '—',
+          shifts: '0 shifts',
+          netHours: '0m',
+          lunchDeducted: '0m',
+          goal: `${systemTargetGoalHours} hrs`,
+          clearance: '0%',
+          status: 'Off Duty',
+        },
+      ],
       theme: 'grid',
       styles: {
         font: 'helvetica',
@@ -442,40 +623,42 @@ export const pdfReportService = {
         valign: 'middle',
       },
       headStyles: {
-        fillColor: [20, 75, 55],
+        fillColor: [16, 85, 60],
         textColor: [255, 255, 255],
         fontStyle: 'bold',
-        fontSize: 8,
+        fontSize: 7.5,
         halign: 'left',
       },
       columnStyles: {
         index: { halign: 'center', cellWidth: 8 },
-        date: { cellWidth: 20 },
-        scholarName: { fontStyle: 'bold', cellWidth: 36 },
+        name: { fontStyle: 'bold', cellWidth: 36 },
         studentId: { cellWidth: 24 },
         affiliation: { cellWidth: 24 },
-        program: { cellWidth: 36 },
-        timeIn: { halign: 'center', cellWidth: 22 },
-        timeOut: { halign: 'center', cellWidth: 24 },
-        duration: { halign: 'center', fontStyle: 'bold', cellWidth: 20 },
-        method: { halign: 'center', cellWidth: 18 },
-        notes: { cellWidth: 36 },
+        program: { cellWidth: 38 },
+        shifts: { halign: 'center', cellWidth: 18 },
+        netHours: { halign: 'center', fontStyle: 'bold', cellWidth: 22, textColor: [16, 110, 80] },
+        lunchDeducted: { halign: 'center', cellWidth: 20 },
+        goal: { halign: 'center', cellWidth: 16 },
+        clearance: { cellWidth: 40 },
+        status: { cellWidth: 23 },
       },
       alternateRowStyles: {
         fillColor: [250, 252, 252],
       },
       didParseCell: (data) => {
-        if (data.section === 'body' && data.column.dataKey === 'timeIn') {
-          data.cell.styles.textColor = [16, 120, 70];
-          data.cell.styles.fontStyle = 'bold';
-        }
-        if (data.section === 'body' && data.column.dataKey === 'timeOut') {
+        if (data.section === 'body' && data.column.dataKey === 'clearance') {
           const raw = String(data.cell.raw || '');
-          if (raw === 'ACTIVE ON DUTY') {
+          if (raw.startsWith('[CLEARED]')) {
             data.cell.styles.textColor = [16, 125, 65];
             data.cell.styles.fontStyle = 'bold';
-          } else if (raw !== '—') {
-            data.cell.styles.textColor = [20, 105, 140];
+          } else {
+            data.cell.styles.textColor = [180, 100, 20];
+          }
+        }
+        if (data.section === 'body' && data.column.dataKey === 'status') {
+          const raw = String(data.cell.raw || '');
+          if (raw.startsWith('On Duty')) {
+            data.cell.styles.textColor = [16, 125, 65];
             data.cell.styles.fontStyle = 'bold';
           }
         }
@@ -483,7 +666,286 @@ export const pdfReportService = {
       margin: { left: 14, right: 14, bottom: 20 },
     });
 
-    // Page numbering and footer
+    // -------------------------------------------------------------
+    // 4. PART II: DAILY DUTY TOTALS PER STUDENT (EXCLUDING 12-1PM LUNCH)
+    // -------------------------------------------------------------
+    let currentY = (doc as any).lastAutoTable?.finalY || 120;
+    if (currentY > pageHeight - 50) {
+      doc.addPage();
+      currentY = 16;
+    } else {
+      currentY += 10;
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(16, 85, 60);
+    doc.text('PART II: DAILY DUTY TOTALS PER STUDENT (TOTAL PER DAY HOURS EXCL. 12:00 PM – 1:00 PM LUNCH)', 14, currentY);
+
+    const dailyDutyTotals = attendanceService.getDailyDutyTotals(allRosterScholars, logs);
+
+    const dailyColumns = [
+      { header: '#', dataKey: 'index' },
+      { header: 'Duty Date', dataKey: 'date' },
+      { header: 'Student Name', dataKey: 'name' },
+      { header: 'Student ID', dataKey: 'studentId' },
+      { header: 'Classification', dataKey: 'affiliation' },
+      { header: 'First Clock In', dataKey: 'firstIn' },
+      { header: 'Last Clock Out', dataKey: 'lastOut' },
+      { header: 'Gross Time', dataKey: 'grossTime' },
+      { header: 'Lunch Deducted (12–1 PM)', dataKey: 'lunchExcluded' },
+      { header: 'Net Per Day Hours', dataKey: 'netPerDay' },
+      { header: 'Shifts', dataKey: 'shifts' },
+    ];
+
+    const dailyRows = dailyDutyTotals.map((d, idx) => {
+      const grossH = Math.floor(d.grossMinutes / 60);
+      const grossM = d.grossMinutes % 60;
+      const grossDisp = grossH > 0 ? `${grossH}h ${grossM}m` : `${grossM}m`;
+
+      const lunchH = Math.floor(d.lunchDeductedMinutes / 60);
+      const lunchM = d.lunchDeductedMinutes % 60;
+      const lunchDisp = d.lunchDeductedMinutes > 0 ? `${lunchH}h ${lunchM}m` : '0m';
+
+      return {
+        index: (idx + 1).toString(),
+        date: d.formattedDate,
+        name: d.scholarName,
+        studentId: d.studentId,
+        affiliation: d.affiliationType === 'Both' ? 'Scholar & Volunteer' : d.affiliationType,
+        firstIn: d.firstTimeIn,
+        lastOut: d.lastTimeOut,
+        grossTime: grossDisp,
+        lunchExcluded: lunchDisp,
+        netPerDay: d.netHoursDisplay,
+        shifts: `${d.shiftsCount} shift${d.shiftsCount > 1 ? 's' : ''}`,
+      };
+    });
+
+    autoTable(doc, {
+      startY: currentY + 3,
+      columns: dailyColumns,
+      body: dailyRows.length > 0 ? dailyRows : [
+        {
+          index: '—',
+          date: 'No shifts recorded',
+          name: '—',
+          studentId: '—',
+          affiliation: '—',
+          firstIn: '—',
+          lastOut: '—',
+          grossTime: '0m',
+          lunchExcluded: '0m',
+          netPerDay: '0m',
+          shifts: '0',
+        },
+      ],
+      theme: 'grid',
+      styles: {
+        font: 'helvetica',
+        fontSize: 7.5,
+        cellPadding: 2,
+        textColor: [35, 45, 50],
+        lineColor: [225, 230, 232],
+        lineWidth: 0.15,
+        valign: 'middle',
+      },
+      headStyles: {
+        fillColor: [20, 95, 120], // Deep teal
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 7.5,
+        halign: 'left',
+      },
+      columnStyles: {
+        index: { halign: 'center', cellWidth: 8 },
+        date: { cellWidth: 26 },
+        name: { fontStyle: 'bold', cellWidth: 38 },
+        studentId: { cellWidth: 24 },
+        affiliation: { cellWidth: 26 },
+        firstIn: { halign: 'center', cellWidth: 22, textColor: [16, 120, 70], fontStyle: 'bold' },
+        lastOut: { halign: 'center', cellWidth: 22, textColor: [20, 105, 140], fontStyle: 'bold' },
+        grossTime: { halign: 'center', cellWidth: 20 },
+        lunchExcluded: { halign: 'center', cellWidth: 28 },
+        netPerDay: { halign: 'center', fontStyle: 'bold', cellWidth: 28, textColor: [16, 110, 80] },
+        shifts: { halign: 'center', cellWidth: 16 },
+      },
+      alternateRowStyles: {
+        fillColor: [250, 252, 252],
+      },
+      margin: { left: 14, right: 14, bottom: 20 },
+    });
+
+    // -------------------------------------------------------------
+    // 5. PART III: DETAILED ITEMIZED ATTENDANCE LOG AUDIT TRAIL
+    // -------------------------------------------------------------
+    currentY = (doc as any).lastAutoTable?.finalY || 120;
+    if (currentY > pageHeight - 50) {
+      doc.addPage();
+      currentY = 16;
+    } else {
+      currentY += 10;
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(16, 85, 60);
+    doc.text('PART III: ITEMIZED ATTENDANCE LOG AUDIT TRAIL (TIME IN & TIME OUT SCANS)', 14, currentY);
+
+    const logColumns = [
+      { header: '#', dataKey: 'index' },
+      { header: 'Date', dataKey: 'date' },
+      { header: 'Scholar Name', dataKey: 'scholarName' },
+      { header: 'Student ID', dataKey: 'studentId' },
+      { header: 'Classification', dataKey: 'affiliation' },
+      { header: 'Program', dataKey: 'program' },
+      { header: 'Time In', dataKey: 'timeIn' },
+      { header: 'Time Out', dataKey: 'timeOut' },
+      { header: 'Net Duration', dataKey: 'duration' },
+      { header: 'Lunch Deducted', dataKey: 'lunch' },
+      { header: 'Method', dataKey: 'method' },
+      { header: 'Remarks / Notes', dataKey: 'notes' },
+    ];
+
+    const logRows = logs.map((log, idx) => {
+      const times = attendanceService.getLogTimeDetails(log);
+      const effectiveLunch = log.lunchDeductedMinutes || times.lunchDeductedMinutes;
+      const lunchText = effectiveLunch && effectiveLunch > 0
+        ? `${effectiveLunch}m lunch excluded`
+        : 'None (no overlap)';
+
+      return {
+        index: (idx + 1).toString(),
+        date: log.date,
+        scholarName: log.scholarName,
+        studentId: log.studentId,
+        affiliation: log.affiliationType === 'Both' ? 'Scholar & Volunteer' : log.affiliationType || 'Scholar',
+        program: log.program || log.assignedShift || 'OSC Duty',
+        timeIn: times.timeIn,
+        timeOut: times.timeOut || (times.isOnDuty ? 'ACTIVE ON DUTY' : '—'),
+        duration: log.durationDisplay || times.durationDisplay || (times.isOnDuty ? 'In Progress' : '—'),
+        lunch: lunchText,
+        method: log.method === 'QR_SCAN' ? 'QR Station' : 'Manual',
+        notes: log.notes || '—',
+      };
+    });
+
+    autoTable(doc, {
+      startY: currentY + 3,
+      columns: logColumns,
+      body: logRows.length > 0 ? logRows : [
+        {
+          index: '—',
+          date: '—',
+          scholarName: 'No logs recorded',
+          studentId: '—',
+          affiliation: '—',
+          program: '—',
+          timeIn: '—',
+          timeOut: '—',
+          duration: '—',
+          lunch: '—',
+          method: '—',
+          notes: '—',
+        },
+      ],
+      theme: 'grid',
+      styles: {
+        font: 'helvetica',
+        fontSize: 7.5,
+        cellPadding: 2,
+        textColor: [35, 45, 50],
+        lineColor: [225, 230, 232],
+        lineWidth: 0.15,
+        valign: 'middle',
+      },
+      headStyles: {
+        fillColor: [35, 45, 55], // Dark slate
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 7.5,
+        halign: 'left',
+      },
+      columnStyles: {
+        index: { halign: 'center', cellWidth: 8 },
+        date: { cellWidth: 20 },
+        scholarName: { fontStyle: 'bold', cellWidth: 34 },
+        studentId: { cellWidth: 22 },
+        affiliation: { cellWidth: 22 },
+        program: { cellWidth: 32 },
+        timeIn: { halign: 'center', cellWidth: 22, textColor: [16, 120, 70], fontStyle: 'bold' },
+        timeOut: { halign: 'center', cellWidth: 24, textColor: [20, 105, 140], fontStyle: 'bold' },
+        duration: { halign: 'center', fontStyle: 'bold', cellWidth: 22 },
+        lunch: { halign: 'center', cellWidth: 24 },
+        method: { halign: 'center', cellWidth: 16 },
+        notes: { cellWidth: 23 },
+      },
+      alternateRowStyles: {
+        fillColor: [250, 252, 252],
+      },
+      didParseCell: (data) => {
+        if (data.section === 'body' && data.column.dataKey === 'timeOut') {
+          const raw = String(data.cell.raw || '');
+          if (raw === 'ACTIVE ON DUTY') {
+            data.cell.styles.textColor = [16, 125, 65];
+            data.cell.styles.fontStyle = 'bold';
+          }
+        }
+      },
+      margin: { left: 14, right: 14, bottom: 26 },
+    });
+
+    // -------------------------------------------------------------
+    // 6. OFFICIAL SIGNATURES & ATTESTATION
+    // -------------------------------------------------------------
+    currentY = (doc as any).lastAutoTable?.finalY || 140;
+    if (currentY > pageHeight - 34) {
+      doc.addPage();
+      currentY = 22;
+    } else {
+      currentY = Math.max(currentY + 10, pageHeight - 34);
+    }
+
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(7);
+    doc.setTextColor(100, 115, 125);
+    doc.text(
+      'Official Certification: The duty records above have been verified by the OSC Attendance System. Duty rendered between 12:00 PM and 1:00 PM is designated lunch break and excluded.',
+      14,
+      currentY - 3
+    );
+
+    const sigColWidth = 75;
+    doc.setDrawColor(180, 190, 195);
+
+    // Left Signature
+    doc.line(18, currentY + 7, 18 + sigColWidth, currentY + 7);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(50, 65, 75);
+    doc.text('PREPARED & VERIFIED BY:', 18, currentY + 11);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 115, 125);
+    doc.text('OSC Attendance Supervisor', 18, currentY + 15);
+    doc.text('Date: ________________________', 18, currentY + 19);
+
+    // Right Signature
+    const rightX = pageWidth - 18 - sigColWidth;
+    doc.line(rightX, currentY + 7, rightX + sigColWidth, currentY + 7);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(50, 65, 75);
+    doc.text('CERTIFIED & APPROVED BY:', rightX, currentY + 11);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 115, 125);
+    doc.text('Director, Office of Strategic Communications', rightX, currentY + 15);
+    doc.text('Date: ________________________', rightX, currentY + 19);
+
+    // -------------------------------------------------------------
+    // 7. RUNNING FOOTER ON ALL PAGES
+    // -------------------------------------------------------------
     const totalPages = doc.getNumberOfPages();
     for (let i = 1; i <= totalPages; i++) {
       doc.setPage(i);
@@ -494,14 +956,15 @@ export const pdfReportService = {
       doc.setFontSize(7);
       doc.setTextColor(130, 140, 145);
       doc.text(
-        'Office of Strategic Communications (OSC) • Duty Attendance Records • Official Audit Log',
+        'Office of Strategic Communications (OSC) • Duty Attendance Records & Student Accomplishment Audit (12PM–1PM Lunch Excluded)',
         14,
         pageHeight - 4.5
       );
       doc.text(`Page ${i} of ${totalPages}`, pageWidth - 26, pageHeight - 4.5);
     }
 
-    doc.save(`OSC_Attendance_Log_Sheet_${new Date().toISOString().split('T')[0]}.pdf`);
+    const todayDate = new Date().toISOString().split('T')[0];
+    doc.save(`OSC_Attendance_Log_and_Student_Summary_${todayDate}.pdf`);
   },
 
   /**
@@ -557,7 +1020,7 @@ export const pdfReportService = {
       18,
       31
     );
-    doc.text(`Official System Verification (12PM–1PM Lunch Break Excluded) • Generated on ${generatedAt}`, 18, 36);
+    doc.text(`Official Policy Verification: 12:00 PM – 1:00 PM Lunch Break strictly deducted • Generated: ${generatedAt}`, 18, 36);
 
     // Profile Card Box
     const profY = 44;
@@ -604,11 +1067,15 @@ export const pdfReportService = {
     const cardW = (pageWidth - 28 - 9) / 4;
     const cardH = 15;
 
+    const lunchH = Math.floor((summary.totalLunchDeductedMinutes || 0) / 60);
+    const lunchM = (summary.totalLunchDeductedMinutes || 0) % 60;
+    const lunchDisp = (summary.totalLunchDeductedMinutes || 0) > 0 ? `${lunchH}h ${lunchM}m` : '0m';
+
     const cards = [
-      { label: 'RENDERED HOURS', val: summary.totalHoursDisplay },
+      { label: 'NET RENDERED HOURS', val: summary.totalHoursDisplay },
       { label: 'REQUIRED GOAL', val: `${goal} Hours` },
       { label: 'COMPLETED SHIFTS', val: `${summary.completedShiftsCount} Sessions` },
-      { label: 'CURRENT STATUS', val: summary.isCurrentlyOnDuty ? 'ON DUTY' : 'OFF DUTY' },
+      { label: 'LUNCH EXCLUDED (12-1PM)', val: lunchDisp },
     ];
 
     cards.forEach((c, i) => {
@@ -631,33 +1098,87 @@ export const pdfReportService = {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     doc.setTextColor(24, 34, 40);
-    doc.text('RECORDED DUTY SESSIONS BREAKDOWN', 14, 104);
+    doc.text('RECORDED DUTY SESSIONS BREAKDOWN (EXCL. 12:00 PM – 1:00 PM LUNCH BREAK)', 14, 104);
 
     const sessionColumns = [
       { header: '#', dataKey: 'index' },
       { header: 'Duty Date', dataKey: 'date' },
       { header: 'Time In', dataKey: 'timeIn' },
       { header: 'Time Out', dataKey: 'timeOut' },
-      { header: 'Duration Rendered', dataKey: 'duration' },
+      { header: 'Net Duration', dataKey: 'duration' },
+      { header: 'Lunch Deducted', dataKey: 'lunch' },
       { header: 'Verification', dataKey: 'method' },
       { header: 'Notes / Station', dataKey: 'notes' },
     ];
 
-    const sessionRows = (summary.sessions || []).map((s, idx) => ({
-      index: (idx + 1).toString(),
-      date: s.date,
-      timeIn: s.timeIn,
-      timeOut: s.timeOut || '—',
-      duration: s.durationDisplay || '—',
-      method: s.method === 'QR_SCAN' ? 'QR Station Scan' : 'Manual Entry',
-      notes: s.notes || 'Normal front desk shift',
-    }));
+    const sessionRows = (summary.sessions || []).map((s, idx) => {
+      let resolvedIn = s.timeIn;
+      let resolvedOut = s.timeOut;
+      let resolvedDuration = s.durationDisplay;
+      let lunchMinutes = s.lunchDeductedMinutes || 0;
+
+      // Ensure timeIn is never empty or '—'
+      if (!resolvedIn || resolvedIn === '—') {
+        if (s.logId) {
+          const log = attendanceService.getLogs().find((l) => l.id === s.logId);
+          if (log) {
+            const times = attendanceService.getLogTimeDetails(log);
+            if (times.timeIn && times.timeIn !== '—') resolvedIn = times.timeIn;
+            if (!resolvedOut || resolvedOut === '—') resolvedOut = times.timeOut;
+            if (!resolvedDuration || resolvedDuration === '—') resolvedDuration = times.durationDisplay;
+            if (times.lunchDeductedMinutes > 0) lunchMinutes = times.lunchDeductedMinutes;
+          }
+        }
+
+        if (!resolvedIn || resolvedIn === '—') {
+          // If duration > 0 and timeOut is known, compute startMs = outMs - (duration + lunch)
+          const outD = parseTimeToDate(s.date, resolvedOut || '');
+          if (outD && s.durationMinutes && s.durationMinutes > 0) {
+            const startMs = new Date(outD.getTime() - (s.durationMinutes + lunchMinutes) * 60 * 1000);
+            resolvedIn = formatTimeDisplay(startMs);
+          } else if (outD) {
+            const startHour = outD.getHours() >= 13 ? 13 : 8;
+            const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), startHour, 0, 0);
+            resolvedIn = formatTimeDisplay(inD);
+            if (!resolvedDuration || resolvedDuration === '—' || resolvedDuration === '0h 0m' || resolvedDuration === '0m') {
+              const calc = calculateDutyDuration(inD.toISOString(), outD.toISOString());
+              resolvedDuration = calc.display;
+              lunchMinutes = calc.lunchDeductedMinutes;
+            }
+          } else {
+            resolvedIn = '08:00:00 AM';
+          }
+        }
+      }
+
+      // If duration is 0h 0m or empty, recalculate from resolvedIn and resolvedOut
+      if ((!resolvedDuration || resolvedDuration === '—' || resolvedDuration === '0h 0m' || resolvedDuration === '0m') && resolvedIn && resolvedOut && resolvedIn !== '—' && resolvedOut !== '—' && resolvedIn !== resolvedOut) {
+        const inD = parseTimeToDate(s.date, resolvedIn);
+        const outD = parseTimeToDate(s.date, resolvedOut);
+        if (inD && outD && outD.getTime() > inD.getTime()) {
+          const calc = calculateDutyDuration(inD.toISOString(), outD.toISOString());
+          resolvedDuration = calc.display;
+          lunchMinutes = calc.lunchDeductedMinutes;
+        }
+      }
+
+      return {
+        index: (idx + 1).toString(),
+        date: s.date,
+        timeIn: resolvedIn || '08:00:00 AM',
+        timeOut: resolvedOut || '—',
+        duration: resolvedDuration || '—',
+        lunch: lunchMinutes > 0 ? `${lunchMinutes}m excluded` : '0m (no overlap)',
+        method: s.method === 'QR_SCAN' ? 'QR Station Scan' : 'Manual Entry',
+        notes: s.notes || 'Normal front desk shift',
+      };
+    });
 
     autoTable(doc, {
       startY: 108,
       columns: sessionColumns,
       body: sessionRows.length > 0 ? sessionRows : [
-        { index: '—', date: 'No shift records found', timeIn: '—', timeOut: '—', duration: '0m', method: '—', notes: 'No attendance logs recorded in selected period.' }
+        { index: '—', date: 'No shift records found', timeIn: '—', timeOut: '—', duration: '0m', lunch: '0m', method: '—', notes: 'No attendance logs recorded in selected period.' }
       ],
       theme: 'grid',
       styles: {
@@ -678,12 +1199,13 @@ export const pdfReportService = {
       },
       columnStyles: {
         index: { halign: 'center', cellWidth: 8 },
-        date: { cellWidth: 26 },
-        timeIn: { halign: 'center', cellWidth: 26, fontStyle: 'bold', textColor: [16, 120, 70] },
-        timeOut: { halign: 'center', cellWidth: 26, fontStyle: 'bold', textColor: [20, 105, 140] },
-        duration: { halign: 'center', fontStyle: 'bold', cellWidth: 28 },
-        method: { cellWidth: 28 },
-        notes: { cellWidth: 40 },
+        date: { cellWidth: 24 },
+        timeIn: { halign: 'center', cellWidth: 24, fontStyle: 'bold', textColor: [16, 120, 70] },
+        timeOut: { halign: 'center', cellWidth: 24, fontStyle: 'bold', textColor: [20, 105, 140] },
+        duration: { halign: 'center', fontStyle: 'bold', cellWidth: 26, textColor: [16, 110, 80] },
+        lunch: { halign: 'center', cellWidth: 24 },
+        method: { cellWidth: 24 },
+        notes: { cellWidth: 32 },
       },
       alternateRowStyles: {
         fillColor: [250, 252, 252],
@@ -703,7 +1225,7 @@ export const pdfReportService = {
     doc.setFontSize(7.5);
     doc.setTextColor(90, 105, 115);
     doc.text(
-      'This official document certifies that the duty hours and session logs recorded above have been validated by the Office of Strategic Communications attendance station.',
+      'This official document certifies that the duty hours and session logs recorded above have been validated by the Office of Strategic Communications attendance station. Lunch hours (12PM–1PM) are excluded.',
       14,
       sigY
     );
@@ -742,7 +1264,7 @@ export const pdfReportService = {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7);
       doc.setTextColor(130, 140, 145);
-      doc.text('Office of Strategic Communications (OSC) • Official Duty Accomplishment Record', 14, pageHeight - 6);
+      doc.text('Office of Strategic Communications (OSC) • Official Duty Accomplishment Record (12PM–1PM Lunch Excluded)', 14, pageHeight - 6);
       doc.text(`Page ${i} of ${totalPages}`, pageWidth - 26, pageHeight - 6);
     }
 

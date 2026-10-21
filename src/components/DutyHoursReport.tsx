@@ -716,8 +716,15 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
                         <div className="font-mono font-semibold text-neutral-200">
                           {session.date}
                         </div>
-                        <div className="text-[11px] font-mono text-neutral-400">
-                          In: <span className="text-emerald-400">{session.timeIn}</span> • Out: <span className="text-teal-300">{session.timeOut}</span>
+                        <div className="text-[11px] font-mono text-neutral-400 flex items-center gap-1.5 flex-wrap">
+                          <span>In: <strong className="text-emerald-400">{session.timeIn}</strong></span>
+                          <span>•</span>
+                          <span>Out: <strong className="text-teal-300">{session.timeOut}</strong></span>
+                          {session.lunchDeductedMinutes && session.lunchDeductedMinutes > 0 ? (
+                            <span className="text-amber-300 bg-amber-950/40 px-1.5 py-0.2 rounded text-[10px] border border-amber-800/40">
+                              ✓ {session.lunchDeductedMinutes}m lunch break excluded
+                            </span>
+                          ) : null}
                         </div>
                         {session.notes && (
                           <div className="text-[10px] text-neutral-500 italic">
