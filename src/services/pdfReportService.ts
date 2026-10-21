@@ -274,11 +274,11 @@ export const pdfReportService = {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
     doc.setTextColor(60, 75, 85);
-    doc.text('CERTIFIED & APPROVED BY:', rightX, effectiveSignY + 14);
+    doc.text('OFFICE LEAD CLEARANCE APPROVAL:', rightX, effectiveSignY + 14);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(100, 115, 125);
-    doc.text('Director, Office of Strategic Communications', rightX, effectiveSignY + 18);
+    doc.text('Office of Strategic Communications', rightX, effectiveSignY + 18);
     doc.text('Date: ________________________', rightX, effectiveSignY + 22);
 
     // -------------------------------------------------------------
@@ -936,11 +936,11 @@ export const pdfReportService = {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
     doc.setTextColor(50, 65, 75);
-    doc.text('CERTIFIED & APPROVED BY:', rightX, currentY + 11);
+    doc.text('OFFICE LEAD CLEARANCE APPROVAL:', rightX, currentY + 11);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(100, 115, 125);
-    doc.text('Director, Office of Strategic Communications', rightX, currentY + 15);
+    doc.text('Office of Strategic Communications', rightX, currentY + 15);
     doc.text('Date: ________________________', rightX, currentY + 19);
 
     // -------------------------------------------------------------
@@ -1237,22 +1237,22 @@ export const pdfReportService = {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
     doc.setTextColor(50, 65, 75);
-    doc.text('CERTIFIED BY ATTENDANCE SUPERVISOR:', 16, sigY + 20);
+    doc.text('PREPARED BY (STUDENT):', 16, sigY + 20);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(100, 115, 125);
-    doc.text('Signature over Printed Name', 16, sigY + 24);
+    doc.text(`${summary.name} / Signature over Printed Name`, 16, sigY + 24);
 
     const rightSigX = pageWidth - 16 - sigColW;
     doc.line(rightSigX, sigY + 16, rightSigX + sigColW, sigY + 16);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
     doc.setTextColor(50, 65, 75);
-    doc.text('OFFICE HEAD CLEARANCE APPROVAL:', rightSigX, sigY + 20);
+    doc.text('OFFICE LEAD CLEARANCE APPROVAL:', rightSigX, sigY + 20);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(100, 115, 125);
-    doc.text('Director, Strategic Communications', rightSigX, sigY + 24);
+    doc.text('Office of Strategic Communications', rightSigX, sigY + 24);
 
     // Footers
     const totalPages = doc.getNumberOfPages();

@@ -603,10 +603,10 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
         </div>
         <div>
           <div className="border-b border-neutral-800 pb-1 mb-1 font-bold">
-            Approved for Clearance:
+            Office Lead Clearance Approval:
           </div>
           <div className="text-xs font-mono text-neutral-600">
-            Director, Office of Strategic Communications
+            Office of Strategic Communications
           </div>
         </div>
       </div>
