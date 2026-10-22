@@ -271,7 +271,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
     const allLogs = attendanceService.getLogs();
     scholars.forEach((scholar) => {
       const totalMinutes = allLogs
-        .filter((l) => l.scholarId === scholar.id && l.action === 'TIME OUT')
+        .filter((l) => l.scholarId === scholar.id)
         .reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
       const hours = Math.floor(totalMinutes / 60);
       const mins = totalMinutes % 60;
@@ -282,8 +282,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
 
   // Metrics
   const totalLogsCount = logs.length;
-  const timeInCount = logs.filter((l) => l.action === 'TIME IN').length;
-  const timeOutCount = logs.filter((l) => l.action === 'TIME OUT').length;
+  const timeInCount = logs.filter((l) => l.action === 'TIME IN' || !l.timeOut || l.timeOut === '—').length;
+  const timeOutCount = logs.filter((l) => l.action === 'TIME OUT' || (l.timeOut && l.timeOut !== '—')).length;
   const totalDurationMinutes = logs.reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
   const totalHours = Math.floor(totalDurationMinutes / 60);
   const remainingMins = totalDurationMinutes % 60;
@@ -630,13 +630,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
 
               <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col">
                 <span className="text-xs font-mono text-neutral-400 uppercase tracking-wider">
-                  Time In / Out
+                  Active / Completed
                 </span>
                 <span className="text-2xl font-bold font-mono text-neutral-100 mt-1">
                   {timeInCount} / {timeOutCount}
                 </span>
                 <span className="text-[11px] text-neutral-500 font-mono mt-1">
-                  In-bounds / Completed
+                  On duty / Completed shifts
                 </span>
               </div>
 

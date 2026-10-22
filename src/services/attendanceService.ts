@@ -315,6 +315,8 @@ class AttendanceService {
     }
 
     const updated: AttendanceLog[] = [];
+    const redundantCloudIds: string[] = [];
+
     grouped.forEach((groupLogs) => {
       groupLogs.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
 
@@ -332,24 +334,23 @@ class AttendanceService {
             const outDisp = log.timeOut || log.timeDisplay;
             const calc = calculateDutyDuration(lastIn.timestamp, log.timestamp, inDisp, outDisp);
 
-            // Update the matching TIME IN log so both rows show full duration details
+            // Consolidate into a SINGLE completed record instead of duplicate in/out rows
             updated[lastInIndex] = {
               ...updated[lastInIndex],
+              action: 'TIME OUT',
               timeIn: inDisp,
               timeOut: outDisp,
               durationMinutes: calc.minutes,
               durationDisplay: calc.display,
               lunchDeductedMinutes: calc.lunchDeductedMinutes,
+              timestamp: log.timestamp, // Keep most recent time
+              notes: log.notes || updated[lastInIndex].notes,
             };
 
-            updated.push({
-              ...log,
-              timeIn: inDisp,
-              timeOut: outDisp,
-              durationMinutes: calc.minutes,
-              durationDisplay: calc.display,
-              lunchDeductedMinutes: calc.lunchDeductedMinutes,
-            });
+            // Queue redundant duplicate document for deletion from Firestore
+            if (log.id && log.id !== lastIn.id) {
+              redundantCloudIds.push(log.id);
+            }
           } else {
             // Standalone TIME OUT log or manual record
             const resolvedLog = { ...log };
@@ -385,9 +386,33 @@ class AttendanceService {
       }
     });
 
+    // Deduplicate any records that share identical student, date, timeIn, and timeOut
+    const seenShifts = new Set<string>();
+    const deduplicated: AttendanceLog[] = [];
+    for (const log of updated) {
+      const shiftKey = `${log.scholarId}_${log.date}_${log.timeIn || log.timeDisplay}_${log.timeOut || 'in_progress'}`;
+      if (!seenShifts.has(shiftKey)) {
+        seenShifts.add(shiftKey);
+        deduplicated.push(log);
+      } else if (log.id) {
+        redundantCloudIds.push(log.id);
+      }
+    }
+
+    // Clean up redundant duplicate Firestore documents in the background
+    if (redundantCloudIds.length > 0) {
+      setTimeout(() => {
+        redundantCloudIds.forEach(async (id) => {
+          try {
+            await deleteDoc(doc(db, COLLECTION_NAME, id));
+          } catch {}
+        });
+      }, 1500);
+    }
+
     // Final pass for any standalone manual entries or single-log records
-    for (let i = 0; i < updated.length; i++) {
-      const log = updated[i];
+    for (let i = 0; i < deduplicated.length; i++) {
+      const log = deduplicated[i];
       if (log.method === 'MANUAL_ENTRY' || log.notes?.toLowerCase().includes('manual')) {
         let inDisp = log.timeIn || '';
         let outDisp = log.timeOut || log.timeDisplay;
@@ -405,7 +430,7 @@ class AttendanceService {
         }
 
         const calc = calculateDutyDuration(inDisp, outDisp, inDisp, outDisp);
-        updated[i] = {
+        deduplicated[i] = {
           ...log,
           timeIn: inDisp,
           timeOut: outDisp,
@@ -417,7 +442,7 @@ class AttendanceService {
         // Ensure any QR scan log with timeIn & timeOut also has accurate net duration
         const calc = calculateDutyDuration(log.timeIn, log.timeOut, log.timeIn, log.timeOut);
         if (calc.minutes !== log.durationMinutes || calc.lunchDeductedMinutes !== log.lunchDeductedMinutes) {
-          updated[i] = {
+          deduplicated[i] = {
             ...log,
             durationMinutes: calc.minutes,
             durationDisplay: calc.display,
@@ -427,7 +452,7 @@ class AttendanceService {
       }
     }
 
-    return updated.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+    return deduplicated.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }
 
   private persistLocal() {
@@ -543,72 +568,108 @@ class AttendanceService {
     const today = getTodayDateString();
     const todayScholarLogs = this.getScholarLogsToday(scholar.id);
 
-    let action: DutyAction = 'TIME IN';
-    let durationMinutes: number | undefined;
-    let durationDisplay: string | undefined;
-    let lunchDeductedMinutes: number | undefined;
-    let timeIn: string | undefined;
-    let timeOut: string | undefined;
-
     const timeDisplay = formatTimeDisplay(now);
     const dateDisplay = formatDateDisplay(now);
 
+    // 1. Double-scan debounce protection: prevent accidental duplicate scan within 5 seconds
     if (todayScholarLogs.length > 0) {
-      const lastLog = todayScholarLogs[todayScholarLogs.length - 1];
-      if (lastLog.action === 'TIME IN') {
-        action = 'TIME OUT';
-        // Excludes 12:00 PM to 1:00 PM lunch break automatically
-        const inDisp = lastLog.timeIn || lastLog.timeDisplay;
-        const outDisp = timeDisplay;
-        const calc = calculateDutyDuration(lastLog.timestamp, now.toISOString(), inDisp, outDisp);
-        durationMinutes = calc.minutes;
-        durationDisplay = calc.display;
-        lunchDeductedMinutes = calc.lunchDeductedMinutes;
-        timeIn = inDisp;
-        timeOut = outDisp;
-      } else {
-        action = 'TIME IN';
-        timeIn = timeDisplay;
+      const lastScanLog = todayScholarLogs[todayScholarLogs.length - 1];
+      const timeDiffMs = now.getTime() - new Date(lastScanLog.timestamp).getTime();
+      if (timeDiffMs < 5000) {
+        return {
+          success: false,
+          errorMessage: `Attendance already recorded just moments ago (${lastScanLog.timeDisplay}). Please wait a few moments before scanning again.`,
+        };
       }
-    } else {
-      action = 'TIME IN';
-      timeIn = timeDisplay;
     }
 
-    const logId = `LOG-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    // 2. Check if scholar currently has an active / open TIME IN record for today
+    const openLogIndex = this.logs.findIndex(
+      (l) => l.scholarId === scholar.id && l.date === today && l.action === 'TIME IN' && (!l.timeOut || l.timeOut === '—' || l.timeOut === l.timeIn)
+    );
 
-    const newLog: AttendanceLog = {
-      id: logId,
-      scholarId: scholar.id,
-      studentId: scholar.studentId,
-      scholarName: scholar.name,
-      affiliationType: scholar.affiliationType || 'Scholar',
-      program: scholar.program || '',
-      photoUrl: scholar.photoUrl || '',
-      action,
-      timestamp: now.toISOString(),
-      date: today,
-      timeDisplay,
-      timeIn,
-      timeOut,
-      assignedShift: scholar.assignedShift || scholar.program || 'OSC Duty Scholar',
-      durationMinutes: durationMinutes ?? 0,
-      durationDisplay: durationDisplay ?? '',
-      lunchDeductedMinutes,
-      method: 'QR_SCAN',
-    };
+    let resultingLog: AttendanceLog;
+    let action: DutyAction;
+    let timeIn: string;
+    let timeOut: string | undefined;
 
-    // Immediately record in-memory and local storage so the user is instantly logged in
-    this.logs.unshift(newLog);
-    this.persistLocal();
-    this.notifyListeners();
+    if (openLogIndex !== -1) {
+      // THIS IS A TIME OUT: Complete and update the existing duty record in place!
+      // This strictly prevents duplicate rows when a person clocks in and out on the same day.
+      const openLog = this.logs[openLogIndex];
+      action = 'TIME OUT';
+      const inDisp = openLog.timeIn || openLog.timeDisplay;
+      const outDisp = timeDisplay;
+      const calc = calculateDutyDuration(openLog.timestamp, now.toISOString(), inDisp, outDisp);
 
-    // Sync to Cloud Firestore with cleanObjectForFirestore (strips undefined to avoid Firestore crashes)
-    try {
-      const cleaned = cleanObjectForFirestore(newLog);
-      await setDoc(doc(db, COLLECTION_NAME, logId), cleaned);
-    } catch (cloudErr) {
-      console.warn('Firestore attendance log sync notice (saved locally):', cloudErr);
+      timeIn = inDisp;
+      timeOut = outDisp;
+
+      resultingLog = {
+        ...openLog,
+        action: 'TIME OUT',
+        timeIn: inDisp,
+        timeOut: outDisp,
+        durationMinutes: calc.minutes,
+        durationDisplay: calc.display,
+        lunchDeductedMinutes: calc.lunchDeductedMinutes,
+        timeDisplay: outDisp,
+        timestamp: now.toISOString(),
+      };
+
+      // Update in memory and local storage
+      this.logs[openLogIndex] = resultingLog;
+      this.persistLocal();
+      this.notifyListeners();
+
+      // Sync updated completed shift to Cloud Firestore
+      try {
+        const cleaned = cleanObjectForFirestore(resultingLog);
+        await setDoc(doc(db, COLLECTION_NAME, openLog.id), cleaned);
+      } catch (cloudErr) {
+        console.warn('Firestore attendance log update notice:', cloudErr);
+      }
+    } else {
+      // THIS IS A NEW TIME IN: Create a new single duty shift record
+      action = 'TIME IN';
+      timeIn = timeDisplay;
+      timeOut = undefined;
+
+      const logId = `LOG-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+
+      resultingLog = {
+        id: logId,
+        scholarId: scholar.id,
+        studentId: scholar.studentId,
+        scholarName: scholar.name,
+        affiliationType: scholar.affiliationType || 'Scholar',
+        program: scholar.program || '',
+        photoUrl: scholar.photoUrl || '',
+        action: 'TIME IN',
+        timestamp: now.toISOString(),
+        date: today,
+        timeDisplay,
+        timeIn,
+        timeOut: undefined,
+        assignedShift: scholar.assignedShift || scholar.program || 'OSC Duty Scholar',
+        durationMinutes: 0,
+        durationDisplay: '',
+        lunchDeductedMinutes: 0,
+        method: 'QR_SCAN',
+      };
+
+      // Immediately record in-memory and local storage
+      this.logs.unshift(resultingLog);
+      this.persistLocal();
+      this.notifyListeners();
+
+      // Sync to Cloud Firestore
+      try {
+        const cleaned = cleanObjectForFirestore(resultingLog);
+        await setDoc(doc(db, COLLECTION_NAME, logId), cleaned);
+      } catch (cloudErr) {
+        console.warn('Firestore attendance log sync notice (saved locally):', cloudErr);
+      }
     }
 
     return {
@@ -617,12 +678,12 @@ class AttendanceService {
       action,
       timestamp: now.toISOString(),
       timeDisplay,
-      timeIn: newLog.timeIn || timeIn,
-      timeOut: newLog.timeOut || timeOut,
+      timeIn: resultingLog.timeIn || timeIn,
+      timeOut: resultingLog.timeOut || timeOut,
       dateDisplay,
-      durationDisplay,
-      lunchDeductedMinutes,
-      log: newLog,
+      durationDisplay: resultingLog.durationDisplay,
+      lunchDeductedMinutes: resultingLog.lunchDeductedMinutes,
+      log: resultingLog,
     };
   }
 
@@ -646,12 +707,15 @@ class AttendanceService {
       const logsToday = this.getScholarLogsToday(scholar.id);
       if (logsToday.length > 0) {
         const lastLog = logsToday[logsToday.length - 1];
-        if (lastLog.action === 'TIME IN') {
+        if (
+          lastLog.action === 'TIME IN' &&
+          (!lastLog.timeOut || lastLog.timeOut === '—' || lastLog.timeOut === lastLog.timeIn)
+        ) {
           activeOnDuty.push({
             scholarId: scholar.id,
             scholarName: scholar.name,
             studentId: scholar.studentId,
-            timeInDisplay: lastLog.timeDisplay,
+            timeInDisplay: lastLog.timeIn || lastLog.timeDisplay,
             timestamp: lastLog.timestamp,
           });
         }
@@ -784,9 +848,9 @@ class AttendanceService {
   }
 
   /**
-   * Automatically adds a complete duty shift (Clock In and Clock Out) with
+   * Automatically adds or updates a complete duty shift (Clock In and Clock Out) with
    * auto-calculated net duration and 12:00 PM – 1:00 PM lunch break exclusion.
-   * Both inLog and outLog are stored with durationMinutes and durationDisplay.
+   * Stores exactly ONE unified shift record to prevent duplicate rows.
    */
   public async addManualShift(entry: {
     scholarId: string;
@@ -813,66 +877,72 @@ class AttendanceService {
     const outDisplay = formatTimeDisplay(outDate);
     const calc = calculateDutyDuration(inDisplay, outDisplay, inDisplay, outDisplay);
 
-    const inLogId = `LOG-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-    const outLogId = `LOG-${Date.now() + 5}-${Math.random().toString(36).substring(2, 6)}`;
+    // Look for an existing open TIME IN record for this scholar on the same date to avoid creating duplicate rows
+    const existingInLog = this.logs.find(
+      (l) =>
+        l.scholarId === scholar.id &&
+        l.date === entry.date &&
+        l.action === 'TIME IN' &&
+        (!l.timeOut || l.timeOut === '—' || l.timeOut === l.timeIn)
+    );
 
-    const inLog: AttendanceLog = {
-      id: inLogId,
-      scholarId: scholar.id,
-      studentId: scholar.studentId,
-      scholarName: scholar.name,
-      affiliationType: scholar.affiliationType || 'Scholar',
-      program: scholar.program || '',
-      photoUrl: scholar.photoUrl || '',
-      action: 'TIME IN',
-      timestamp: inDate.toISOString(),
-      date: entry.date,
-      timeDisplay: inDisplay,
-      timeIn: inDisplay,
-      timeOut: outDisplay,
-      assignedShift: scholar.assignedShift || scholar.program || 'OSC Duty Scholar',
-      durationMinutes: calc.minutes,
-      durationDisplay: calc.display,
-      lunchDeductedMinutes: calc.lunchDeductedMinutes,
-      method: 'MANUAL_ENTRY',
-      notes: entry.notes || 'Manual shift entry',
-    };
+    let shiftLog: AttendanceLog;
+    let logId: string;
 
-    const outLog: AttendanceLog = {
-      id: outLogId,
-      scholarId: scholar.id,
-      studentId: scholar.studentId,
-      scholarName: scholar.name,
-      affiliationType: scholar.affiliationType || 'Scholar',
-      program: scholar.program || '',
-      photoUrl: scholar.photoUrl || '',
-      action: 'TIME OUT',
-      timestamp: outDate.toISOString(),
-      date: entry.date,
-      timeDisplay: outDisplay,
-      timeIn: inDisplay,
-      timeOut: outDisplay,
-      assignedShift: scholar.assignedShift || scholar.program || 'OSC Duty Scholar',
-      durationMinutes: calc.minutes,
-      durationDisplay: calc.display,
-      lunchDeductedMinutes: calc.lunchDeductedMinutes,
-      method: 'MANUAL_ENTRY',
-      notes: entry.notes || 'Manual shift entry',
-    };
+    if (existingInLog) {
+      logId = existingInLog.id;
+      shiftLog = {
+        ...existingInLog,
+        action: 'TIME OUT',
+        timestamp: outDate.toISOString(),
+        timeDisplay: outDisplay,
+        timeIn: inDisplay,
+        timeOut: outDisplay,
+        durationMinutes: calc.minutes,
+        durationDisplay: calc.display,
+        lunchDeductedMinutes: calc.lunchDeductedMinutes,
+        notes: entry.notes || existingInLog.notes || 'Manual shift entry',
+      };
+      const idx = this.logs.findIndex((l) => l.id === logId);
+      if (idx !== -1) {
+        this.logs[idx] = shiftLog;
+      }
+    } else {
+      logId = `LOG-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+      shiftLog = {
+        id: logId,
+        scholarId: scholar.id,
+        studentId: scholar.studentId,
+        scholarName: scholar.name,
+        affiliationType: scholar.affiliationType || 'Scholar',
+        program: scholar.program || '',
+        photoUrl: scholar.photoUrl || '',
+        action: 'TIME OUT',
+        timestamp: outDate.toISOString(),
+        date: entry.date,
+        timeDisplay: outDisplay,
+        timeIn: inDisplay,
+        timeOut: outDisplay,
+        assignedShift: scholar.assignedShift || scholar.program || 'OSC Duty Scholar',
+        durationMinutes: calc.minutes,
+        durationDisplay: calc.display,
+        lunchDeductedMinutes: calc.lunchDeductedMinutes,
+        method: 'MANUAL_ENTRY',
+        notes: entry.notes || 'Manual shift entry',
+      };
+      this.logs.unshift(shiftLog);
+    }
 
-    this.logs.unshift(outLog);
-    this.logs.unshift(inLog);
     this.persistLocal();
     this.notifyListeners();
 
     try {
-      await setDoc(doc(db, COLLECTION_NAME, inLogId), cleanObjectForFirestore(inLog));
-      await setDoc(doc(db, COLLECTION_NAME, outLogId), cleanObjectForFirestore(outLog));
+      await setDoc(doc(db, COLLECTION_NAME, logId), cleanObjectForFirestore(shiftLog));
     } catch (error) {
       console.warn('Firestore manual shift write notice:', error);
     }
 
-    return { inLog, outLog };
+    return { inLog: shiftLog, outLog: shiftLog };
   }
 
   public async deleteLog(id: string): Promise<void> {
