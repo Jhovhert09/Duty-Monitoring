@@ -133,7 +133,9 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
           affiliationType,
           targetDutyHours: finalGoalHours,
           photoUrl: photoUrl || undefined,
-          active: true,
+          active: scholarToEdit.archived ? false : (scholarToEdit.active ?? true),
+          archived: scholarToEdit.archived ?? false,
+          archivedAt: scholarToEdit.archivedAt,
         });
       } else {
         await rosterService.addScholar({
@@ -144,6 +146,7 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
           targetDutyHours: finalGoalHours,
           photoUrl: photoUrl || undefined,
           active: true,
+          archived: false,
         });
       }
       onSaved();

@@ -22,6 +22,8 @@ export interface Scholar {
   assignedShift?: string;
   unit?: string;
   active: boolean;
+  archived?: boolean;
+  archivedAt?: string;
   qrPayload: string;
   createdAt: string;
   updatedAt?: string;

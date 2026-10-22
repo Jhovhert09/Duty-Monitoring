@@ -525,6 +525,13 @@ class AttendanceService {
       };
     }
 
+    if (scholar.archived) {
+      return {
+        success: false,
+        errorMessage: `QR Code Invalid: Account for "${scholar.name}" is ARCHIVED. Duty logs cannot be recorded while archived. Please unarchive this account in the Scholar Roster to resume duty.`,
+      };
+    }
+
     if (!scholar.active) {
       return {
         success: false,
