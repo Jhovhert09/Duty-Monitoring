@@ -45,7 +45,7 @@ export const EditLogModal: React.FC<EditLogModalProps> = ({ log, onClose, onUpda
       if (!inDate || !outDate || isNaN(inDate.getTime()) || isNaN(outDate.getTime()) || outDate.getTime() <= inDate.getTime()) {
         return null;
       }
-      return calculateDutyDuration(inDate.toISOString(), outDate.toISOString());
+      return calculateDutyDuration(timeIn, timeOut, timeIn, timeOut);
     } catch {
       return null;
     }

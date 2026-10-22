@@ -52,7 +52,7 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
         if (!start || !end || isNaN(start.getTime()) || isNaN(end.getTime()) || end.getTime() <= start.getTime()) {
           return null;
         }
-        return calculateDutyDuration(start.toISOString(), end.toISOString());
+        return calculateDutyDuration(timeIn, timeOut, timeIn, timeOut);
       } else if (entryMode === 'TIME_OUT') {
         const fallbackIn = singleTime > '13:00' ? '13:00' : '08:00';
         const effectiveInTime = timeIn || (existingTimeInToday?.timeDisplay ? existingTimeInToday.timeDisplay : fallbackIn);
@@ -63,14 +63,14 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
         if (!start || !end || isNaN(start.getTime()) || isNaN(end.getTime()) || end.getTime() <= start.getTime()) {
           return null;
         }
-        return calculateDutyDuration(start.toISOString(), end.toISOString());
+        return calculateDutyDuration(effectiveInTime, singleTime, effectiveInTime, singleTime);
       } else {
         // TIME_IN mode - if timeOut is filled, compute duration
         if (timeOut && date && singleTime) {
           const start = parseTimeToDate(date, singleTime);
           const end = parseTimeToDate(date, timeOut);
           if (start && end && end.getTime() > start.getTime()) {
-            return calculateDutyDuration(start.toISOString(), end.toISOString());
+            return calculateDutyDuration(singleTime, timeOut, singleTime, timeOut);
           }
         }
       }

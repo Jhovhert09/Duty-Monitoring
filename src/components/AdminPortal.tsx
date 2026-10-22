@@ -913,14 +913,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                             </td>
 
                             <td className="py-3 px-4 font-mono text-neutral-300 whitespace-nowrap">
-                              {(log.durationDisplay || timeDetails.durationDisplay) ? (
+                              {(timeDetails.durationDisplay || log.durationDisplay) ? (
                                 <div className="flex flex-col">
                                   <span className="text-teal-400 font-semibold">
-                                    {log.durationDisplay || timeDetails.durationDisplay}
+                                    {timeDetails.durationDisplay || log.durationDisplay}
                                   </span>
-                                  {(log.lunchDeductedMinutes || timeDetails.lunchDeductedMinutes) ? (
+                                  {(timeDetails.lunchDeductedMinutes || log.lunchDeductedMinutes) ? (
                                     <span className="text-[10px] text-amber-400/80 font-mono">
-                                      {(log.lunchDeductedMinutes || timeDetails.lunchDeductedMinutes)}m lunch excluded
+                                      {(timeDetails.lunchDeductedMinutes || log.lunchDeductedMinutes)}m lunch excluded
                                     </span>
                                   ) : null}
                                 </div>

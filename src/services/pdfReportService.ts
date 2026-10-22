@@ -523,12 +523,15 @@ export const pdfReportService = {
         } else if (log.action === 'TIME OUT') {
           student.completedShifts++;
           if (pendingIn) {
-            const calc = calculateDutyDuration(pendingIn.timestamp, log.timestamp);
+            const inDisp = pendingIn.timeIn || pendingIn.timeDisplay;
+            const outDisp = log.timeOut || log.timeDisplay;
+            const calc = calculateDutyDuration(pendingIn.timestamp, log.timestamp, inDisp, outDisp);
             student.netMinutes += calc.minutes;
             student.lunchMinutes += calc.lunchDeductedMinutes;
           } else {
-            student.netMinutes += (log.durationMinutes || 0);
-            student.lunchMinutes += (log.lunchDeductedMinutes || 0);
+            const times = attendanceService.getLogTimeDetails(log);
+            student.netMinutes += times.durationMinutes;
+            student.lunchMinutes += times.lunchDeductedMinutes;
           }
           pendingIn = null;
         }
@@ -1117,46 +1120,47 @@ export const pdfReportService = {
       let resolvedDuration = s.durationDisplay;
       let lunchMinutes = s.lunchDeductedMinutes || 0;
 
-      // Ensure timeIn is never empty or '—'
-      if (!resolvedIn || resolvedIn === '—') {
-        if (s.logId) {
-          const log = attendanceService.getLogs().find((l) => l.id === s.logId);
-          if (log) {
-            const times = attendanceService.getLogTimeDetails(log);
-            if (times.timeIn && times.timeIn !== '—') resolvedIn = times.timeIn;
-            if (!resolvedOut || resolvedOut === '—') resolvedOut = times.timeOut;
-            if (!resolvedDuration || resolvedDuration === '—') resolvedDuration = times.durationDisplay;
-            if (times.lunchDeductedMinutes > 0) lunchMinutes = times.lunchDeductedMinutes;
-          }
-        }
-
-        if (!resolvedIn || resolvedIn === '—') {
-          // If duration > 0 and timeOut is known, compute startMs = outMs - (duration + lunch)
-          const outD = parseTimeToDate(s.date, resolvedOut || '');
-          if (outD && s.durationMinutes && s.durationMinutes > 0) {
-            const startMs = new Date(outD.getTime() - (s.durationMinutes + lunchMinutes) * 60 * 1000);
-            resolvedIn = formatTimeDisplay(startMs);
-          } else if (outD) {
-            const startHour = outD.getHours() >= 13 ? 13 : 8;
-            const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), startHour, 0, 0);
-            resolvedIn = formatTimeDisplay(inD);
-            if (!resolvedDuration || resolvedDuration === '—' || resolvedDuration === '0h 0m' || resolvedDuration === '0m') {
-              const calc = calculateDutyDuration(inD.toISOString(), outD.toISOString());
-              resolvedDuration = calc.display;
-              lunchMinutes = calc.lunchDeductedMinutes;
-            }
-          } else {
-            resolvedIn = '08:00:00 AM';
-          }
+      // Always retrieve best known details from the log itself
+      if (s.logId) {
+        const log = attendanceService.getLogs().find((l) => l.id === s.logId);
+        if (log) {
+          const times = attendanceService.getLogTimeDetails(log);
+          if (times.timeIn && times.timeIn !== '—') resolvedIn = times.timeIn;
+          if (times.timeOut && times.timeOut !== '—') resolvedOut = times.timeOut;
+          if (times.durationDisplay) resolvedDuration = times.durationDisplay;
+          lunchMinutes = times.lunchDeductedMinutes;
         }
       }
 
-      // If duration is 0h 0m or empty, recalculate from resolvedIn and resolvedOut
-      if ((!resolvedDuration || resolvedDuration === '—' || resolvedDuration === '0h 0m' || resolvedDuration === '0m') && resolvedIn && resolvedOut && resolvedIn !== '—' && resolvedOut !== '—' && resolvedIn !== resolvedOut) {
-        const inD = parseTimeToDate(s.date, resolvedIn);
+      // Ensure timeIn is never empty or '—'
+      if (!resolvedIn || resolvedIn === '—') {
+        const outD = parseTimeToDate(s.date, resolvedOut || '');
+        if (outD && s.durationMinutes && s.durationMinutes > 0) {
+          const startMs = new Date(outD.getTime() - (s.durationMinutes + lunchMinutes) * 60 * 1000);
+          resolvedIn = formatTimeDisplay(startMs);
+        } else if (outD) {
+          const startHour = outD.getHours() >= 13 ? 13 : 8;
+          const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), startHour, 0, 0);
+          resolvedIn = formatTimeDisplay(inD);
+        } else {
+          resolvedIn = '08:00:00 AM';
+        }
+      }
+
+      // If resolvedIn and resolvedOut are identical (e.g. 03:30:00 PM), infer start hour
+      if (resolvedIn && resolvedOut && resolvedIn === resolvedOut) {
         const outD = parseTimeToDate(s.date, resolvedOut);
-        if (inD && outD && outD.getTime() > inD.getTime()) {
-          const calc = calculateDutyDuration(inD.toISOString(), outD.toISOString());
+        if (outD) {
+          const startHour = outD.getHours() >= 13 ? 13 : 8;
+          const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), startHour, 0, 0);
+          resolvedIn = formatTimeDisplay(inD);
+        }
+      }
+
+      // Strictly calculate net duration and lunch exclusion from resolvedIn and resolvedOut
+      if (resolvedIn && resolvedOut && resolvedIn !== '—' && resolvedOut !== '—' && resolvedIn !== resolvedOut) {
+        const calc = calculateDutyDuration(resolvedIn, resolvedOut, resolvedIn, resolvedOut);
+        if (calc.minutes > 0) {
           resolvedDuration = calc.display;
           lunchMinutes = calc.lunchDeductedMinutes;
         }
