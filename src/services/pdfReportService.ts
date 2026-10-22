@@ -938,14 +938,17 @@ export const pdfReportService = {
     const rightX = pageWidth - 18 - sigColWidth;
     doc.line(rightX, currentY + 7, rightX + sigColWidth, currentY + 7);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(50, 65, 75);
-    doc.text('OFFICE LEAD CLEARANCE APPROVAL:', rightX, currentY + 11);
-    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(40, 50, 60);
+    doc.text('Kristoffer John Panem', rightX, currentY + 11);
+    doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
+    doc.setTextColor(80, 95, 105);
+    doc.text('OFFICE LEAD CLEARANCE APPROVAL', rightX, currentY + 15);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
     doc.setTextColor(100, 115, 125);
-    doc.text('Office of Strategic Communications', rightX, currentY + 15);
-    doc.text('Date: ________________________', rightX, currentY + 19);
+    doc.text('Office of Strategic Communications', rightX, currentY + 19);
 
     // -------------------------------------------------------------
     // 7. RUNNING FOOTER ON ALL PAGES
@@ -1252,13 +1255,17 @@ export const pdfReportService = {
     const rightSigX = pageWidth - 16 - sigColW;
     doc.line(rightSigX, sigY + 16, rightSigX + sigColW, sigY + 16);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(50, 65, 75);
-    doc.text('OFFICE LEAD CLEARANCE APPROVAL:', rightSigX, sigY + 20);
-    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(40, 50, 60);
+    doc.text('Kristoffer John Panem', rightSigX, sigY + 20);
+    doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
+    doc.setTextColor(80, 95, 105);
+    doc.text('OFFICE LEAD CLEARANCE APPROVAL', rightSigX, sigY + 24);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
     doc.setTextColor(100, 115, 125);
-    doc.text('Office of Strategic Communications', rightSigX, sigY + 24);
+    doc.text('Office of Strategic Communications', rightSigX, sigY + 28);
 
     // Footers
     const totalPages = doc.getNumberOfPages();
