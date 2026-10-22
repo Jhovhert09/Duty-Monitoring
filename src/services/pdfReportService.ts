@@ -914,8 +914,9 @@ export const pdfReportService = {
     doc.setTextColor(100, 115, 125);
     doc.text(
       'Official Certification: The duty records above have been verified by the OSC Attendance System. Duty rendered between 12:00 PM and 1:00 PM is designated lunch break and excluded.',
-      14,
-      currentY - 3
+      pageWidth / 2,
+      currentY - 3,
+      { align: 'center' }
     );
 
     const sigColWidth = 75;
@@ -1229,9 +1230,10 @@ export const pdfReportService = {
     doc.setFontSize(7.5);
     doc.setTextColor(90, 105, 115);
     doc.text(
-      'This official document certifies that the duty hours and session logs recorded above have been validated by the Office of Strategic Communications attendance station. Lunch hours (12PM–1PM) are excluded.',
-      14,
-      sigY
+      'This official document certifies that the duty hours and session logs recorded above have been validated by the Office of Strategic Communications attendance station.',
+      pageWidth / 2,
+      sigY,
+      { align: 'center' }
     );
 
     // Signature lines
@@ -1239,13 +1241,13 @@ export const pdfReportService = {
     doc.setDrawColor(180, 190, 195);
     doc.line(16, sigY + 16, 16 + sigColW, sigY + 16);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(50, 65, 75);
-    doc.text('PREPARED BY (STUDENT):', 16, sigY + 20);
+    doc.setFontSize(8.5);
+    doc.setTextColor(40, 50, 60);
+    doc.text(summary.name, 16, sigY + 20);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(100, 115, 125);
-    doc.text(`${summary.name} / Signature over Printed Name`, 16, sigY + 24);
+    doc.text('PREPARED BY (STUDENT)', 16, sigY + 24);
 
     const rightSigX = pageWidth - 16 - sigColW;
     doc.line(rightSigX, sigY + 16, rightSigX + sigColW, sigY + 16);
