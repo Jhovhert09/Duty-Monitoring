@@ -30,7 +30,6 @@ export interface SystemUpdateItem {
   date: string;
   version: string;
   summary: string;
-  userPromptRef?: string;
   details: string[];
   affectedAreas: string[];
 }
@@ -68,7 +67,6 @@ const SYSTEM_RELEASES: SystemRelease[] = [
         category: 'bugfix',
         date: 'October 22, 2026',
         version: 'v2.4',
-        userPromptRef: 'Please fix the attendance recording logic to prevent duplicate records when a person clocks in and clocks out on the same day.',
         summary:
           'Resolved an issue where clocking in and out on the same date generated split duplicate records instead of updating the single shift record.',
         details: [
@@ -91,7 +89,6 @@ const SYSTEM_RELEASES: SystemRelease[] = [
         category: 'export',
         date: 'October 22, 2026',
         version: 'v2.4',
-        userPromptRef: 'add feature also in which i can export all the id badges into a PNG File. remember individual badges exported.',
         summary:
           'Export all student ID badges into standalone, high-resolution PNG image files with ZIP archive packaging or individual downloads.',
         details: [
@@ -115,7 +112,6 @@ const SYSTEM_RELEASES: SystemRelease[] = [
         category: 'feature',
         date: 'October 22, 2026',
         version: 'v2.4',
-        userPromptRef: 'add a feature also in which i can archive temporary accounts on Scholar Roster and unarchive if they will be duty. one the account archive the qr is not valid and will valid again when it is unarchive.',
         summary:
           'Admins can archive temporary or inactive accounts in the Scholar Roster. Once archived, the QR code is immediately rejected at the scanner station until unarchived.',
         details: [
@@ -137,7 +133,6 @@ const SYSTEM_RELEASES: SystemRelease[] = [
         category: 'policy',
         date: 'October 22, 2026',
         version: 'v2.4',
-        userPromptRef: 'on this part as you can see the name is below the prepared by. Put the name above and use bold text. on this part also add Name in which Kristoffer John Panem',
         summary:
           'Updated the formal PDF clearance and duty transcript signatory blocks to strictly follow the Office of Scholar Care standard format.',
         details: [
@@ -176,7 +171,6 @@ const SYSTEM_RELEASES: SystemRelease[] = [
         category: 'feature',
         date: 'October 22, 2026',
         version: 'v2.4',
-        userPromptRef: 'on the admin pages could you please add what are the updates applied on the system and what date it was updated',
         summary:
           'Dedicated updates tracking view within the Admin Portal detailing every release, feature modification, bug fix, policy change, and update date.',
         details: [
@@ -376,10 +370,9 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
           const matchTitle = item.title.toLowerCase().includes(q);
           const matchSummary = item.summary.toLowerCase().includes(q);
           const matchDetails = item.details.some((d) => d.toLowerCase().includes(q));
-          const matchPrompt = item.userPromptRef?.toLowerCase().includes(q) || false;
           const matchDate = item.date.toLowerCase().includes(q);
           const matchArea = item.affectedAreas.some((a) => a.toLowerCase().includes(q));
-          return matchTitle || matchSummary || matchDetails || matchPrompt || matchDate || matchArea;
+          return matchTitle || matchSummary || matchDetails || matchDate || matchArea;
         }
         return true;
       });
@@ -619,14 +612,6 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
                         </div>
 
                         <p className="text-xs text-neutral-300 leading-relaxed pt-0.5">{item.summary}</p>
-
-                        {/* User Request Reference if applicable */}
-                        {item.userPromptRef && (
-                          <div className="p-2 rounded-lg bg-neutral-950/80 border border-neutral-800 text-[11px] text-neutral-400 font-mono flex items-start gap-2 mt-2">
-                            <span className="text-emerald-400 font-semibold shrink-0">Admin Prompt:</span>
-                            <span className="italic text-neutral-300">&ldquo;{item.userPromptRef}&rdquo;</span>
-                          </div>
-                        )}
                       </div>
 
                       {/* Expand / Details Toggle */}
