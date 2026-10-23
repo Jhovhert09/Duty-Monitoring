@@ -33,6 +33,8 @@ import {
   Loader2,
   FileImage,
   FolderArchive,
+  History,
+  Sparkles,
 } from 'lucide-react';
 import { downloadScholarBadgePNG } from '../utils/badgeImageGenerator';
 import { attendanceService, getTodayDateString } from '../services/attendanceService';
@@ -48,6 +50,7 @@ import { EditLogModal } from './EditLogModal';
 import { ManualLogModal } from './ManualLogModal';
 import { ScholarFormModal } from './ScholarFormModal';
 import { ScholarQRModal } from './ScholarQRModal';
+import { SystemUpdatesView } from './SystemUpdatesView';
 
 interface AdminPortalProps {
   onBackToScanner: () => void;
@@ -67,8 +70,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  // Active Tab: 'logs' | 'scholars' | 'reports'
-  const [activeTab, setActiveTab] = useState<'logs' | 'scholars' | 'reports'>('logs');
+  // Active Tab: 'logs' | 'scholars' | 'reports' | 'updates'
+  const [activeTab, setActiveTab] = useState<'logs' | 'scholars' | 'reports' | 'updates'>('logs');
 
   // Data State
   const [scholars, setScholars] = useState<Scholar[]>([]);
@@ -475,6 +478,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
             <Users className="w-3.5 h-3.5" />
             Scholar Roster ({scholars.length})
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('updates')}
+            className={`px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+              activeTab === 'updates'
+                ? 'bg-emerald-600 text-white shadow-md'
+                : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
+            }`}
+          >
+            <History className="w-3.5 h-3.5 text-emerald-400" />
+            <span>System Updates</span>
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/40">
+              v2.4
+            </span>
+          </button>
         </div>
 
         {/* Quick Actions */}
@@ -545,6 +564,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                 Register New Scholar
               </button>
             </>
+          )}
+
+          {activeTab === 'updates' && (
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-mono text-neutral-300">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <span>Latest System Build: <strong className="text-white">v2.4</strong> (Oct 22, 2026)</span>
+            </div>
           )}
         </div>
       </div>
@@ -1507,6 +1533,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
             </div>
           );
         })()}
+
+        {/* ======================================================== */}
+        {/* SYSTEM UPDATES & CHANGELOG TAB                          */}
+        {/* ======================================================== */}
+        {activeTab === 'updates' && (
+          <SystemUpdatesView onNavigateToTab={(tab) => setActiveTab(tab)} />
+        )}
       </main>
 
       {/* ======================================================== */}
