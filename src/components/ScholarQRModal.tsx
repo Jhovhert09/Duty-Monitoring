@@ -171,14 +171,18 @@ export const ScholarQRModal: React.FC<ScholarQRModalProps> = ({ scholar, onClose
             {/* Scholar Profile Photo & Details */}
             <div className="w-full flex flex-col items-center space-y-1.5">
               {scholar.photoUrl ? (
-                <div className="w-14 h-14 rounded-full overflow-hidden border-2 border-emerald-600 shadow-sm shrink-0 mb-1">
+                <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-emerald-600 shadow-md shrink-0 mb-1 bg-neutral-100 flex items-center justify-center">
                   <img
                     src={scholar.photoUrl}
                     alt={scholar.name}
                     className="w-full h-full object-cover"
                   />
                 </div>
-              ) : null}
+              ) : (
+                <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-neutral-300 shadow-md shrink-0 mb-1 bg-emerald-50 text-emerald-800 flex items-center justify-center font-bold text-2xl font-mono">
+                  {scholar.name.charAt(0)}
+                </div>
+              )}
 
               <div className="text-lg font-bold text-neutral-900 leading-snug">
                 {scholar.name}

@@ -161,10 +161,10 @@ export async function renderScholarBadgeToCanvas(scholar: Scholar): Promise<HTML
     console.error('Failed to draw QR image on badge canvas:', err);
   }
 
-  currentY = qrY + qrSize + 35;
+  currentY = qrY + qrSize + 26;
 
-  // 5. Scholar Avatar Photo
-  const avatarRadius = 42;
+  // 5. Scholar Avatar Photo (Enlarged for clear portrait visibility)
+  const avatarRadius = 65;
   const avatarY = currentY + avatarRadius;
 
   if (scholar.photoUrl) {
@@ -188,7 +188,7 @@ export async function renderScholarBadgeToCanvas(scholar: Scholar): Promise<HTML
       ctx.beginPath();
       ctx.arc(width / 2, avatarY, avatarRadius, 0, Math.PI * 2, true);
       ctx.strokeStyle = scholar.archived ? '#f59e0b' : '#059669';
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 5;
       ctx.stroke();
     } catch {
       // Draw initial fallback if image fails
@@ -198,7 +198,7 @@ export async function renderScholarBadgeToCanvas(scholar: Scholar): Promise<HTML
     drawInitialAvatar(ctx, scholar, width / 2, avatarY, avatarRadius);
   }
 
-  currentY = avatarY + avatarRadius + 30;
+  currentY = avatarY + avatarRadius + 26;
 
   // 6. Scholar Full Name
   ctx.fillStyle = '#0f172a';
@@ -298,7 +298,7 @@ function drawInitialAvatar(
   ctx.stroke();
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 36px system-ui, sans-serif';
+  ctx.font = 'bold 48px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(scholar.name.charAt(0).toUpperCase(), x, y);

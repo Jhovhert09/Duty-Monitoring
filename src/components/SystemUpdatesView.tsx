@@ -97,6 +97,7 @@ const SYSTEM_RELEASES: SystemRelease[] = [
         details: [
           'High-resolution client-side rendering pipeline via HTML5 Canvas (badgeImageGenerator.ts).',
           'Export All as PNG (ZIP): Bundles every registered scholar badge into an individual PNG file named Badge_[StudentID]_[Name].png inside a single downloadable ZIP archive.',
+          'Enlarged Scholar Portrait Photo: Increased photo display from small 40px icon to large, crisp 96px portrait circle (and radius 65 on exported PNGs) for clear visual student identification.',
           'Direct Individual PNG Download: Added instant single-badge PNG export buttons on each scholar row in the Scholar Roster and inside the QR preview modal.',
           'Sequential direct download fallback available when ZIP is not required.',
           'Badges feature high-contrast QR codes, student ID numbers, affiliation badges, and official styling.',
