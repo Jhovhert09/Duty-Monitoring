@@ -444,6 +444,24 @@ class RosterService {
     });
   }
 
+  public async hideScholar(id: string): Promise<void> {
+    const existing = this.getScholarById(id);
+    if (!existing) throw new Error('Scholar not found');
+    await this.updateScholar(id, {
+      hidden: true,
+      hiddenAt: new Date().toISOString(),
+    });
+  }
+
+  public async unhideScholar(id: string): Promise<void> {
+    const existing = this.getScholarById(id);
+    if (!existing) throw new Error('Scholar not found');
+    await this.updateScholar(id, {
+      hidden: false,
+      hiddenAt: undefined,
+    });
+  }
+
   public async deleteScholar(id: string): Promise<void> {
     this.scholars = this.scholars.filter((s) => s.id !== id);
     this.persistLocal();

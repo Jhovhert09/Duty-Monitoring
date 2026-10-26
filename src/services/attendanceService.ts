@@ -557,6 +557,13 @@ class AttendanceService {
       };
     }
 
+    if (scholar.hidden) {
+      return {
+        success: false,
+        errorMessage: `Account for "${scholar.name}" is TEMPORARILY HIDDEN on the system. Please unhide this account in the Admin Portal to record duty attendance.`,
+      };
+    }
+
     if (!scholar.active) {
       return {
         success: false,

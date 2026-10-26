@@ -18,6 +18,10 @@ import {
   Sparkles,
   FileText,
   FileSpreadsheet,
+  FolderArchive,
+  Loader2,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { attendanceService, formatDateDisplay } from '../services/attendanceService';
 import { pdfReportService } from '../services/pdfReportService';
@@ -41,6 +45,12 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
   const [showGoalModal, setShowGoalModal] = useState<boolean>(false);
   const [selectedScholarSummary, setSelectedScholarSummary] = useState<ScholarDutySummary | null>(null);
   const [sortBy, setSortBy] = useState<'hours' | 'shifts' | 'name'>('hours');
+  const [includeHidden, setIncludeHidden] = useState<boolean>(false);
+  const hiddenCount = scholars.filter((s) => !!s.hidden).length;
+
+  const displayScholars = React.useMemo(() => {
+    return includeHidden ? scholars : scholars.filter((s) => !s.hidden);
+  }, [scholars, includeHidden]);
 
   // Real-time synchronization of Duty Goal settings across devices
   useEffect(() => {
@@ -54,7 +64,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
 
   // Compute duty hours summaries from attendanceService
   const allSummaries = attendanceService.getDutyHoursSummary(
-    scholars,
+    displayScholars,
     period,
     customStart,
     customEnd
@@ -88,15 +98,44 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
   const remainingMins = totalRenderedMinutes % 60;
   const totalCompletedShifts = allSummaries.reduce((acc, curr) => acc + curr.completedShiftsCount, 0);
   const averageMinutesPerScholar =
-    scholars.length > 0 ? Math.round(totalRenderedMinutes / scholars.length) : 0;
+    displayScholars.length > 0 ? Math.round(totalRenderedMinutes / displayScholars.length) : 0;
   const avgHours = Math.floor(averageMinutesPerScholar / 60);
   const avgMins = averageMinutesPerScholar % 60;
   const scholarsMetTarget = allSummaries.filter(
     (s) => s.totalMinutes >= (s.targetDutyHours || targetGoalHours) * 60
   ).length;
 
+  const [isExportingAllBreakdowns, setIsExportingAllBreakdowns] = useState<boolean>(false);
+  const [breakdownProgress, setBreakdownProgress] = useState<{ current: number; total: number; name: string } | null>(null);
+  const [breakdownNotice, setBreakdownNotice] = useState<string | null>(null);
+
   const handleExportPDF = () => {
     pdfReportService.generateDutyHoursSummaryPDF(filteredSummaries, period, targetGoalHours);
+  };
+
+  const handleExportAllShiftBreakdowns = async () => {
+    if (filteredSummaries.length === 0) return;
+    try {
+      setIsExportingAllBreakdowns(true);
+      setBreakdownNotice(null);
+      await pdfReportService.exportAllShiftBreakdownReportsZIP(
+        filteredSummaries,
+        period,
+        targetGoalHours,
+        (current, total, name) => {
+          setBreakdownProgress({ current, total, name });
+        }
+      );
+      setBreakdownNotice(
+        `Successfully generated and bundled all ${filteredSummaries.length} individual shift breakdown transcripts (ZIP) with per-name files.`
+      );
+      setTimeout(() => setBreakdownNotice(null), 6000);
+    } catch (err) {
+      console.error('Failed to export all shift breakdowns:', err);
+    } finally {
+      setIsExportingAllBreakdowns(false);
+      setBreakdownProgress(null);
+    }
   };
 
   const handleExportCSV = () => {
@@ -143,6 +182,29 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
           >
             <FileText className="w-3.5 h-3.5" />
             Export Official Report (PDF)
+          </button>
+
+          {/* 1-Click Export All Shift Breakdowns as Individual per-name PDFs in ZIP */}
+          <button
+            type="button"
+            onClick={handleExportAllShiftBreakdowns}
+            disabled={filteredSummaries.length === 0 || isExportingAllBreakdowns}
+            className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-lg shadow-teal-950/50 disabled:opacity-50"
+            title="Export all individual shift breakdown reports in one click (ZIP file containing per-name PDF files)"
+          >
+            {isExportingAllBreakdowns ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>
+                  Packaging {breakdownProgress?.current || 0}/{breakdownProgress?.total || filteredSummaries.length}...
+                </span>
+              </>
+            ) : (
+              <>
+                <FolderArchive className="w-3.5 h-3.5" />
+                <span>Export All Shift Breakdowns (ZIP)</span>
+              </>
+            )}
           </button>
 
           {/* Secondary: CSV export */}
@@ -226,12 +288,12 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
             </button>
           </div>
           <span className="text-2xl font-bold font-mono text-blue-300 mt-2">
-            {scholarsMetTarget} / {scholars.length}
+            {scholarsMetTarget} / {displayScholars.length}
           </span>
           <span className="text-[11px] text-neutral-500 font-mono mt-1 flex items-center justify-between">
             <span>Scholars qualified for clearance</span>
             <span className="text-blue-400 font-semibold font-mono">
-              {scholars.length > 0 ? Math.round((scholarsMetTarget / scholars.length) * 100) : 0}%
+              {displayScholars.length > 0 ? Math.round((scholarsMetTarget / displayScholars.length) * 100) : 0}%
             </span>
           </span>
         </div>
@@ -368,6 +430,22 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
               <option value="name">Scholar Name</option>
             </select>
           </div>
+
+          {hiddenCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setIncludeHidden((prev) => !prev)}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-mono transition-colors cursor-pointer flex items-center gap-1.5 ${
+                includeHidden
+                  ? 'bg-purple-600 text-white font-semibold'
+                  : 'bg-neutral-950 text-neutral-400 hover:text-purple-300 border border-neutral-800'
+              }`}
+              title={includeHidden ? 'Click to exclude hidden accounts' : 'Click to include hidden accounts in report'}
+            >
+              {includeHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-purple-400" />}
+              <span>{includeHidden ? `Showing Hidden (${hiddenCount})` : `Include Hidden (${hiddenCount})`}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -394,6 +472,45 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
         </span>
       </div>
 
+      {/* Shift Breakdown Batch Export Progress Banner */}
+      {breakdownProgress && (
+        <div className="p-4 rounded-2xl bg-teal-950/60 border border-teal-500/50 text-teal-200 text-xs font-mono space-y-2 animate-in fade-in shadow-xl print:hidden">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-2 font-bold text-teal-300">
+              <Loader2 className="w-4 h-4 animate-spin text-teal-400" />
+              Generating Shift Breakdown Transcript {breakdownProgress.current} of {breakdownProgress.total}
+            </span>
+            <span className="font-bold">{Math.round((breakdownProgress.current / breakdownProgress.total) * 100)}%</span>
+          </div>
+          <div className="w-full bg-neutral-900 rounded-full h-2 overflow-hidden border border-teal-800/60">
+            <div
+              className="bg-teal-400 h-2 rounded-full transition-all duration-150"
+              style={{ width: `${(breakdownProgress.current / breakdownProgress.total) * 100}%` }}
+            />
+          </div>
+          <div className="text-[11px] text-teal-300/80 truncate">
+            Compiling per-name PDF: <strong className="text-white">OSC_Duty_Transcript_{breakdownProgress.name.replace(/\s+/g, '_')}.pdf</strong>
+          </div>
+        </div>
+      )}
+
+      {/* Success Notification Banner */}
+      {breakdownNotice && (
+        <div className="p-3.5 rounded-2xl bg-emerald-950/60 border border-emerald-500/60 text-emerald-300 text-xs font-mono flex items-center justify-between animate-in fade-in shadow-lg print:hidden">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{breakdownNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBreakdownNotice(null)}
+            className="text-emerald-400 hover:text-white text-xs px-2 py-0.5 rounded cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* ======================================================== */}
       {/* TOTAL DUTY HOURS PER PROFILE TABLE                       */}
       {/* ======================================================== */}
@@ -412,7 +529,25 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
                 </th>
                 <th className="py-3.5 px-4">Clearance &amp; Goal Progress</th>
                 <th className="py-3.5 px-4">Duty Status</th>
-                <th className="py-3.5 px-4 text-right print:hidden">Shift Breakdown</th>
+                <th className="py-3.5 px-4 text-right print:hidden">
+                  <div className="flex items-center justify-end gap-2">
+                    <span>Shift Breakdown</span>
+                    <button
+                      type="button"
+                      onClick={handleExportAllShiftBreakdowns}
+                      disabled={filteredSummaries.length === 0 || isExportingAllBreakdowns}
+                      className="px-2 py-1 rounded-lg bg-teal-600/30 hover:bg-teal-600 text-teal-300 hover:text-white border border-teal-500/40 text-[10px] font-mono font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                      title="Export all individual shift breakdown reports in one click (ZIP file containing per-name PDF files)"
+                    >
+                      {isExportingAllBreakdowns ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <FolderArchive className="w-3 h-3" />
+                      )}
+                      <span>Export All</span>
+                    </button>
+                  </div>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-800/60 font-sans print:divide-neutral-200">
@@ -453,8 +588,13 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
                             )}
                           </div>
                           <div>
-                            <div className="font-bold text-neutral-100 print:text-neutral-900">
-                              {summary.name}
+                            <div className="font-bold text-neutral-100 print:text-neutral-900 flex items-center gap-2">
+                              <span>{summary.name}</span>
+                              {scholars.find((s) => s.id === summary.scholarId)?.hidden && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">
+                                  HIDDEN
+                                </span>
+                              )}
                             </div>
                             <div className="text-[10px] font-mono text-neutral-500 print:text-neutral-600">
                               {summary.scholarId}

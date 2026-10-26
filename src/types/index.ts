@@ -24,6 +24,8 @@ export interface Scholar {
   active: boolean;
   archived?: boolean;
   archivedAt?: string;
+  hidden?: boolean;
+  hiddenAt?: string;
   qrPayload: string;
   createdAt: string;
   updatedAt?: string;

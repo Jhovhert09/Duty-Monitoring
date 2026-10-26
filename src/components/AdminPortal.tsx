@@ -106,10 +106,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
 
   // Roster Tab Filtering & Search
   const [rosterAffiliationFilter, setRosterAffiliationFilter] = useState<'all' | AffiliationType>('all');
-  const [rosterStatusFilter, setRosterStatusFilter] = useState<'all' | 'active' | 'archived'>('all');
+  const [rosterStatusFilter, setRosterStatusFilter] = useState<'all' | 'active' | 'hidden' | 'archived'>('all');
   const [rosterSearch, setRosterSearch] = useState<string>('');
   const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
   const [confirmUnarchiveId, setConfirmUnarchiveId] = useState<string | null>(null);
+  const [confirmHideId, setConfirmHideId] = useState<string | null>(null);
+  const [confirmUnhideId, setConfirmUnhideId] = useState<string | null>(null);
   const [rosterActionNotice, setRosterActionNotice] = useState<string | null>(null);
   const [exportingBadgeId, setExportingBadgeId] = useState<string | null>(null);
 
@@ -228,6 +230,28 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
       setTimeout(() => setRosterActionNotice(null), 4500);
     } catch (err) {
       console.error('Failed to unarchive scholar:', err);
+    }
+  };
+
+  const handleHideScholar = async (id: string, name: string) => {
+    try {
+      await rosterService.hideScholar(id);
+      setConfirmHideId(null);
+      setRosterActionNotice(`Account for "${name}" is now TEMPORARILY HIDDEN from standard duty views and printing.`);
+      setTimeout(() => setRosterActionNotice(null), 4500);
+    } catch (err) {
+      console.error('Failed to hide scholar:', err);
+    }
+  };
+
+  const handleUnhideScholar = async (id: string, name: string) => {
+    try {
+      await rosterService.unhideScholar(id);
+      setConfirmUnhideId(null);
+      setRosterActionNotice(`Account for "${name}" is UNHIDDEN and restored to standard duty views.`);
+      setTimeout(() => setRosterActionNotice(null), 4500);
+    } catch (err) {
+      console.error('Failed to unhide scholar:', err);
     }
   };
 
@@ -1076,11 +1100,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
           const scholarCount = scholars.filter((s) => (s.affiliationType || 'Scholar') === 'Scholar').length;
           const volunteerCount = scholars.filter((s) => (s.affiliationType || 'Scholar') === 'Volunteer').length;
           const bothCount = scholars.filter((s) => (s.affiliationType || 'Scholar') === 'Both').length;
-          const activeCount = scholars.filter((s) => !s.archived).length;
+          const activeCount = scholars.filter((s) => !s.archived && !s.hidden).length;
+          const hiddenCount = scholars.filter((s) => !!s.hidden).length;
           const archivedCount = scholars.filter((s) => !!s.archived).length;
 
           const filteredRoster = scholars.filter((s) => {
-            if (rosterStatusFilter === 'active' && s.archived) return false;
+            if (rosterStatusFilter === 'active' && (s.archived || s.hidden)) return false;
+            if (rosterStatusFilter === 'hidden' && !s.hidden) return false;
             if (rosterStatusFilter === 'archived' && !s.archived) return false;
             if (rosterAffiliationFilter !== 'all') {
               const aff = s.affiliationType || 'Scholar';
@@ -1123,7 +1149,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                     Registered OSC Duty Scholars &amp; Volunteers
                   </h3>
                   <p className="text-xs text-neutral-400 font-mono">
-                    Official roster with downloadable QR credentials ({activeCount} active, {archivedCount} archived)
+                    Official roster with downloadable QR credentials ({activeCount} active, {hiddenCount} hidden, {archivedCount} archived)
                   </p>
                 </div>
 
@@ -1175,8 +1201,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                     />
                   </div>
 
-                  {/* Status Filter (Active / Archived / All) */}
-                  <div className="flex items-center gap-1.5">
+                  {/* Status Filter (Active / Hidden / Archived / All) */}
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-[11px] font-mono text-neutral-400 mr-1">Status:</span>
                     <button
                       type="button"
@@ -1189,6 +1215,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                       Active ({activeCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRosterStatusFilter('hidden')}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                        rosterStatusFilter === 'hidden'
+                          ? 'bg-purple-600 text-white font-semibold'
+                          : 'bg-neutral-950 text-neutral-400 hover:text-purple-300 border border-neutral-800'
+                      }`}
+                    >
+                      <EyeOff className="w-3 h-3 text-purple-300" />
+                      Hidden ({hiddenCount})
                     </button>
                     <button
                       type="button"
@@ -1351,6 +1389,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                               <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
                               ARCHIVED
                             </span>
+                          ) : scholar.hidden ? (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 bg-purple-500/20 text-purple-300 border border-purple-500/40 flex items-center gap-1">
+                              <EyeOff className="w-3 h-3 text-purple-400" />
+                              HIDDEN
+                            </span>
                           ) : (
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0 ${
@@ -1369,6 +1412,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                           <div className="mt-3 px-2.5 py-1.5 rounded-xl bg-amber-950/40 border border-amber-800/60 text-amber-300 text-[11px] font-mono flex items-center gap-2">
                             <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                             <span>QR disabled while archived. Unarchive to duty.</span>
+                          </div>
+                        )}
+
+                        {/* Hidden Notice Pill */}
+                        {scholar.hidden && (
+                          <div className="mt-3 px-2.5 py-1.5 rounded-xl bg-purple-950/40 border border-purple-800/60 text-purple-300 text-[11px] font-mono flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <EyeOff className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                              <span>Temporarily hidden from standard duty views.</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleUnhideScholar(scholar.id, scholar.name)}
+                              className="text-purple-300 hover:text-white underline cursor-pointer font-medium text-[11px] shrink-0"
+                            >
+                              Unhide
+                            </button>
                           </div>
                         )}
 
@@ -1464,6 +1524,66 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                 className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 transition-colors cursor-pointer"
                               >
                                 <Archive className="w-3.5 h-3.5" />
+                              </button>
+                            )
+                          )}
+
+                          {/* Temporary Hide / Unhide Account Button */}
+                          {scholar.hidden ? (
+                            confirmUnhideId === scholar.id ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleUnhideScholar(scholar.id, scholar.name)}
+                                  className="px-2 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Unhide
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmUnhideId(null)}
+                                  className="px-2 py-1 rounded bg-neutral-800 text-neutral-400 hover:text-white cursor-pointer text-[11px]"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmUnhideId(scholar.id)}
+                                title="Unhide account (Restore to standard duty views)"
+                                className="px-2 py-1.5 rounded-lg text-purple-400 hover:text-purple-300 hover:bg-purple-950/60 bg-purple-950/30 border border-purple-800/60 transition-colors cursor-pointer flex items-center gap-1 text-[11px] font-medium"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>Unhide</span>
+                              </button>
+                            )
+                          ) : (
+                            confirmHideId === scholar.id ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleHideScholar(scholar.id, scholar.name)}
+                                  className="px-2 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white font-semibold text-[11px] cursor-pointer"
+                                >
+                                  Hide
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmHideId(null)}
+                                  className="px-2 py-1 rounded bg-neutral-800 text-neutral-400 hover:text-white cursor-pointer text-[11px]"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmHideId(scholar.id)}
+                                title="Temporarily hide account from standard duty views"
+                                className="p-1.5 rounded-lg text-neutral-400 hover:text-purple-400 hover:bg-neutral-800 transition-colors cursor-pointer"
+                              >
+                                <EyeOff className="w-3.5 h-3.5" />
                               </button>
                             )
                           )}

@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import JSZip from 'jszip';
 import { AttendanceLog, DailyScholarDutyTotal, Scholar, ScholarDutySummary } from '../types';
 import { attendanceService, calculateDutyDuration, formatTimeDisplay, parseTimeToDate } from './attendanceService';
 import { rosterService } from './rosterService';
@@ -975,13 +976,13 @@ export const pdfReportService = {
   },
 
   /**
-   * Generates and downloads an Individual Scholar Duty Certificate & Hours Transcript in PDF format
+   * Builds an Individual Scholar Duty Certificate & Hours Transcript in PDF format
    */
-  generateScholarIndividualReportPDF(
+  buildScholarIndividualReportPDFDoc(
     summary: ScholarDutySummary,
     period = 'Current Semester',
     systemTargetGoalHours = 50
-  ) {
+  ): jsPDF {
     // Portrait A4 for individual scholar accomplishment transcript
     const doc = new jsPDF({
       orientation: 'portrait',
@@ -1281,6 +1282,83 @@ export const pdfReportService = {
       doc.text(`Page ${i} of ${totalPages}`, pageWidth - 26, pageHeight - 6);
     }
 
-    doc.save(`OSC_Duty_Transcript_${summary.studentId}_${summary.name.replace(/\s+/g, '_')}.pdf`);
+    return doc;
+  },
+
+  /**
+   * Generates and downloads an Individual Scholar Duty Certificate & Hours Transcript in PDF format
+   */
+  generateScholarIndividualReportPDF(
+    summary: ScholarDutySummary,
+    period = 'Current Semester',
+    systemTargetGoalHours = 50
+  ) {
+    const doc = this.buildScholarIndividualReportPDFDoc(summary, period, systemTargetGoalHours);
+    const cleanName = summary.name.replace(/[^a-zA-Z0-9_\- ]/g, '').replace(/\s+/g, '_');
+    doc.save(`OSC_Duty_Transcript_${summary.studentId}_${cleanName}.pdf`);
+  },
+
+  /**
+   * Exports all scholar individual shift breakdown transcripts in one click as a single ZIP file,
+   * maintaining individual per-name filenames: OSC_Duty_Transcript_[StudentID]_[Name].pdf
+   */
+  async exportAllShiftBreakdownReportsZIP(
+    summaries: ScholarDutySummary[],
+    period = 'Current Semester',
+    systemTargetGoalHours = 50,
+    onProgress?: (current: number, total: number, name: string) => void
+  ): Promise<void> {
+    if (!summaries || summaries.length === 0) return;
+
+    const zip = new JSZip();
+    const folder = zip.folder('OSC_Scholar_Shift_Breakdowns');
+
+    for (let i = 0; i < summaries.length; i++) {
+      const summary = summaries[i];
+      if (onProgress) {
+        onProgress(i + 1, summaries.length, summary.name);
+      }
+
+      try {
+        const doc = this.buildScholarIndividualReportPDFDoc(summary, period, systemTargetGoalHours);
+        const arrayBuffer = doc.output('arraybuffer');
+        const cleanName = summary.name.replace(/[^a-zA-Z0-9_\- ]/g, '').replace(/\s+/g, '_');
+        const filename = `OSC_Duty_Transcript_${summary.studentId}_${cleanName}.pdf`;
+        folder?.file(filename, arrayBuffer);
+      } catch (err) {
+        console.error(`Failed to generate individual shift breakdown PDF for ${summary.name}:`, err);
+      }
+    }
+
+    const content = await zip.generateAsync({ type: 'blob' });
+    const url = URL.createObjectURL(content);
+    const link = document.createElement('a');
+    link.href = url;
+    const todayDate = new Date().toISOString().split('T')[0];
+    link.download = `OSC_All_Shift_Breakdown_Reports_${todayDate}.zip`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  },
+
+  /**
+   * Sequentially downloads individual PDF files per scholar directly to the browser Downloads folder
+   */
+  async downloadAllShiftBreakdownReportsSequentially(
+    summaries: ScholarDutySummary[],
+    period = 'Current Semester',
+    systemTargetGoalHours = 50,
+    onProgress?: (current: number, total: number, name: string) => void
+  ): Promise<void> {
+    for (let i = 0; i < summaries.length; i++) {
+      const summary = summaries[i];
+      if (onProgress) {
+        onProgress(i + 1, summaries.length, summary.name);
+      }
+      this.generateScholarIndividualReportPDF(summary, period, systemTargetGoalHours);
+      // Brief pause to allow the browser download manager to process without pop-up blocking
+      await new Promise((r) => setTimeout(r, 350));
+    }
   },
 };

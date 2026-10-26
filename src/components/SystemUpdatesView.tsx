@@ -53,6 +53,8 @@ const SYSTEM_RELEASES: SystemRelease[] = [
     summary:
       'Major update resolving duplicate clock in/out shifts, adding bulk and individual PNG badge export, temporary scholar account archiving with immediate QR invalidation, and updated clearance signatories.',
     highlights: [
+      'Temporary Hide & Unhide Accounts for flexible roster visibility management',
+      '1-Click Export All Shift Breakdowns as individual per-name PDFs (ZIP)',
       'Duplicate attendance prevention on same-day clock in/out',
       'Batch ID badge export to individual PNG files with ZIP download',
       'Temporary scholar account archiving with live QR station invalidation',
@@ -61,6 +63,51 @@ const SYSTEM_RELEASES: SystemRelease[] = [
       'System Updates & Changelog transparency dashboard on Admin Portal',
     ],
     items: [
+      {
+        id: 'upd-hide-unhide-accounts',
+        title: 'Temporary Hide & Unhide Scholar Accounts',
+        category: 'feature',
+        date: 'October 25, 2026',
+        version: 'v2.4',
+        summary:
+          'Administrators can now temporarily hide accounts from standard duty views, roster lists, report tables, and print queues without permanently archiving or deleting them, with instant one-click unhiding.',
+        details: [
+          'Hide/Unhide toggle action (Eye/EyeOff) directly on scholar roster cards with clear confirmation.',
+          'Dedicated Hidden filter tab on the Scholar Roster with live count badges.',
+          'High-contrast purple [HIDDEN] status badge and alert banner for hidden accounts.',
+          'Option in Duty Hours Report to exclude hidden accounts by default, with an instant toggle to reveal them when auditing.',
+          'Batch badge printing & PNG export safely exclude hidden accounts from active queues by default.',
+          'Camera Scanner Station informs users if a temporarily hidden account attempts to clock in with guidance to unhide in the Admin Portal.',
+        ],
+        affectedAreas: [
+          'Scholar Data Types (/src/types/index.ts)',
+          'Scholar Roster Service (/src/services/rosterService.ts)',
+          'Duty Scanner Station & Attendance Service (/src/services/attendanceService.ts)',
+          'Admin Scholar Roster (/src/components/AdminPortal.tsx)',
+          'Duty Hours Summary Report (/src/components/DutyHoursReport.tsx)',
+          'Batch ID Badge Print & PNG Export (/src/components/BatchPrintBadges.tsx)',
+        ],
+      },
+      {
+        id: 'upd-all-shift-breakdowns-zip',
+        title: '1-Click Export All Shift Breakdowns (Per-Name PDFs in ZIP)',
+        category: 'export',
+        date: 'October 25, 2026',
+        version: 'v2.4',
+        summary:
+          'Export all scholar shift breakdown transcripts in one click. Generates individual official PDF transcripts preserving per-name files (OSC_Duty_Transcript_[StudentID]_[Name].pdf) bundled into a single ZIP archive.',
+        details: [
+          'Generates individual official clearance shift breakdown PDF transcripts for each scholar in the current period.',
+          'Strictly preserves individual per-name file naming format: OSC_Duty_Transcript_[StudentID]_[ScholarName].pdf.',
+          'Bundles all generated transcripts into a single downloadable ZIP archive with one click.',
+          'Integrated in both the Duty Hours Report top action bar and directly inside the Shift Breakdown table column header.',
+          'Includes live packaging progress indicator showing scholar names and percentage completion.',
+        ],
+        affectedAreas: [
+          'PDF Report Service (/src/services/pdfReportService.ts)',
+          'Duty Hours Report & Table View (/src/components/DutyHoursReport.tsx)',
+        ],
+      },
       {
         id: 'upd-dupl-attendance-fix',
         title: 'Unified Attendance Recording & Duplicate Record Prevention',

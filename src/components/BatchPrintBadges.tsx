@@ -10,6 +10,7 @@ import {
   AlertTriangle,
   Loader2,
   FileImage,
+  EyeOff,
 } from 'lucide-react';
 import { Scholar } from '../types';
 import { generateQRDataUrl } from '../utils/qrGenerator';
@@ -28,7 +29,7 @@ export const BatchPrintBadges: React.FC<BatchPrintBadgesProps> = ({ scholars, on
   const [qrMap, setQrMap] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState<boolean>(true);
   const [search, setSearch] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'archived'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'hidden' | 'archived'>('active');
 
   // Export Progress State
   const [isExportingZip, setIsExportingZip] = useState<boolean>(false);
@@ -61,7 +62,8 @@ export const BatchPrintBadges: React.FC<BatchPrintBadgesProps> = ({ scholars, on
   }, [scholars]);
 
   const filteredScholars = scholars.filter((s) => {
-    if (statusFilter === 'active' && s.archived) return false;
+    if (statusFilter === 'active' && (s.archived || s.hidden)) return false;
+    if (statusFilter === 'hidden' && !s.hidden) return false;
     if (statusFilter === 'archived' && !s.archived) return false;
     if (search.trim()) {
       const q = search.toLowerCase().trim();
@@ -256,19 +258,8 @@ export const BatchPrintBadges: React.FC<BatchPrintBadgesProps> = ({ scholars, on
             />
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-[11px] font-mono text-neutral-400 mr-1">Status:</span>
-            <button
-              type="button"
-              onClick={() => setStatusFilter('all')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
-                statusFilter === 'all'
-                  ? 'bg-neutral-100 text-neutral-950 font-semibold'
-                  : 'bg-neutral-900 text-neutral-400 hover:text-white border border-neutral-800'
-              }`}
-            >
-              All ({scholars.length})
-            </button>
             <button
               type="button"
               onClick={() => setStatusFilter('active')}
@@ -279,7 +270,19 @@ export const BatchPrintBadges: React.FC<BatchPrintBadgesProps> = ({ scholars, on
               }`}
             >
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              Active ({scholars.filter((s) => !s.archived).length})
+              Active ({scholars.filter((s) => !s.archived && !s.hidden).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('hidden')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-mono transition-colors cursor-pointer flex items-center gap-1 ${
+                statusFilter === 'hidden'
+                  ? 'bg-purple-600 text-white font-semibold'
+                  : 'bg-neutral-900 text-neutral-400 hover:text-purple-300 border border-neutral-800'
+              }`}
+            >
+              <EyeOff className="w-3 h-3 text-purple-300" />
+              Hidden ({scholars.filter((s) => !!s.hidden).length})
             </button>
             <button
               type="button"
@@ -292,6 +295,17 @@ export const BatchPrintBadges: React.FC<BatchPrintBadgesProps> = ({ scholars, on
             >
               <AlertTriangle className="w-3 h-3 text-amber-300" />
               Archived ({scholars.filter((s) => !!s.archived).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('all')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
+                statusFilter === 'all'
+                  ? 'bg-neutral-100 text-neutral-950 font-semibold'
+                  : 'bg-neutral-900 text-neutral-400 hover:text-white border border-neutral-800'
+              }`}
+            >
+              All ({scholars.length})
             </button>
           </div>
         </div>
