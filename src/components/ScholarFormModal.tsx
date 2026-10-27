@@ -10,19 +10,8 @@ interface ScholarFormModalProps {
   onSaved: () => void;
 }
 
-const COMMON_PROGRAMS = [
-  'BS Development Communication',
-  'BA Communication Arts',
-  'BA Journalism',
-  'BS Computer Science',
-  'BS Information Technology',
-  'BFA Visual Communication',
-  'BA Multimedia Arts',
-  'BS Business Administration',
-  'BA Public Administration',
-];
-
 export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdit, onClose, onSaved }) => {
+  const dynamicPrograms = settingsService.getPrograms();
   const [name, setName] = useState(scholarToEdit?.name || '');
   const [studentId, setStudentId] = useState(scholarToEdit?.studentId || '');
   const [program, setProgram] = useState(scholarToEdit?.program || '');
@@ -289,7 +278,7 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
               className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 focus:outline-none focus:border-emerald-500 font-sans"
             />
             <datalist id="academic-programs-list">
-              {COMMON_PROGRAMS.map((prog) => (
+              {dynamicPrograms.map((prog) => (
                 <option key={prog} value={prog} />
               ))}
             </datalist>

@@ -21,5 +21,15 @@ service cloud.firestore {
     match /system_sync/{docId} {
       allow read, write: if true;
     }
+
+    // Dynamic system settings, signatories, and policy configuration
+    match /system_settings/{docId} {
+      allow read, write: if true;
+    }
+
+    // Dynamic system updates and release notes
+    match /system_updates/{updateId} {
+      allow read, write: if true;
+    }
   }
 }

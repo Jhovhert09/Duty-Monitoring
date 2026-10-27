@@ -125,12 +125,67 @@ export interface DailyScholarDutyTotal {
   netHoursDisplay: string;
 }
 
+export interface SystemSignatories {
+  preparerLabel: string; // e.g. "PREPARED BY (STUDENT)"
+  supervisorName: string; // e.g. "OSC Duty Scholar Attendance Supervisor"
+  supervisorTitle: string; // e.g. "PREPARED & VERIFIED BY:"
+  officeLeadName: string; // e.g. "Kristoffer John Panem"
+  officeLeadTitle: string; // e.g. "OFFICE LEAD CLEARANCE APPROVAL"
+  officeDepartmentName: string; // e.g. "Office of Strategic Communications"
+}
+
+export interface LunchBreakPolicy {
+  enabled: boolean; // default true
+  startTime: string; // default "12:00 PM"
+  endTime: string; // default "01:00 PM"
+  deductMinutes: number; // default 60
+}
+
+export interface SystemOrganizationConfig {
+  institutionName: string; // e.g. "Central University / College"
+  officeName: string; // e.g. "Office of Strategic Communications"
+  officeCode: string; // e.g. "OSC"
+  dutyStationTitle: string; // e.g. "OSC Duty Scholar Attendance Station"
+}
+
 export interface DutyGoalSettings {
   defaultGoalHours: number; // e.g. 50
   scholarGoalHours: number; // e.g. 50
   volunteerGoalHours: number; // e.g. 30
   bothGoalHours: number; // e.g. 60
   semesterTitle?: string; // e.g. "AY 2026-2027 1st Semester"
+  signatories?: SystemSignatories;
+  lunchPolicy?: LunchBreakPolicy;
+  orgConfig?: SystemOrganizationConfig;
+  availablePrograms?: string[];
+  availableShifts?: string[];
+  availableUnits?: string[];
   updatedAt: string;
   updatedBy: string;
+}
+
+export type UpdateCategory = 'all' | 'feature' | 'bugfix' | 'policy' | 'export' | 'general';
+
+export interface SystemUpdateItem {
+  id: string;
+  title: string;
+  category: 'feature' | 'bugfix' | 'policy' | 'export' | 'general';
+  date: string;
+  version: string;
+  summary: string;
+  details: string[];
+  affectedAreas: string[];
+  author?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SystemRelease {
+  version: string;
+  date: string;
+  releaseTitle: string;
+  status: 'current' | 'previous';
+  summary: string;
+  highlights: string[];
+  items: SystemUpdateItem[];
 }

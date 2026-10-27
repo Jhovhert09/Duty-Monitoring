@@ -35,6 +35,7 @@ import {
   FolderArchive,
   History,
   Sparkles,
+  Settings,
 } from 'lucide-react';
 import { downloadScholarBadgePNG } from '../utils/badgeImageGenerator';
 import { attendanceService, getTodayDateString } from '../services/attendanceService';
@@ -50,6 +51,7 @@ import { EditLogModal } from './EditLogModal';
 import { ManualLogModal } from './ManualLogModal';
 import { ScholarFormModal } from './ScholarFormModal';
 import { ScholarQRModal } from './ScholarQRModal';
+import { SystemSettingsModal } from './SystemSettingsModal';
 import { SystemUpdatesView } from './SystemUpdatesView';
 
 interface AdminPortalProps {
@@ -96,6 +98,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const [showManualLog, setShowManualLog] = useState<boolean>(false);
   const [showBatchPrint, setShowBatchPrint] = useState<boolean>(false);
   const [showDutyGoalModal, setShowDutyGoalModal] = useState<boolean>(false);
+  const [showSystemSettingsModal, setShowSystemSettingsModal] = useState<boolean>(false);
   const [currentDutyGoal, setCurrentDutyGoal] = useState<number>(() => {
     return settingsService.getSettings().defaultGoalHours || 50;
   });
@@ -515,13 +518,24 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
             <History className="w-3.5 h-3.5 text-emerald-400" />
             <span>System Updates</span>
             <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/40">
-              v2.4
+              Dynamic
             </span>
           </button>
         </div>
 
         {/* Quick Actions */}
         <div className="flex items-center gap-2 flex-wrap">
+          {/* Dynamic System Settings & Policies Button */}
+          <button
+            type="button"
+            onClick={() => setShowSystemSettingsModal(true)}
+            className="px-3.5 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 hover:text-white border border-neutral-700 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+            title="Configure dynamic signatories, clearance goals, lunch hours & programs"
+          >
+            <Settings className="w-3.5 h-3.5 text-emerald-400" />
+            <span>System Settings</span>
+          </button>
+
           {/* Duty Goal Quick Adjust Button */}
           <button
             type="button"
@@ -530,7 +544,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
             title="Adjust semester required duty goal hours"
           >
             <Target className="w-3.5 h-3.5 text-blue-400" />
-            <span>Duty Goal: {currentDutyGoal}h</span>
+            <span>Goal: {currentDutyGoal}h</span>
           </button>
           {activeTab === 'logs' && (
             <>
@@ -1716,6 +1730,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
         <DutyGoalModal
           onClose={() => setShowDutyGoalModal(false)}
           onGoalUpdated={(newGoal) => setCurrentDutyGoal(newGoal)}
+        />
+      )}
+
+      {showSystemSettingsModal && (
+        <SystemSettingsModal
+          onClose={() => setShowSystemSettingsModal(false)}
+          onSaved={() => {
+            setCurrentDutyGoal(settingsService.getSettings().defaultGoalHours || 50);
+          }}
         />
       )}
     </div>

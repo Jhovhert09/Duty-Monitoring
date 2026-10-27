@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { AttendanceLog, DailyScholarDutyTotal, Scholar, ScholarDutySummary } from '../types';
 import { attendanceService, calculateDutyDuration, formatTimeDisplay, parseTimeToDate } from './attendanceService';
 import { rosterService } from './rosterService';
+import { settingsService } from './settingsService';
 
 export const pdfReportService = {
   /**
@@ -258,29 +259,36 @@ export const pdfReportService = {
     doc.setFontSize(8);
     doc.setTextColor(60, 75, 85);
 
+    const signatories = settingsService.getSignatories();
+    const orgConfig = settingsService.getOrgConfig();
+
     // Left Signature: Prepared by
     const sigColWidth = 75;
     doc.setDrawColor(180, 190, 195);
     doc.line(18, effectiveSignY + 10, 18 + sigColWidth, effectiveSignY + 10);
-    doc.text('PREPARED & VERIFIED BY:', 18, effectiveSignY + 14);
+    doc.text(signatories.supervisorTitle || 'PREPARED & VERIFIED BY:', 18, effectiveSignY + 14);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(100, 115, 125);
-    doc.text('OSC Duty Scholar Attendance Supervisor', 18, effectiveSignY + 18);
+    doc.text(signatories.supervisorName || 'OSC Duty Scholar Attendance Supervisor', 18, effectiveSignY + 18);
     doc.text('Date: ________________________', 18, effectiveSignY + 22);
 
     // Right Signature: Approved by
     const rightX = pageWidth - 18 - sigColWidth;
     doc.line(rightX, effectiveSignY + 10, rightX + sigColWidth, effectiveSignY + 10);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(60, 75, 85);
-    doc.text('OFFICE LEAD CLEARANCE APPROVAL:', rightX, effectiveSignY + 14);
-    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(40, 50, 60);
+    doc.text(signatories.officeLeadName || 'Kristoffer John Panem', rightX, effectiveSignY + 14);
+    doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
+    doc.setTextColor(80, 95, 105);
+    doc.text(signatories.officeLeadTitle || 'OFFICE LEAD CLEARANCE APPROVAL', rightX, effectiveSignY + 18);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
     doc.setTextColor(100, 115, 125);
-    doc.text('Office of Strategic Communications', rightX, effectiveSignY + 18);
-    doc.text('Date: ________________________', rightX, effectiveSignY + 22);
+    doc.text(signatories.officeDepartmentName || orgConfig.officeName || 'Office of Strategic Communications', rightX, effectiveSignY + 22);
+    doc.text('Date: ________________________', rightX, effectiveSignY + 26);
 
     // -------------------------------------------------------------
     // 5. FOOTER & PAGE NUMBERING ON ALL PAGES
@@ -920,6 +928,9 @@ export const pdfReportService = {
       { align: 'center' }
     );
 
+    const signatories = settingsService.getSignatories();
+    const orgConfig = settingsService.getOrgConfig();
+
     const sigColWidth = 75;
     doc.setDrawColor(180, 190, 195);
 
@@ -928,11 +939,11 @@ export const pdfReportService = {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
     doc.setTextColor(50, 65, 75);
-    doc.text('PREPARED & VERIFIED BY:', 18, currentY + 11);
+    doc.text(signatories.supervisorTitle || 'PREPARED & VERIFIED BY:', 18, currentY + 11);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(100, 115, 125);
-    doc.text('OSC Attendance Supervisor', 18, currentY + 15);
+    doc.text(signatories.supervisorName || 'OSC Attendance Supervisor', 18, currentY + 15);
     doc.text('Date: ________________________', 18, currentY + 19);
 
     // Right Signature
@@ -941,15 +952,15 @@ export const pdfReportService = {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(40, 50, 60);
-    doc.text('Kristoffer John Panem', rightX, currentY + 11);
+    doc.text(signatories.officeLeadName || 'Kristoffer John Panem', rightX, currentY + 11);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(80, 95, 105);
-    doc.text('OFFICE LEAD CLEARANCE APPROVAL', rightX, currentY + 15);
+    doc.text(signatories.officeLeadTitle || 'OFFICE LEAD CLEARANCE APPROVAL', rightX, currentY + 15);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7);
     doc.setTextColor(100, 115, 125);
-    doc.text('Office of Strategic Communications', rightX, currentY + 19);
+    doc.text(signatories.officeDepartmentName || orgConfig.officeName || 'Office of Strategic Communications', rightX, currentY + 19);
 
     // -------------------------------------------------------------
     // 7. RUNNING FOOTER ON ALL PAGES
@@ -1240,6 +1251,9 @@ export const pdfReportService = {
       { align: 'center' }
     );
 
+    const signatories = settingsService.getSignatories();
+    const orgConfig = settingsService.getOrgConfig();
+
     // Signature lines
     const sigColW = 68;
     doc.setDrawColor(180, 190, 195);
@@ -1251,22 +1265,22 @@ export const pdfReportService = {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(100, 115, 125);
-    doc.text('PREPARED BY (STUDENT)', 16, sigY + 24);
+    doc.text(signatories.preparerLabel || 'PREPARED BY (STUDENT)', 16, sigY + 24);
 
     const rightSigX = pageWidth - 16 - sigColW;
     doc.line(rightSigX, sigY + 16, rightSigX + sigColW, sigY + 16);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(40, 50, 60);
-    doc.text('Kristoffer John Panem', rightSigX, sigY + 20);
+    doc.text(signatories.officeLeadName || 'Kristoffer John Panem', rightSigX, sigY + 20);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(80, 95, 105);
-    doc.text('OFFICE LEAD CLEARANCE APPROVAL', rightSigX, sigY + 24);
+    doc.text(signatories.officeLeadTitle || 'OFFICE LEAD CLEARANCE APPROVAL', rightSigX, sigY + 24);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7);
     doc.setTextColor(100, 115, 125);
-    doc.text('Office of Strategic Communications', rightSigX, sigY + 28);
+    doc.text(signatories.officeDepartmentName || orgConfig.officeName || 'Office of Strategic Communications', rightSigX, sigY + 28);
 
     // Footers
     const totalPages = doc.getNumberOfPages();

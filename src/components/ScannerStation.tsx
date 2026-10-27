@@ -20,6 +20,7 @@ import {
 import { audioService } from '../services/audioService';
 import { attendanceService, formatDateDisplay, formatTimeDisplay } from '../services/attendanceService';
 import { rosterService } from '../services/rosterService';
+import { settingsService } from '../services/settingsService';
 import { AttendanceLog, ScanResult, Scholar } from '../types';
 
 interface ScannerStationProps {
@@ -29,6 +30,18 @@ interface ScannerStationProps {
 export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) => {
   // Live Clock
   const [currentTime, setCurrentTime] = useState(new Date());
+
+  // Dynamic Station & Organization Branding
+  const [orgConfig, setOrgConfig] = useState(() => settingsService.getOrgConfig());
+
+  useEffect(() => {
+    const unsub = settingsService.subscribe((settings) => {
+      if (settings.orgConfig) {
+        setOrgConfig(settings.orgConfig);
+      }
+    });
+    return () => unsub();
+  }, []);
 
   // Camera state
   const [cameraActive, setCameraActive] = useState<boolean>(false);
@@ -373,10 +386,10 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
           <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
           <div>
             <h1 className="text-sm font-semibold tracking-wider text-neutral-200 uppercase font-mono">
-              OSC Duty Scholar Attendance Station
+              {orgConfig.dutyStationTitle || `${orgConfig.officeCode} Duty Scholar Attendance Station`}
             </h1>
             <p className="text-xs text-neutral-500 font-mono">
-              Station 01 • Office of Strategic Communications
+              Station 01 • {orgConfig.officeName}
             </p>
           </div>
         </div>
@@ -740,7 +753,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
             </p>
 
             <div className="text-xs font-mono text-red-300/70 pt-2">
-              Please present your official OSC Duty Scholar QR Card or contact the desk supervisor.
+              Please present your official {orgConfig.officeCode} Duty Scholar QR Card or contact the desk supervisor.
             </div>
 
             <div className="text-[11px] font-mono text-red-400/50 pt-3">

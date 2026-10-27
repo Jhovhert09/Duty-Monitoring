@@ -8,6 +8,7 @@ import {
 import { cleanObjectForFirestore, db } from '../firebase';
 import { AttendanceFilter, AttendanceLog, DailyScholarDutyTotal, DutyAction, ScanResult, Scholar, ScholarDutySession, ScholarDutySummary } from '../types';
 import { rosterService } from './rosterService';
+import { settingsService } from './settingsService';
 
 const COLLECTION_NAME = 'attendance_logs';
 const LOCAL_STORAGE_KEY = 'osc_duty_attendance_logs_cache_v2';
@@ -106,9 +107,13 @@ export function calculateLunchOverlapMinutes(
   const startMin = parseTimeToMinutes(inStr);
   const endMin = parseTimeToMinutes(outStr);
 
+  const policy = settingsService.getLunchPolicy();
+  if (policy.enabled === false) return 0;
+  const policyStart = parseTimeToMinutes(policy.startTime) ?? 720;
+  const policyEnd = parseTimeToMinutes(policy.endTime) ?? 780;
+
   if (startMin !== null && endMin !== null && endMin > startMin) {
-    // Daily lunch window is 12:00 PM (720 min) to 1:00 PM (780 min)
-    const overlap = Math.max(0, Math.min(endMin, 780) - Math.max(startMin, 720));
+    const overlap = Math.max(0, Math.min(endMin, policyEnd) - Math.max(startMin, policyStart));
     return Math.round(overlap);
   }
 
@@ -126,7 +131,7 @@ export function calculateLunchOverlapMinutes(
   }
 
   if (eMin > sMin) {
-    const overlap = Math.max(0, Math.min(eMin, 780) - Math.max(sMin, 720));
+    const overlap = Math.max(0, Math.min(eMin, policyEnd) - Math.max(sMin, policyStart));
     return Math.round(overlap);
   }
 
@@ -135,8 +140,7 @@ export function calculateLunchOverlapMinutes(
 
 /**
  * Calculates duty duration in minutes and human-readable string.
- * Automatically excludes 12:00 PM to 1:00 PM lunch break from total duty hours:
- * Any duty time falling between 12:00 PM and 1:00 PM is served as lunch break and uncounted.
+ * Automatically excludes configured lunch break from total duty hours if policy is active.
  */
 export function calculateDutyDuration(
   startInput: string | Date,
@@ -149,6 +153,11 @@ export function calculateDutyDuration(
   grossMinutes: number;
   lunchDeductedMinutes: number;
 } {
+  const policy = settingsService.getLunchPolicy();
+  const policyActive = policy.enabled !== false;
+  const policyStart = parseTimeToMinutes(policy.startTime) ?? 720;
+  const policyEnd = parseTimeToMinutes(policy.endTime) ?? 780;
+
   const inStr = inTimeDisplay || (typeof startInput === 'string' ? startInput : '');
   const outStr = outTimeDisplay || (typeof endInput === 'string' ? endInput : '');
 
@@ -158,8 +167,9 @@ export function calculateDutyDuration(
   // If wall-clock minute-of-day can be directly parsed, compute using wall-clock time
   if (startMin !== null && endMin !== null && endMin > startMin) {
     const grossMinutes = Math.round(endMin - startMin);
-    // Lunch: 12:00 PM (720 min) to 1:00 PM (780 min)
-    const lunchDeductedMinutes = Math.round(Math.max(0, Math.min(endMin, 780) - Math.max(startMin, 720)));
+    const lunchDeductedMinutes = policyActive
+      ? Math.round(Math.max(0, Math.min(endMin, policyEnd) - Math.max(startMin, policyStart)))
+      : 0;
     const netMinutes = Math.max(0, grossMinutes - lunchDeductedMinutes);
     const hours = Math.floor(netMinutes / 60);
     const mins = netMinutes % 60;

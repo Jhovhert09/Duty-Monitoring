@@ -153,6 +153,65 @@
         }
       },
       "required": ["id", "scholarId", "studentId", "scholarName", "action", "timestamp", "date", "timeDisplay", "method"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Dynamic configuration for duty goals, signatories, lunch break policy, and programs.",
+      "type": "object",
+      "properties": {
+        "defaultGoalHours": {
+          "type": "number",
+          "description": "Default duty goal hours"
+        },
+        "semesterTitle": {
+          "type": "string",
+          "description": "Academic semester title",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of modification",
+          "maxLength": 64
+        }
+      }
+    },
+    "SystemUpdateItem": {
+      "title": "SystemUpdateItem",
+      "description": "Dynamic system update, changelog entry, or feature release note.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique update ID",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "description": "Title of update",
+          "maxLength": 256
+        },
+        "version": {
+          "type": "string",
+          "description": "Release version string",
+          "maxLength": 64
+        },
+        "category": {
+          "type": "string",
+          "description": "Category of update",
+          "maxLength": 64
+        },
+        "date": {
+          "type": "string",
+          "description": "Date of update",
+          "maxLength": 64
+        },
+        "summary": {
+          "type": "string",
+          "description": "Brief summary",
+          "maxLength": 1024
+        }
+      },
+      "required": ["id", "title", "version", "category", "date", "summary"]
     }
   },
   "firestore": {
@@ -167,6 +226,18 @@
         "$ref": "#/entities/AttendanceLog"
       },
       "description": "Collection of all duty time-in and time-out attendance logs."
+    },
+    "/system_settings/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/SystemSettings"
+      },
+      "description": "Dynamic system settings, signatories, and operational policies."
+    },
+    "/system_updates/{updateId}": {
+      "schema": {
+        "$ref": "#/entities/SystemUpdateItem"
+      },
+      "description": "Dynamic system updates and changelog records."
     }
   }
 }
