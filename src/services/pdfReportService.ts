@@ -5,6 +5,7 @@ import { AttendanceLog, DailyScholarDutyTotal, Scholar, ScholarDutySummary } fro
 import { attendanceService, calculateDutyDuration, formatTimeDisplay, parseTimeToDate } from './attendanceService';
 import { rosterService } from './rosterService';
 import { settingsService } from './settingsService';
+import { maskStudentId } from '../utils/privacyHelper';
 
 export const pdfReportService = {
   /**
@@ -145,6 +146,70 @@ export const pdfReportService = {
     });
 
     // -------------------------------------------------------------
+    // 2.5 VISUAL GRAPH REPORT SUMMARY: CLEARANCE COHORT DISTRIBUTION
+    // -------------------------------------------------------------
+    const cohortTotal = summaries.length || 1;
+    let cntCleared = 0;
+    let cntNear = 0;
+    let cntSteady = 0;
+    let cntDev = 0;
+    let cntStarter = 0;
+
+    summaries.forEach((s) => {
+      const g = s.targetDutyHours || systemTargetGoalHours;
+      const pct = (s.totalMinutes / (g * 60)) * 100;
+      if (pct >= 100) cntCleared++;
+      else if (pct >= 75) cntNear++;
+      else if (pct >= 50) cntSteady++;
+      else if (pct >= 25) cntDev++;
+      else cntStarter++;
+    });
+
+    const barY = 58;
+    const barW = pageWidth - 28;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(80, 95, 105);
+    doc.text('VISUAL CLEARANCE COHORT DISTRIBUTION & TARGET GOAL PROGRESSION:', 14, barY);
+
+    const segments = [
+      { label: `Cleared (100%+) [${cntCleared}]`, count: cntCleared, color: [16, 185, 129] },
+      { label: `Near (75-99%) [${cntNear}]`, count: cntNear, color: [6, 182, 212] },
+      { label: `Steady (50-74%) [${cntSteady}]`, count: cntSteady, color: [59, 130, 246] },
+      { label: `Developing (25-49%) [${cntDev}]`, count: cntDev, color: [245, 158, 11] },
+      { label: `<25% [${cntStarter}]`, count: cntStarter, color: [148, 163, 184] },
+    ];
+
+    let curX = 14;
+    const barHeight = 4.2;
+    const barTop = barY + 1.8;
+
+    // Background track
+    doc.setFillColor(235, 240, 242);
+    doc.roundedRect(14, barTop, barW, barHeight, 1, 1, 'F');
+
+    segments.forEach((seg) => {
+      if (seg.count > 0) {
+        const segWidth = (seg.count / cohortTotal) * barW;
+        doc.setFillColor(seg.color[0], seg.color[1], seg.color[2]);
+        doc.rect(curX, barTop, segWidth, barHeight, 'F');
+        curX += segWidth;
+      }
+    });
+
+    // Legend
+    let legendX = 14;
+    doc.setFontSize(6);
+    segments.forEach((seg) => {
+      doc.setFillColor(seg.color[0], seg.color[1], seg.color[2]);
+      doc.circle(legendX + 1.5, barTop + barHeight + 3, 1, 'F');
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(90, 100, 110);
+      doc.text(seg.label, legendX + 4, barTop + barHeight + 4);
+      legendX += 48;
+    });
+
+    // -------------------------------------------------------------
     // 3. MAIN TABLE OF SCHOLARS WITH ORGANIZED COLUMN STRUCTURE
     // -------------------------------------------------------------
     const tableColumns = [
@@ -172,8 +237,8 @@ export const pdfReportService = {
 
       return {
         index: (index + 1).toString(),
-        name: s.name,
-        studentId: s.studentId,
+        name: s.name + (s.confidential ? ' [CONFIDENTIAL]' : ''),
+        studentId: s.confidential ? maskStudentId(s.studentId, true) : s.studentId,
         affiliation: s.affiliationType === 'Both' ? 'Scholar & Volunteer' : s.affiliationType || 'Scholar',
         program: s.program || 'OSC Duty Scholar',
         shifts: `${s.completedShiftsCount} shifts`,
@@ -186,7 +251,7 @@ export const pdfReportService = {
     });
 
     autoTable(doc, {
-      startY: 60,
+      startY: 72,
       columns: tableColumns,
       body: tableRows,
       theme: 'grid',
@@ -826,11 +891,12 @@ export const pdfReportService = {
         ? `${effectiveLunch}m lunch excluded`
         : 'None (no overlap)';
 
+      const isConf = !!allRosterScholars.find((sc) => sc.id === log.scholarId)?.confidential;
       return {
         index: (idx + 1).toString(),
         date: log.date,
-        scholarName: log.scholarName,
-        studentId: log.studentId,
+        scholarName: log.scholarName + (isConf ? ' [CONFIDENTIAL]' : ''),
+        studentId: isConf ? maskStudentId(log.studentId, true) : log.studentId,
         affiliation: log.affiliationType === 'Both' ? 'Scholar & Volunteer' : log.affiliationType || 'Scholar',
         program: log.program || log.assignedShift || 'OSC Duty',
         timeIn: times.timeIn,
@@ -1050,12 +1116,14 @@ export const pdfReportService = {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
     doc.setTextColor(20, 35, 45);
-    doc.text(summary.name, 20, profY + 8);
+    const displayName = summary.name + (summary.confidential ? '  [CONFIDENTIAL]' : '');
+    doc.text(displayName, 20, profY + 8);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     doc.setTextColor(70, 85, 95);
-    doc.text(`Student ID Number: ${summary.studentId}`, 20, profY + 15);
+    const displayStudentId = summary.confidential ? maskStudentId(summary.studentId, true) : summary.studentId;
+    doc.text(`Student ID Number: ${displayStudentId}`, 20, profY + 15);
     doc.text(`Academic Program: ${summary.program || 'OSC Duty Scholar'}`, 20, profY + 21);
     doc.text(
       `Classification: ${summary.affiliationType === 'Both' ? 'Scholar & Volunteer' : summary.affiliationType || 'Scholar'}`,

@@ -26,6 +26,9 @@ export interface Scholar {
   archivedAt?: string;
   hidden?: boolean;
   hiddenAt?: string;
+  confidential?: boolean;
+  confidentialReason?: string;
+  confidentialAt?: string;
   qrPayload: string;
   createdAt: string;
   updatedAt?: string;
@@ -105,6 +108,7 @@ export interface ScholarDutySummary {
   completedShiftsCount: number;
   isCurrentlyOnDuty: boolean;
   activeSince?: string;
+  confidential?: boolean;
   sessions: ScholarDutySession[];
 }
 
@@ -189,3 +193,14 @@ export interface SystemRelease {
   highlights: string[];
   items: SystemUpdateItem[];
 }
+
+export interface AdminCredentials {
+  username: string;
+  passwordHash: string;
+  salt: string;
+  updatedAt: string;
+  updatedBy: string;
+  failedAttempts?: number;
+  lockoutUntil?: string | null;
+}
+

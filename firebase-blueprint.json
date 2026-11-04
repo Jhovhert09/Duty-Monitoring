@@ -59,6 +59,15 @@
           "description": "Encoded QR string payload for physical ID scan",
           "maxLength": 512
         },
+        "confidential": {
+          "type": "boolean",
+          "description": "Whether scholar account is designated as confidential with masked PII"
+        },
+        "confidentialReason": {
+          "type": "string",
+          "description": "Administrative notes for confidentiality designation",
+          "maxLength": 256
+        },
         "createdAt": {
           "type": "string",
           "description": "ISO timestamp when registered",
@@ -212,6 +221,39 @@
         }
       },
       "required": ["id", "title", "version", "category", "date", "summary"]
+    },
+    "AdminCredentials": {
+      "title": "AdminCredentials",
+      "description": "Secured admin login credentials and access controls.",
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "description": "Administrative account username",
+          "maxLength": 64
+        },
+        "passwordHash": {
+          "type": "string",
+          "description": "Cryptographic salted SHA-256 hash of password",
+          "maxLength": 256
+        },
+        "salt": {
+          "type": "string",
+          "description": "Cryptographic salt for hash",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last credential change",
+          "maxLength": 64
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Admin username who changed credentials",
+          "maxLength": 64
+        }
+      },
+      "required": ["username", "passwordHash", "salt", "updatedAt"]
     }
   },
   "firestore": {

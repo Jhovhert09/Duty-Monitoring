@@ -13,11 +13,15 @@ import {
   RefreshCw,
   AlertCircle,
   FileText,
+  KeyRound,
+  Lock,
 } from 'lucide-react';
 import {
   settingsService,
   DEFAULT_DUTY_SETTINGS,
 } from '../services/settingsService';
+import { adminAuthService } from '../services/adminAuthService';
+import { AdminCredentialsModal } from './AdminCredentialsModal';
 import {
   DutyGoalSettings,
   LunchBreakPolicy,
@@ -38,8 +42,9 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
 
   // Active section tab inside settings modal
   const [activeSection, setActiveSection] = useState<
-    'goals' | 'signatories' | 'lunch' | 'catalog' | 'branding'
+    'goals' | 'signatories' | 'lunch' | 'catalog' | 'branding' | 'security'
   >('goals');
+  const [showCredentialsChildModal, setShowCredentialsChildModal] = useState(false);
 
   // Duty Goals & Semester
   const [semesterTitle, setSemesterTitle] = useState(
@@ -340,6 +345,19 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
           >
             <Building className="w-3.5 h-3.5" />
             <span>Office Branding</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSection('security')}
+            className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              activeSection === 'security'
+                ? 'bg-emerald-600 text-white font-semibold'
+                : 'text-neutral-400 hover:text-white hover:bg-neutral-800'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>Admin Credentials</span>
           </button>
         </div>
 
@@ -845,6 +863,83 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
               </div>
             </div>
           )}
+
+          {/* Tab 6: Security & Credentials */}
+          {activeSection === 'security' && (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-2xl bg-neutral-950/60 border border-neutral-800 text-neutral-300">
+                <span className="font-bold text-neutral-100 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  Administrative Access &amp; Credential Security
+                </span>
+                <p className="text-[11px] text-neutral-400 mt-1">
+                  Manage login credentials for the Admin Portal. Passwords are saved using client-side salted SHA-256 zero-knowledge cryptographic hashes synchronized with Firestore.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 flex flex-col justify-between">
+                  <div>
+                    <div className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">
+                      Active Admin Username
+                    </div>
+                    <div className="mt-1 text-lg font-bold text-white font-mono flex items-center gap-2">
+                      <KeyRound className="w-4 h-4 text-emerald-400" />
+                      <span>{adminAuthService.getCurrentUsername()}</span>
+                    </div>
+                    <p className="text-[11px] text-neutral-400 mt-2">
+                      Used to authenticate into the administrative management console.
+                    </p>
+                  </div>
+
+                  <div className="mt-4 pt-3 border-t border-neutral-850 flex items-center justify-between text-xs">
+                    <span className="text-neutral-400">Lockout Protection:</span>
+                    <span className="text-emerald-400 font-bold">5 Attempts / 30s</span>
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 flex flex-col justify-between">
+                  <div>
+                    <div className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">
+                      Cryptographic Storage
+                    </div>
+                    <div className="mt-1 text-sm font-bold text-neutral-200 font-mono flex items-center gap-2">
+                      <Lock className="w-4 h-4 text-cyan-400" />
+                      <span>Salted SHA-256 + 128-bit Salt</span>
+                    </div>
+                    <p className="text-[11px] text-neutral-400 mt-2">
+                      Passwords are never transmitted or stored in plaintext. Cloud Firestore stores only the cryptographic hash and salt.
+                    </p>
+                  </div>
+
+                  <div className="mt-4 pt-3 border-t border-neutral-850 flex items-center justify-between text-xs">
+                    <span className="text-neutral-400">Confidential Accounts:</span>
+                    <span className="text-cyan-400 font-bold">PII Shield Active</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-950/30 to-neutral-950 border border-emerald-500/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-sm font-bold text-white font-mono flex items-center gap-2">
+                    <KeyRound className="w-4 h-4 text-emerald-400" />
+                    Change Admin Username &amp; Password
+                  </h4>
+                  <p className="text-xs text-neutral-400 mt-0.5">
+                    Verify your current password, generate a secure password, and immediately synchronize credentials.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCredentialsChildModal(true)}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs font-mono flex items-center gap-2 transition-all cursor-pointer shadow-lg whitespace-nowrap"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Update Credentials</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Modal Footer */}
@@ -879,6 +974,12 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
           </div>
         </div>
       </div>
+
+      {showCredentialsChildModal && (
+        <AdminCredentialsModal
+          onClose={() => setShowCredentialsChildModal(false)}
+        />
+      )}
     </div>
   );
 };

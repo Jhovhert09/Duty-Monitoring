@@ -36,14 +36,20 @@ import {
   History,
   Sparkles,
   Settings,
+  KeyRound,
+  Shield,
+  BarChart3,
 } from 'lucide-react';
 import { downloadScholarBadgePNG } from '../utils/badgeImageGenerator';
 import { attendanceService, getTodayDateString } from '../services/attendanceService';
 import { pdfReportService } from '../services/pdfReportService';
 import { rosterService } from '../services/rosterService';
 import { settingsService } from '../services/settingsService';
+import { adminAuthService } from '../services/adminAuthService';
 import { syncService, SyncPing } from '../services/syncService';
+import { maskEmail, maskPhone, maskStudentId } from '../utils/privacyHelper';
 import { AttendanceFilter, AttendanceLog, Scholar, AffiliationType } from '../types';
+import { AdminCredentialsModal } from './AdminCredentialsModal';
 import { BatchPrintBadges } from './BatchPrintBadges';
 import { DutyGoalModal } from './DutyGoalModal';
 import { DutyHoursReport } from './DutyHoursReport';
@@ -53,27 +59,38 @@ import { ScholarFormModal } from './ScholarFormModal';
 import { ScholarQRModal } from './ScholarQRModal';
 import { SystemSettingsModal } from './SystemSettingsModal';
 import { SystemUpdatesView } from './SystemUpdatesView';
+import { VisualAnalyticsReport } from './VisualAnalyticsReport';
 
 interface AdminPortalProps {
   onBackToScanner: () => void;
   onSimulateScanFromAdmin: (payload: string) => void;
 }
 
-const DEFAULT_ADMIN_USER = 'oscadmin';
-const DEFAULT_ADMIN_PASS = 'oscDuty2026!';
-
 export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSimulateScanFromAdmin }) => {
   // Authentication State
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    return sessionStorage.getItem('osc_admin_auth') === 'true';
+    return adminAuthService.isAuthenticated();
   });
-  const [usernameInput, setUsernameInput] = useState<string>('oscadmin');
-  const [passwordInput, setPasswordInput] = useState<string>('oscDuty2026!');
+  const [currentAdminUser, setCurrentAdminUser] = useState<string>(() => {
+    return adminAuthService.getUsername();
+  });
+  const [usernameInput, setUsernameInput] = useState<string>('');
+  const [passwordInput, setPasswordInput] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
+  const [lockoutRemaining, setLockoutRemaining] = useState<number>(() => {
+    return adminAuthService.getLockoutRemainingSeconds();
+  });
+  const [showCredentialsModal, setShowCredentialsModal] = useState<boolean>(false);
 
-  // Active Tab: 'logs' | 'scholars' | 'reports' | 'updates'
-  const [activeTab, setActiveTab] = useState<'logs' | 'scholars' | 'reports' | 'updates'>('logs');
+  // Confidentiality & Privacy Shield State
+  const [privacyShield, setPrivacyShield] = useState<boolean>(true); // default true: confidential accounts have masked PII
+  const [confirmConfidentialId, setConfirmConfidentialId] = useState<string | null>(null);
+  const [confirmUnconfidentialId, setConfirmUnconfidentialId] = useState<string | null>(null);
+
+  // Active Tab: 'logs' | 'scholars' | 'reports' | 'analytics' | 'updates'
+  const [activeTab, setActiveTab] = useState<'logs' | 'scholars' | 'reports' | 'analytics' | 'updates'>('logs');
 
   // Data State
   const [scholars, setScholars] = useState<Scholar[]>([]);
@@ -109,7 +126,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
 
   // Roster Tab Filtering & Search
   const [rosterAffiliationFilter, setRosterAffiliationFilter] = useState<'all' | AffiliationType>('all');
-  const [rosterStatusFilter, setRosterStatusFilter] = useState<'all' | 'active' | 'hidden' | 'archived'>('all');
+  const [rosterStatusFilter, setRosterStatusFilter] = useState<'all' | 'active' | 'confidential' | 'hidden' | 'archived'>('all');
   const [rosterSearch, setRosterSearch] = useState<string>('');
   const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
   const [confirmUnarchiveId, setConfirmUnarchiveId] = useState<string | null>(null);
@@ -122,6 +139,32 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const [lastSyncPing, setLastSyncPing] = useState<SyncPing | null>(null);
   const [isPinging, setIsPinging] = useState<boolean>(false);
   const [syncSuccessMessage, setSyncSuccessMessage] = useState<string | null>(null);
+
+  // Live admin credentials synchronization across devices
+  useEffect(() => {
+    const unsubAuth = adminAuthService.subscribe((creds) => {
+      setCurrentAdminUser(creds.username);
+      const remaining = adminAuthService.getLockoutRemainingSeconds();
+      setLockoutRemaining(remaining);
+    });
+    return () => unsubAuth();
+  }, []);
+
+  // Lockout countdown timer
+  useEffect(() => {
+    if (lockoutRemaining <= 0) return;
+    const interval = setInterval(() => {
+      setLockoutRemaining((prev) => {
+        if (prev <= 1) {
+          clearInterval(interval);
+          setAuthError(null);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [lockoutRemaining]);
 
   // Real-time Firestore synchronization
   useEffect(() => {
@@ -179,21 +222,51 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   };
 
   // Handle Login
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
+    setIsLoggingIn(true);
 
-    if (usernameInput.trim() === DEFAULT_ADMIN_USER && passwordInput === DEFAULT_ADMIN_PASS) {
-      sessionStorage.setItem('osc_admin_auth', 'true');
-      setIsAuthenticated(true);
-    } else {
-      setAuthError('Invalid credentials. Check username or password.');
+    try {
+      const res = await adminAuthService.verifyLogin(usernameInput, passwordInput);
+      if (res.success) {
+        setIsAuthenticated(true);
+        setCurrentAdminUser(adminAuthService.getUsername());
+        setUsernameInput('');
+        setPasswordInput('');
+        setLockoutRemaining(0);
+      } else {
+        setAuthError(res.error || 'Invalid credentials. Check username or security password.');
+        if (res.remainingSeconds) {
+          setLockoutRemaining(res.remainingSeconds);
+        }
+      }
+    } catch (err) {
+      setAuthError('Authentication failed. Please check credentials.');
+    } finally {
+      setIsLoggingIn(false);
     }
   };
 
   const handleLogout = () => {
-    sessionStorage.removeItem('osc_admin_auth');
+    adminAuthService.logout();
     setIsAuthenticated(false);
+  };
+
+  const handleToggleConfidential = async (id: string, name: string, makeConfidential: boolean) => {
+    try {
+      await rosterService.setScholarConfidential(id, makeConfidential);
+      setConfirmConfidentialId(null);
+      setConfirmUnconfidentialId(null);
+      if (makeConfidential) {
+        setRosterActionNotice(`Account for "${name}" is now marked as CONFIDENTIAL with masked PII.`);
+      } else {
+        setRosterActionNotice(`Confidentiality removed for "${name}". Restored to standard account visibility.`);
+      }
+      setTimeout(() => setRosterActionNotice(null), 4500);
+    } catch (err) {
+      console.error('Failed to update scholar confidentiality:', err);
+    }
   };
 
   const handleDeleteLog = async (id: string) => {
@@ -354,9 +427,21 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
 
           {/* Form */}
           <form onSubmit={handleLogin} className="mt-6 space-y-4">
-            {authError && (
+            {lockoutRemaining > 0 && (
+              <div className="p-3.5 rounded-xl bg-amber-950/70 border border-amber-600/70 text-xs text-amber-200 font-mono flex items-center gap-2.5 animate-pulse">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
+                <div>
+                  <div className="font-bold">Security Cooldown Active</div>
+                  <div className="text-[11px] text-amber-300/80">
+                    5 incorrect attempts detected. Try again in {lockoutRemaining} seconds.
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {authError && lockoutRemaining === 0 && (
               <div className="p-3 rounded-xl bg-red-950/60 border border-red-800 text-xs text-red-300 font-mono flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
+                <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
                 <span>{authError}</span>
               </div>
             )}
@@ -368,9 +453,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
               <input
                 type="text"
                 required
+                disabled={lockoutRemaining > 0 || isLoggingIn}
                 value={usernameInput}
                 onChange={(e) => setUsernameInput(e.target.value)}
-                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono focus:outline-none focus:border-emerald-500"
+                placeholder="e.g. oscadmin"
+                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono focus:outline-none focus:border-emerald-500 disabled:opacity-50"
               />
             </div>
 
@@ -382,9 +469,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
+                  disabled={lockoutRemaining > 0 || isLoggingIn}
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono focus:outline-none focus:border-emerald-500 pr-10"
+                  placeholder="Enter administrator password"
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono focus:outline-none focus:border-emerald-500 pr-10 disabled:opacity-50"
                 />
                 <button
                   type="button"
@@ -396,16 +485,35 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
               </div>
             </div>
 
-            {/* Hint for evaluator */}
-            <div className="p-2.5 rounded-lg bg-neutral-950/80 border border-neutral-800 text-[11px] font-mono text-neutral-400">
-              <span className="text-emerald-400 font-semibold">Pre-filled credentials:</span> oscadmin / oscDuty2026!
+            {/* Security Architecture Badge */}
+            <div className="p-3 rounded-xl bg-neutral-950/80 border border-neutral-800 text-[11px] font-mono text-neutral-400 space-y-1">
+              <div className="flex items-center gap-1.5 text-emerald-400 font-semibold">
+                <Shield className="w-3.5 h-3.5" />
+                <span>Customizable Dynamic Credentials</span>
+              </div>
+              <p className="text-[10px] text-neutral-500">
+                Administrators can change login credentials anytime inside the portal for security. Initial default username: <code className="text-neutral-300 font-bold">oscadmin</code>.
+              </p>
             </div>
 
             <button
               type="submit"
-              className="w-full mt-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-xs font-semibold tracking-wider uppercase transition-colors shadow-lg cursor-pointer"
+              disabled={lockoutRemaining > 0 || isLoggingIn}
+              className="w-full mt-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-neutral-800 disabled:text-neutral-500 text-white font-mono text-xs font-semibold tracking-wider uppercase transition-colors shadow-lg cursor-pointer flex items-center justify-center gap-2"
             >
-              Authenticate & Enter
+              {isLoggingIn ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Verifying Credentials...
+                </>
+              ) : lockoutRemaining > 0 ? (
+                <>
+                  <Lock className="w-3.5 h-3.5" />
+                  Locked Out ({lockoutRemaining}s)
+                </>
+              ) : (
+                'Authenticate & Enter'
+              )}
             </button>
           </form>
         </div>
@@ -442,16 +550,44 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="hidden sm:flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-950/40 border border-emerald-800/60 text-xs font-mono text-emerald-300">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-950/40 border border-emerald-800/60 text-xs font-mono text-emerald-300">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             <span>Cloud Database: Synced (Live)</span>
           </div>
 
-          <div className="hidden sm:flex items-center gap-2 px-3 py-1 rounded-lg bg-neutral-900 border border-neutral-800 text-xs font-mono text-neutral-300">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
-            <span>Admin: oscadmin</span>
-          </div>
+          {/* Privacy Shield & PII Confidentiality Toggle */}
+          <button
+            type="button"
+            onClick={() => setPrivacyShield(!privacyShield)}
+            className={`px-3 py-1.5 rounded-xl border text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+              privacyShield
+                ? 'bg-purple-950/70 text-purple-200 border-purple-500/60 shadow-sm'
+                : 'bg-neutral-900 text-neutral-400 border-neutral-700 hover:text-white'
+            }`}
+            title={
+              privacyShield
+                ? 'Privacy Shield Active: Confidential student IDs and contact details are masked. Click to reveal.'
+                : 'Privacy Shield Inactive: All confidential student PII is currently revealed.'
+            }
+          >
+            <ShieldCheck className={`w-3.5 h-3.5 ${privacyShield ? 'text-purple-400' : 'text-neutral-500'}`} />
+            <span>Privacy Shield: {privacyShield ? 'MASKED' : 'REVEALED'}</span>
+          </button>
+
+          {/* Admin Credentials & Security Button */}
+          <button
+            type="button"
+            onClick={() => setShowCredentialsModal(true)}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-mono text-neutral-200 transition-colors cursor-pointer"
+            title="Change administrator login credentials and security measures"
+          >
+            <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Admin: {currentAdminUser}</span>
+            <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded border border-emerald-500/30 font-bold">
+              Change
+            </span>
+          </button>
 
           <button
             type="button"
@@ -491,6 +627,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
           >
             <Clock className="w-3.5 h-3.5" />
             Duty Hours Report
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('analytics')}
+            className={`px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+              activeTab === 'analytics'
+                ? 'bg-emerald-600 text-white shadow-md'
+                : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>Visual Analytics</span>
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/40">
+              Graphs
+            </span>
           </button>
 
           <button
@@ -877,17 +1029,31 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                           </td>
                         </tr>
                       ) : (
-                        dailyTotals.map((d, idx) => (
-                          <tr key={`${d.scholarId}-${d.date}-${idx}`} className="hover:bg-neutral-800/40 transition-colors">
-                            <td className="py-3 px-4 font-mono whitespace-nowrap text-neutral-200">
-                              {d.formattedDate}
-                            </td>
-                            <td className="py-3 px-4 font-semibold text-neutral-100 whitespace-nowrap">
-                              {d.scholarName}
-                            </td>
-                            <td className="py-3 px-4 font-mono text-neutral-400">
-                              {d.studentId}
-                            </td>
+                        dailyTotals.map((d, idx) => {
+                          const scholarObj = scholars.find((s) => s.id === d.scholarId);
+                          const isConf = !!scholarObj?.confidential;
+                          return (
+                            <tr key={`${d.scholarId}-${d.date}-${idx}`} className="hover:bg-neutral-800/40 transition-colors">
+                              <td className="py-3 px-4 font-mono whitespace-nowrap text-neutral-200">
+                                {d.formattedDate}
+                              </td>
+                              <td className="py-3 px-4 font-semibold text-neutral-100 whitespace-nowrap">
+                                <div className="flex items-center gap-1.5">
+                                  {isConf && (
+                                    <span title="Confidential Scholar Account">
+                                      <ShieldCheck className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                                    </span>
+                                  )}
+                                  <span>{d.scholarName}</span>
+                                </div>
+                              </td>
+                              <td className="py-3 px-4 font-mono text-neutral-400 whitespace-nowrap">
+                                {isConf && privacyShield ? (
+                                  <span className="text-purple-300 font-bold">{maskStudentId(d.studentId, true)}</span>
+                                ) : (
+                                  d.studentId
+                                )}
+                              </td>
                             <td className="py-3 px-4 font-sans text-neutral-300">
                               <span className="px-2 py-0.5 rounded text-[10px] font-mono mr-1.5 bg-neutral-800 text-neutral-300">
                                 {d.affiliationType}
@@ -919,8 +1085,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                               {d.shiftsCount}
                             </td>
                           </tr>
-                        ))
-                      )}
+                        );
+                      })
+                    )}
                     </tbody>
                   </table>
                 ) : (
@@ -949,6 +1116,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                     ) : (
                       logs.map((log) => {
                         const timeDetails = attendanceService.getLogTimeDetails(log);
+                        const scholarObj = scholars.find((s) => s.id === log.scholarId);
+                        const isConf = !!scholarObj?.confidential;
                         return (
                           <tr key={log.id} className="hover:bg-neutral-800/40 transition-colors">
                             <td className="py-3 px-4 font-mono whitespace-nowrap text-neutral-300">
@@ -967,11 +1136,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                     {log.scholarName.charAt(0)}
                                   </div>
                                 )}
-                                <span>{log.scholarName}</span>
+                                <div className="flex items-center gap-1.5">
+                                  {isConf && (
+                                    <span title="Confidential Scholar Account">
+                                      <ShieldCheck className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                                    </span>
+                                  )}
+                                  <span>{log.scholarName}</span>
+                                </div>
                               </div>
                             </td>
                             <td className="py-3 px-4 font-mono text-neutral-400 whitespace-nowrap">
-                              {log.studentId}
+                              {isConf && privacyShield ? (
+                                <span className="text-purple-300 font-bold">{maskStudentId(log.studentId, true)}</span>
+                              ) : (
+                                log.studentId
+                              )}
                             </td>
                             <td className="py-3 px-4 text-neutral-300 text-[11px] whitespace-nowrap">
                               <div className="flex flex-col gap-1 items-start">
@@ -1104,7 +1284,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
         {/* DUTY HOURS SUMMARY REPORT TAB                           */}
         {/* ======================================================== */}
         {activeTab === 'reports' && (
-          <DutyHoursReport scholars={scholars} />
+          <DutyHoursReport scholars={scholars} logs={logs} privacyShield={privacyShield} />
+        )}
+
+        {/* ======================================================== */}
+        {/* VISUAL ANALYTICS & GRAPH REPORTS TAB                    */}
+        {/* ======================================================== */}
+        {activeTab === 'analytics' && (
+          <VisualAnalyticsReport scholars={scholars} logs={logs} privacyShield={privacyShield} />
         )}
 
         {/* ======================================================== */}
@@ -1115,11 +1302,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
           const volunteerCount = scholars.filter((s) => (s.affiliationType || 'Scholar') === 'Volunteer').length;
           const bothCount = scholars.filter((s) => (s.affiliationType || 'Scholar') === 'Both').length;
           const activeCount = scholars.filter((s) => !s.archived && !s.hidden).length;
+          const confidentialCount = scholars.filter((s) => !!s.confidential).length;
           const hiddenCount = scholars.filter((s) => !!s.hidden).length;
           const archivedCount = scholars.filter((s) => !!s.archived).length;
 
           const filteredRoster = scholars.filter((s) => {
             if (rosterStatusFilter === 'active' && (s.archived || s.hidden)) return false;
+            if (rosterStatusFilter === 'confidential' && !s.confidential) return false;
             if (rosterStatusFilter === 'hidden' && !s.hidden) return false;
             if (rosterStatusFilter === 'archived' && !s.archived) return false;
             if (rosterAffiliationFilter !== 'all') {
@@ -1163,7 +1352,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                     Registered OSC Duty Scholars &amp; Volunteers
                   </h3>
                   <p className="text-xs text-neutral-400 font-mono">
-                    Official roster with downloadable QR credentials ({activeCount} active, {hiddenCount} hidden, {archivedCount} archived)
+                    Official roster with downloadable QR credentials ({activeCount} active, {confidentialCount} confidential, {hiddenCount} hidden, {archivedCount} archived)
                   </p>
                 </div>
 
@@ -1215,7 +1404,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                     />
                   </div>
 
-                  {/* Status Filter (Active / Hidden / Archived / All) */}
+                  {/* Status Filter (Active / Confidential / Hidden / Archived / All) */}
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-[11px] font-mono text-neutral-400 mr-1">Status:</span>
                     <button
@@ -1232,14 +1421,26 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                     </button>
                     <button
                       type="button"
-                      onClick={() => setRosterStatusFilter('hidden')}
+                      onClick={() => setRosterStatusFilter('confidential')}
                       className={`px-3 py-1.5 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
-                        rosterStatusFilter === 'hidden'
+                        rosterStatusFilter === 'confidential'
                           ? 'bg-purple-600 text-white font-semibold'
                           : 'bg-neutral-950 text-neutral-400 hover:text-purple-300 border border-neutral-800'
                       }`}
                     >
-                      <EyeOff className="w-3 h-3 text-purple-300" />
+                      <ShieldCheck className="w-3 h-3 text-purple-300" />
+                      Confidential ({confidentialCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRosterStatusFilter('hidden')}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                        rosterStatusFilter === 'hidden'
+                          ? 'bg-neutral-700 text-white font-semibold'
+                          : 'bg-neutral-950 text-neutral-400 hover:text-neutral-300 border border-neutral-800'
+                      }`}
+                    >
+                      <EyeOff className="w-3 h-3 text-neutral-300" />
                       Hidden ({hiddenCount})
                     </button>
                     <button
@@ -1375,7 +1576,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                 <span>{scholar.name}</span>
                               </h4>
                               <div className="text-xs font-mono text-neutral-400">
-                                ID: <span className="text-neutral-200">{scholar.studentId}</span>
+                                ID:{' '}
+                                <span className={scholar.confidential && privacyShield ? 'text-purple-300 font-bold' : 'text-neutral-200'}>
+                                  {scholar.confidential && privacyShield
+                                    ? maskStudentId(scholar.studentId, true)
+                                    : scholar.studentId}
+                                </span>
                               </div>
                               <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                                 <span
@@ -1398,28 +1604,49 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                             </div>
                           </div>
 
-                          {scholar.archived ? (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                              ARCHIVED
-                            </span>
-                          ) : scholar.hidden ? (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 bg-purple-500/20 text-purple-300 border border-purple-500/40 flex items-center gap-1">
-                              <EyeOff className="w-3 h-3 text-purple-400" />
-                              HIDDEN
-                            </span>
-                          ) : (
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0 ${
-                                scholar.active
-                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                                  : 'bg-neutral-800 text-neutral-500 border border-neutral-700'
-                              }`}
-                            >
-                              {scholar.active ? 'ACTIVE' : 'INACTIVE'}
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                            {scholar.confidential && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 bg-purple-500/20 text-purple-300 border border-purple-500/40 flex items-center gap-1 shadow-sm">
+                                <ShieldCheck className="w-3 h-3 text-purple-400" />
+                                CONFIDENTIAL
+                              </span>
+                            )}
+                            {scholar.archived ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                                ARCHIVED
+                              </span>
+                            ) : scholar.hidden ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 bg-neutral-800 text-neutral-400 border border-neutral-700 flex items-center gap-1">
+                                <EyeOff className="w-3 h-3 text-neutral-400" />
+                                HIDDEN
+                              </span>
+                            ) : (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0 ${
+                                  scholar.active
+                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                    : 'bg-neutral-800 text-neutral-500 border border-neutral-700'
+                                }`}
+                              >
+                                {scholar.active ? 'ACTIVE' : 'INACTIVE'}
+                              </span>
+                            )}
+                          </div>
                         </div>
+
+                        {/* Confidential Notice Pill */}
+                        {scholar.confidential && (
+                          <div className="mt-3 px-2.5 py-1.5 rounded-xl bg-purple-950/40 border border-purple-800/60 text-purple-300 text-[11px] font-mono flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 truncate">
+                              <ShieldCheck className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                              <span className="truncate">{scholar.confidentialReason || 'Confidential: PII protected under security policy.'}</span>
+                            </div>
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-900/60 text-purple-200 border border-purple-700/50 shrink-0">
+                              {privacyShield ? 'PII MASKED' : 'PII REVEALED'}
+                            </span>
+                          </div>
+                        )}
 
                         {/* Archived Notice Pill */}
                         {scholar.archived && (
@@ -1602,6 +1829,66 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                             )
                           )}
 
+                          {/* Confidentiality Classification Toggle Button */}
+                          {scholar.confidential ? (
+                            confirmUnconfidentialId === scholar.id ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleConfidential(scholar.id, scholar.name, false)}
+                                  className="px-2 py-1 rounded bg-neutral-700 hover:bg-neutral-600 text-white text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Public
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmUnconfidentialId(null)}
+                                  className="px-2 py-1 rounded bg-neutral-800 text-neutral-400 hover:text-white cursor-pointer text-[11px]"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmUnconfidentialId(scholar.id)}
+                                title="Remove confidential status (Restore standard visibility)"
+                                className="px-2 py-1.5 rounded-lg text-purple-300 hover:text-purple-200 bg-purple-950/70 border border-purple-600/60 transition-colors cursor-pointer flex items-center gap-1 text-[11px] font-bold"
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5 text-purple-400" />
+                                <span>Classified</span>
+                              </button>
+                            )
+                          ) : (
+                            confirmConfidentialId === scholar.id ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleConfidential(scholar.id, scholar.name, true)}
+                                  className="px-2 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white font-semibold text-[11px] cursor-pointer"
+                                >
+                                  Protect
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmConfidentialId(null)}
+                                  className="px-2 py-1 rounded bg-neutral-800 text-neutral-400 hover:text-white cursor-pointer text-[11px]"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmConfidentialId(scholar.id)}
+                                title="Designate as confidential account (Mask student ID and contact info)"
+                                className="p-1.5 rounded-lg text-neutral-400 hover:text-purple-400 hover:bg-neutral-800 transition-colors cursor-pointer"
+                              >
+                                <Shield className="w-3.5 h-3.5" />
+                              </button>
+                            )
+                          )}
+
                           {/* Download Individual Badge PNG */}
                           <button
                             type="button"
@@ -1738,6 +2025,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
           onClose={() => setShowSystemSettingsModal(false)}
           onSaved={() => {
             setCurrentDutyGoal(settingsService.getSettings().defaultGoalHours || 50);
+          }}
+        />
+      )}
+
+      {showCredentialsModal && (
+        <AdminCredentialsModal
+          onClose={() => setShowCredentialsModal(false)}
+          onSuccessNotice={(msg) => {
+            setRosterActionNotice(msg);
+            setTimeout(() => setRosterActionNotice(null), 4500);
           }}
         />
       )}

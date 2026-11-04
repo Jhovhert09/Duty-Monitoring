@@ -22,18 +22,29 @@ import {
   Loader2,
   Eye,
   EyeOff,
+  ShieldCheck,
+  BarChart3,
 } from 'lucide-react';
 import { attendanceService, formatDateDisplay } from '../services/attendanceService';
 import { pdfReportService } from '../services/pdfReportService';
 import { settingsService } from '../services/settingsService';
-import { Scholar, ScholarDutySummary } from '../types';
+import { maskStudentId } from '../utils/privacyHelper';
+import { AttendanceLog, Scholar, ScholarDutySummary } from '../types';
 import { DutyGoalModal } from './DutyGoalModal';
+import { VisualAnalyticsReport } from './VisualAnalyticsReport';
 
 interface DutyHoursReportProps {
   scholars: Scholar[];
+  logs?: AttendanceLog[];
+  privacyShield?: boolean;
 }
 
-export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) => {
+export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
+  scholars,
+  logs = [],
+  privacyShield = false,
+}) => {
+  const [viewMode, setViewMode] = useState<'table' | 'graphs'>('table');
   const [period, setPeriod] = useState<'all' | 'this-month' | 'this-week' | 'today' | 'custom'>('this-month');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
@@ -163,6 +174,34 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
         </div>
 
         <div className="flex items-center gap-2 print:hidden flex-wrap">
+          {/* View Mode Toggle: Table View vs Graph Analytics */}
+          <div className="flex items-center p-1 rounded-xl bg-neutral-950 border border-neutral-800 text-xs font-mono">
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === 'table'
+                  ? 'bg-neutral-800 text-white font-semibold shadow-sm'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Table</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('graphs')}
+              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === 'graphs'
+                  ? 'bg-emerald-600 text-white font-semibold shadow-sm'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>Graph Analytics</span>
+            </button>
+          </div>
+
           {/* Admin can adjust / set Duty Goal button */}
           <button
             type="button"
@@ -230,8 +269,16 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
         </div>
       </div>
 
-      {/* Aggregate Metrics Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      {viewMode === 'graphs' ? (
+        <VisualAnalyticsReport
+          scholars={displayScholars}
+          logs={logs}
+          privacyShield={privacyShield}
+        />
+      ) : (
+        <>
+          {/* Aggregate Metrics Cards */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col">
           <span className="text-xs font-mono text-neutral-400 uppercase tracking-wider flex items-center gap-1.5">
             <Clock className="w-3.5 h-3.5 text-emerald-400" />
@@ -590,8 +637,14 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
                           <div>
                             <div className="font-bold text-neutral-100 print:text-neutral-900 flex items-center gap-2">
                               <span>{summary.name}</span>
+                              {summary.confidential && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40 flex items-center gap-1 shadow-sm">
+                                  <ShieldCheck className="w-2.5 h-2.5 text-purple-400" />
+                                  CONFIDENTIAL
+                                </span>
+                              )}
                               {scholars.find((s) => s.id === summary.scholarId)?.hidden && (
-                                <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-neutral-800 text-neutral-300 border border-neutral-700">
                                   HIDDEN
                                 </span>
                               )}
@@ -605,7 +658,11 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
 
                       {/* ID Number */}
                       <td className="py-3 px-4 font-mono text-neutral-400 whitespace-nowrap print:text-neutral-700">
-                        {summary.studentId}
+                        {summary.confidential ? (
+                          <span className="text-purple-300 font-bold">{maskStudentId(summary.studentId, true)}</span>
+                        ) : (
+                          summary.studentId
+                        )}
                       </td>
 
                       {/* Role & Program */}
@@ -750,6 +807,8 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({ scholars }) =>
           </div>
         </div>
       </div>
+        </>
+      )}
 
       {/* ======================================================== */}
       {/* SCHOLAR INDIVIDUAL SHIFT BREAKDOWN MODAL                 */}

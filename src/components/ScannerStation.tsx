@@ -8,6 +8,7 @@ import {
   Upload,
   Keyboard,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Volume2,
   VolumeX,
@@ -21,6 +22,7 @@ import { audioService } from '../services/audioService';
 import { attendanceService, formatDateDisplay, formatTimeDisplay } from '../services/attendanceService';
 import { rosterService } from '../services/rosterService';
 import { settingsService } from '../services/settingsService';
+import { maskStudentId } from '../utils/privacyHelper';
 import { AttendanceLog, ScanResult, Scholar } from '../types';
 
 interface ScannerStationProps {
@@ -681,11 +683,22 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
 
             {/* SCHOLAR NAME, ID NUMBER & PROGRAM */}
             <div className="space-y-2 pt-2 border-t border-white/20 w-full max-w-md flex flex-col items-center">
+              {activeAlert.scholar.confidential && (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-500/30 border border-purple-400/50 text-purple-100 text-xs font-mono font-bold tracking-wide shadow-md">
+                  <ShieldCheck className="w-3.5 h-3.5 text-purple-300" />
+                  <span>CONFIDENTIAL ACCOUNT • PII MASKED</span>
+                </div>
+              )}
               <div className="text-3xl md:text-4xl font-bold text-white tracking-wide">
                 {activeAlert.scholar.name}
               </div>
               <div className="text-sm md:text-base font-mono text-white/90">
-                ID Number: <span className="font-bold text-white">{activeAlert.scholar.studentId}</span>
+                ID Number:{' '}
+                <span className="font-bold text-white">
+                  {activeAlert.scholar.confidential
+                    ? maskStudentId(activeAlert.scholar.studentId)
+                    : activeAlert.scholar.studentId}
+                </span>
               </div>
               <div className="flex items-center justify-center gap-2 flex-wrap">
                 <span className="text-xs md:text-sm font-bold font-mono uppercase bg-white/25 text-white py-1 px-3.5 rounded-full border border-white/40 shadow-sm">
@@ -950,8 +963,18 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
                                 {(log.affiliationType || 'Scholar') === 'Both' ? 'Both' : (log.affiliationType || 'Scholar')}
                               </span>
                             </div>
-                            <div className="text-[11px] text-neutral-500 mt-0.5">
-                              ID: {log.studentId} • {log.date}
+                            <div className="text-[11px] text-neutral-500 mt-0.5 flex items-center gap-1.5">
+                              {activeScholarsList.find((s) => s.id === log.scholarId)?.confidential ? (
+                                <>
+                                  <span className="text-purple-400 font-bold flex items-center gap-0.5">
+                                    <ShieldCheck className="w-3 h-3 text-purple-400" />
+                                    [Confidential]
+                                  </span>
+                                  <span>ID: {maskStudentId(log.studentId)} • {log.date}</span>
+                                </>
+                              ) : (
+                                <span>ID: {log.studentId} • {log.date}</span>
+                              )}
                             </div>
                           </div>
                         </div>

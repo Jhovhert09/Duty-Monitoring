@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { X, UserPlus, Upload, Trash2, Camera, User, Check, Sparkles, ChevronDown, Target, Clock } from 'lucide-react';
+import { X, UserPlus, Upload, Trash2, Camera, User, Check, Sparkles, ChevronDown, Target, Clock, ShieldCheck, EyeOff } from 'lucide-react';
 import { rosterService } from '../services/rosterService';
 import { settingsService } from '../services/settingsService';
 import { Scholar, AffiliationType } from '../types';
@@ -22,6 +22,8 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
     }
     return settingsService.getGoalForAffiliation(scholarToEdit?.affiliationType || 'Scholar');
   });
+  const [confidential, setConfidential] = useState<boolean>(scholarToEdit?.confidential ?? false);
+  const [confidentialReason, setConfidentialReason] = useState<string>(scholarToEdit?.confidentialReason || '');
   const [photoUrl, setPhotoUrl] = useState<string>(scholarToEdit?.photoUrl || '');
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -122,6 +124,9 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
           affiliationType,
           targetDutyHours: finalGoalHours,
           photoUrl: photoUrl || undefined,
+          confidential,
+          confidentialReason: confidential ? (confidentialReason.trim() || 'Marked as confidential account by administrator') : undefined,
+          confidentialAt: confidential ? (scholarToEdit.confidentialAt || new Date().toISOString()) : undefined,
           active: scholarToEdit.archived ? false : (scholarToEdit.active ?? true),
           archived: scholarToEdit.archived ?? false,
           archivedAt: scholarToEdit.archivedAt,
@@ -134,6 +139,9 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
           affiliationType,
           targetDutyHours: finalGoalHours,
           photoUrl: photoUrl || undefined,
+          confidential,
+          confidentialReason: confidential ? (confidentialReason.trim() || 'Marked as confidential account by administrator') : undefined,
+          confidentialAt: confidential ? new Date().toISOString() : undefined,
           active: true,
           archived: false,
         });
@@ -370,6 +378,46 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
             <p className="text-[11px] text-neutral-500 font-mono">
               Total required duty hours for semester clearance. Can be customized per individual or default to standard OSC requirement.
             </p>
+          </div>
+
+          {/* 7. CONFIDENTIALITY & PRIVACY PROTECTION */}
+          <div className="p-3.5 rounded-xl bg-neutral-950/70 border border-neutral-800/80 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-purple-400" />
+                <span className="text-xs font-mono font-semibold text-neutral-200">
+                  Confidential Account &amp; PII Protection
+                </span>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={confidential}
+                  onChange={(e) => setConfidential(e.target.checked)}
+                  className="sr-only peer"
+                />
+                <div className="w-9 h-5 bg-neutral-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
+              </label>
+            </div>
+
+            <p className="text-[11px] text-neutral-500 font-mono">
+              When enabled, student ID and contact details are masked on public attendance kiosks, daily log displays, and reports unless unlocked by an admin.
+            </p>
+
+            {confidential && (
+              <div className="pt-2 border-t border-neutral-800/80 space-y-1.5 animate-in fade-in duration-200">
+                <label className="block text-[11px] font-mono text-purple-300 font-medium">
+                  Confidentiality Note / Administrative Reason (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={confidentialReason}
+                  onChange={(e) => setConfidentialReason(e.target.value)}
+                  placeholder="e.g. Sensitive student assistant position, PII restricted"
+                  className="w-full bg-neutral-900 border border-neutral-700 rounded-lg px-3 py-1.5 text-xs text-neutral-100 font-mono focus:outline-none focus:border-purple-500"
+                />
+              </div>
+            )}
           </div>
 
           {/* Footer Actions */}

@@ -1365,6 +1365,7 @@ class AttendanceService {
         completedShiftsCount: sessions.length,
         isCurrentlyOnDuty,
         activeSince,
+        confidential: scholar.confidential,
         sessions,
       };
     }).sort((a, b) => b.totalMinutes - a.totalMinutes);
