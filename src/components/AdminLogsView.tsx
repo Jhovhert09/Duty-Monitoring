@@ -28,7 +28,9 @@ import {
   Eye,
   Trash2,
   SlidersHorizontal,
+  Zap,
 } from 'lucide-react';
+import { RunningNeonCard } from './RunningNeonCard';
 import { AdminLog, AdminActionType } from '../types';
 import { adminLogService } from '../services/adminLogService';
 import { detectDeviceDetails, detectLocationDetails, requestPreciseGpsLocation } from '../services/deviceLocationService';
@@ -272,24 +274,30 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
         </div>
       </div>
 
-      {/* KPI Metrics Strip */}
+      {/* KPI Metrics Strip with Running Neon Light Beam */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between">
+        <RunningNeonCard
+          variant="emerald"
+          innerClassName="p-4 flex flex-col justify-between"
+        >
           <div className="flex items-center justify-between text-neutral-400 text-xs font-mono">
             <span>Total Admin Events</span>
             <Clock className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="mt-2">
-            <span className="text-2xl font-bold font-mono text-white tabular-nums">
+            <span className="text-2xl font-bold font-mono text-emerald-300 tabular-nums">
               {totalLogCount}
             </span>
             <div className="text-[11px] font-mono text-neutral-400 mt-0.5">
               Synced across cloud nodes
             </div>
           </div>
-        </div>
+        </RunningNeonCard>
 
-        <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between">
+        <RunningNeonCard
+          variant="cyan"
+          innerClassName="p-4 flex flex-col justify-between"
+        >
           <div className="flex items-center justify-between text-neutral-400 text-xs font-mono">
             <span>Client Devices Identified</span>
             <Laptop className="w-4 h-4 text-cyan-400" />
@@ -302,9 +310,12 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
               Hardware &amp; OS signatures
             </div>
           </div>
-        </div>
+        </RunningNeonCard>
 
-        <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between">
+        <RunningNeonCard
+          variant="purple"
+          innerClassName="p-4 flex flex-col justify-between"
+        >
           <div className="flex items-center justify-between text-neutral-400 text-xs font-mono">
             <span>Access Geolocations</span>
             <MapPin className="w-4 h-4 text-purple-400" />
@@ -317,9 +328,12 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
               IP &amp; timezone verified
             </div>
           </div>
-        </div>
+        </RunningNeonCard>
 
-        <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between">
+        <RunningNeonCard
+          variant="amber"
+          innerClassName="p-4 flex flex-col justify-between"
+        >
           <div className="flex items-center justify-between text-neutral-400 text-xs font-mono">
             <span>Security Alerts / Warnings</span>
             <ShieldAlert className="w-4 h-4 text-amber-400" />
@@ -332,14 +346,19 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
               {securityAlertsCount === 0 ? 'Zero security alerts' : 'Requires review'}
             </div>
           </div>
-        </div>
+        </RunningNeonCard>
       </div>
 
-      {/* "My Current Device & Location" Live Inspector Card */}
-      <div className="p-4 rounded-3xl bg-neutral-900 border border-neutral-800">
+      {/* "My Current Device & Location" Live Inspector Card with Running Neon Light Beam */}
+      <RunningNeonCard
+        variant="indigo"
+        roundedClassName="rounded-3xl"
+        innerRoundedClassName="rounded-[22px]"
+        innerClassName="p-4 bg-neutral-900/95"
+      >
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-3">
           <div className="flex items-center gap-2">
-            <span className="p-1 rounded-lg bg-emerald-500/10 text-emerald-400">
+            <span className="p-1 rounded-lg bg-indigo-500/10 text-indigo-400">
               <Cpu className="w-4 h-4" />
             </span>
             <span className="text-xs font-mono font-bold uppercase tracking-wider text-white">
@@ -422,7 +441,7 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
             <span>{gpsNotice}</span>
           </div>
         )}
-      </div>
+      </RunningNeonCard>
 
       {/* Filter and Search Bar */}
       <div className="p-4 rounded-3xl bg-neutral-900 border border-neutral-800 space-y-3">

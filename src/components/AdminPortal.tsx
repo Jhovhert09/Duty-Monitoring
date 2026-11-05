@@ -53,6 +53,7 @@ import {
   FlipHorizontal,
   Zap,
 } from 'lucide-react';
+import { RunningNeonCard } from './RunningNeonCard';
 import { generateQRDataUrl } from '../utils/qrGenerator';
 import { downloadScholarBadgePNG } from '../utils/badgeImageGenerator';
 import { attendanceService, getTodayDateString } from '../services/attendanceService';
@@ -484,7 +485,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   if (!isAuthenticated) {
     return (
       <div className="w-screen h-screen bg-neutral-950 flex flex-col items-center justify-center p-4 font-sans select-none text-neutral-100">
-        <div className="w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-2xl shadow-2xl p-8 flex flex-col">
+        <RunningNeonCard
+          variant="purple"
+          roundedClassName="rounded-3xl"
+          innerRoundedClassName="rounded-[22px]"
+          borderThickness="2px"
+          className="w-full max-w-md shadow-2xl"
+          innerClassName="p-8 flex flex-col bg-neutral-900/95"
+        >
           {/* Header */}
           <div className="flex items-center justify-between pb-6 border-b border-neutral-800">
             <div className="flex items-center gap-3">
@@ -603,7 +611,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
               )}
             </button>
           </form>
-        </div>
+        </RunningNeonCard>
       </div>
     );
   }
@@ -801,6 +809,21 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
             <Target className="w-3.5 h-3.5 text-blue-400" />
             <span>Goal: {currentDutyGoal}h</span>
           </button>
+
+          {/* Universal Running Neon Toggle */}
+          <button
+            type="button"
+            onClick={() => setNeonRunningEnabled(!neonRunningEnabled)}
+            className={`px-3 py-1.5 rounded-xl border text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm ${
+              neonRunningEnabled
+                ? 'bg-emerald-950/90 border-emerald-400 text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.4)]'
+                : 'bg-neutral-900 border-neutral-700 text-neutral-400 hover:text-white'
+            }`}
+            title="Toggle 360° running neon light beam borders across cards & pages"
+          >
+            <Zap className={`w-3.5 h-3.5 ${neonRunningEnabled ? 'text-emerald-300 animate-pulse' : 'text-neutral-500'}`} />
+            <span>Running Neon: {neonRunningEnabled ? 'ON' : 'OFF'}</span>
+          </button>
           {activeTab === 'logs' && (
             <>
               <button
@@ -921,21 +944,29 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
         {/* ======================================================== */}
         {activeTab === 'logs' && (
           <div className="space-y-6">
-            {/* Stat Cards */}
+            {/* Stat Cards with Running Neon Light Beam */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col">
+              <RunningNeonCard
+                variant="cyan"
+                enabled={neonRunningEnabled}
+                innerClassName="p-4 flex flex-col justify-between"
+              >
                 <span className="text-xs font-mono text-neutral-400 uppercase tracking-wider">
                   Total Records
                 </span>
-                <span className="text-2xl font-bold font-mono text-neutral-100 mt-1">
+                <span className="text-2xl font-bold font-mono text-cyan-300 mt-1">
                   {totalLogsCount}
                 </span>
                 <span className="text-[11px] text-neutral-500 font-mono mt-1">
                   Matching current filters
                 </span>
-              </div>
+              </RunningNeonCard>
 
-              <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col">
+              <RunningNeonCard
+                variant="emerald"
+                enabled={neonRunningEnabled}
+                innerClassName="p-4 flex flex-col justify-between"
+              >
                 <span className="text-xs font-mono text-neutral-400 uppercase tracking-wider">
                   Currently on Duty
                 </span>
@@ -945,36 +976,49 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                 <span className="text-[11px] text-neutral-500 font-mono mt-1">
                   Active scholars at desk
                 </span>
-              </div>
+              </RunningNeonCard>
 
-              <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col">
+              <RunningNeonCard
+                variant="purple"
+                enabled={neonRunningEnabled}
+                innerClassName="p-4 flex flex-col justify-between"
+              >
                 <span className="text-xs font-mono text-neutral-400 uppercase tracking-wider">
                   Active / Completed
                 </span>
-                <span className="text-2xl font-bold font-mono text-neutral-100 mt-1">
+                <span className="text-2xl font-bold font-mono text-purple-300 mt-1">
                   {timeInCount} / {timeOutCount}
                 </span>
                 <span className="text-[11px] text-neutral-500 font-mono mt-1">
                   On duty / Completed shifts
                 </span>
-              </div>
+              </RunningNeonCard>
 
-              <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col">
+              <RunningNeonCard
+                variant="amber"
+                enabled={neonRunningEnabled}
+                innerClassName="p-4 flex flex-col justify-between"
+              >
                 <span className="text-xs font-mono text-neutral-400 uppercase tracking-wider">
                   Duty Hours Rendered
                 </span>
-                <span className="text-2xl font-bold font-mono text-teal-400 mt-1">
+                <span className="text-2xl font-bold font-mono text-amber-300 mt-1">
                   {totalHours}h {remainingMins}m
                 </span>
                 <span className="text-[11px] text-neutral-500 font-mono mt-1">
                   Shift total (excl. 12PM–1PM lunch)
                 </span>
-              </div>
+              </RunningNeonCard>
             </div>
 
-            {/* Currently on Duty Live Banner */}
+            {/* Currently on Duty Live Banner with Running Neon Light Beam */}
             {onDutyScholars.length > 0 && (
-              <div className="p-4 rounded-2xl bg-emerald-950/20 border border-emerald-800/40">
+              <RunningNeonCard
+                variant="emerald"
+                enabled={neonRunningEnabled}
+                className="w-full"
+                innerClassName="p-4 bg-emerald-950/40"
+              >
                 <div className="flex items-center gap-2 mb-2">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                   <span className="text-xs font-bold font-mono text-emerald-300 uppercase tracking-wide">
@@ -993,7 +1037,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                     </div>
                   ))}
                 </div>
-              </div>
+              </RunningNeonCard>
             )}
 
             {/* Filter Bar */}

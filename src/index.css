@@ -14,5 +14,13 @@
 }
 
 .animate-neon-running-fast {
-  animation: neon-border-rotate 2s linear infinite;
+  animation: neon-border-rotate 1.8s linear infinite;
+}
+
+.group:hover .group-hover-neon-fast {
+  animation: neon-border-rotate 1.8s linear infinite;
+}
+
+.group:hover .group-hover-neon-glow {
+  opacity: 0.95;
 }

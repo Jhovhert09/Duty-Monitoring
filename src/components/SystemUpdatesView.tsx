@@ -22,7 +22,9 @@ import {
   Plus,
   Edit2,
   Trash2,
+  Zap,
 } from 'lucide-react';
+import { RunningNeonCard } from './RunningNeonCard';
 import { updatesService } from '../services/updatesService';
 import { SystemRelease, SystemUpdateItem, UpdateCategory } from '../types';
 import { UpdateFormModal } from './UpdateFormModal';
@@ -178,16 +180,22 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
               <span>Add System Update</span>
             </button>
 
-            <div className="p-3 rounded-xl bg-neutral-950 border border-neutral-800 shrink-0 flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+            <RunningNeonCard
+              variant="fuchsia"
+              borderThickness="1px"
+              roundedClassName="rounded-xl"
+              innerRoundedClassName="rounded-[11px]"
+              innerClassName="p-3 bg-neutral-950 flex items-center gap-3"
+            >
+              <div className="w-9 h-9 rounded-lg bg-fuchsia-500/10 border border-fuchsia-500/30 flex items-center justify-center text-fuchsia-400">
                 <ShieldCheck className="w-4 h-4" />
               </div>
               <div className="text-xs font-mono">
                 <div className="text-neutral-400 text-[10px]">Latest Build</div>
                 <div className="text-sm font-bold text-white">{latestRelease?.version || 'v2.5'}</div>
-                <div className="text-emerald-400 text-[10px]">{latestRelease?.date || 'Live Sync'}</div>
+                <div className="text-fuchsia-400 text-[10px]">{latestRelease?.date || 'Live Sync'}</div>
               </div>
-            </div>
+            </RunningNeonCard>
           </div>
         </div>
 
@@ -302,8 +310,15 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
               </div>
             </div>
 
-            {/* Release Overview Banner */}
-            <div className="p-4 rounded-xl bg-neutral-900/60 border border-neutral-800/80">
+            {/* Release Overview Banner with Running Neon Light Beam */}
+            <RunningNeonCard
+              variant="emerald"
+              enabled={release.status === 'current'}
+              borderThickness="2px"
+              roundedClassName="rounded-2xl"
+              innerRoundedClassName="rounded-[14px]"
+              innerClassName="p-4 bg-neutral-900/90"
+            >
               <h3 className="text-sm font-semibold text-neutral-200">{release.releaseTitle}</h3>
               <p className="text-xs text-neutral-400 mt-1 leading-relaxed">{release.summary}</p>
 
@@ -318,7 +333,7 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
                   ))}
                 </div>
               )}
-            </div>
+            </RunningNeonCard>
 
             {/* Individual Update Cards */}
             <div className="grid grid-cols-1 gap-3.5">

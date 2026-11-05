@@ -17,7 +17,9 @@ import {
   Database,
   Activity,
   Clock,
+  Zap,
 } from 'lucide-react';
+import { RunningNeonCard } from './RunningNeonCard';
 import { audioService } from '../services/audioService';
 import { attendanceService, formatDateDisplay, formatTimeDisplay } from '../services/attendanceService';
 import { rosterService } from '../services/rosterService';
@@ -55,6 +57,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
 
   // Audio state
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [runningNeonEnabled, setRunningNeonEnabled] = useState<boolean>(true);
 
   // Scan Alert State
   const [activeAlert, setActiveAlert] = useState<ScanResult | null>(null);
@@ -420,8 +423,16 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
 
       {/* MAIN VIEWPORT: Full-Screen Viewfinder */}
       <main className="relative flex-1 flex flex-col items-center justify-center p-4 overflow-hidden">
-        {/* Camera Video Container */}
-        <div className="relative w-full max-w-xl aspect-square md:max-w-2xl rounded-2xl overflow-hidden border border-neutral-800 bg-neutral-900/60 shadow-2xl flex items-center justify-center">
+        {/* Camera Video Container with Running Neon Light Beam */}
+        <RunningNeonCard
+          variant="emerald"
+          enabled={runningNeonEnabled}
+          roundedClassName="rounded-3xl"
+          innerRoundedClassName="rounded-[22px]"
+          borderThickness="2px"
+          className="w-full max-w-xl aspect-square md:max-w-2xl shadow-2xl"
+          innerClassName="w-full h-full flex items-center justify-center bg-neutral-900/60"
+        >
           {/* HTML5 QR Code Mount Target */}
           <div
             id="qr-reader-kiosk"
@@ -498,10 +509,10 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
               </div>
             </div>
           )}
-        </div>
+        </RunningNeonCard>
 
         {/* Viewfinder Bottom Controls */}
-        <div className="mt-4 flex items-center gap-3 z-10">
+        <div className="mt-4 flex items-center gap-3 z-10 flex-wrap justify-center">
           {availableCameras.length > 1 && (
             <select
               value={selectedCameraId}
@@ -533,6 +544,21 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
             className="p-2 rounded-lg bg-neutral-900/90 border border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer"
           >
             {soundEnabled ? <Volume2 className="w-4 h-4 text-emerald-400" /> : <VolumeX className="w-4 h-4 text-neutral-500" />}
+          </button>
+
+          {/* Running Neon Light Beam Toggle */}
+          <button
+            type="button"
+            onClick={() => setRunningNeonEnabled(!runningNeonEnabled)}
+            title={runningNeonEnabled ? 'Disable perimeter running neon light beam' : 'Enable perimeter running neon light beam'}
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-mono transition-all cursor-pointer flex items-center gap-1.5 ${
+              runningNeonEnabled
+                ? 'bg-emerald-950/80 border-emerald-400 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.4)]'
+                : 'bg-neutral-900/90 border-neutral-800 text-neutral-400 hover:text-neutral-200'
+            }`}
+          >
+            <Zap className={`w-3.5 h-3.5 ${runningNeonEnabled ? 'text-emerald-400 animate-pulse' : 'text-neutral-500'}`} />
+            <span>Running Neon: {runningNeonEnabled ? 'ON' : 'OFF'}</span>
           </button>
 
           <button
@@ -836,50 +862,67 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
                 <label className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase font-mono">
                   Registered Duty Scholars ({activeScholarsList.length})
                 </label>
-                {activeScholarsList.map((scholar) => (
-                  <div
-                    key={scholar.id}
-                    className="p-3 rounded-xl bg-neutral-950/80 border border-neutral-800 hover:border-emerald-500/50 transition-all flex items-center justify-between group"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-full overflow-hidden bg-neutral-900 border border-neutral-700 flex items-center justify-center shrink-0">
-                        {scholar.photoUrl ? (
-                          <img src={scholar.photoUrl} alt={scholar.name} className="w-full h-full object-cover" />
-                        ) : (
-                          <span className="text-xs font-bold text-emerald-400 font-mono">{scholar.name.charAt(0)}</span>
-                        )}
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-xs font-semibold text-neutral-200 group-hover:text-emerald-400 transition-colors">
-                            {scholar.name}
-                          </span>
-                          <span className={`text-[9px] font-mono font-semibold px-1.5 py-0.2 rounded border ${
-                            (scholar.affiliationType || 'Scholar') === 'Volunteer'
-                              ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
-                              : (scholar.affiliationType || 'Scholar') === 'Both'
-                              ? 'bg-purple-500/20 text-purple-300 border-purple-500/30'
-                              : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                          }`}>
-                            {(scholar.affiliationType || 'Scholar') === 'Both' ? 'Both' : (scholar.affiliationType || 'Scholar')}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-neutral-500 font-mono">
-                          ID: {scholar.studentId} • {scholar.program || 'Scholar'}
-                        </div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleDecodedCode(scholar.qrPayload);
-                      }}
-                      className="px-2.5 py-1.5 rounded-md bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white text-xs font-mono font-medium transition-colors cursor-pointer"
+                {activeScholarsList.map((scholar) => {
+                  const variant = scholar.archived
+                    ? 'amber'
+                    : scholar.confidential
+                    ? 'purple'
+                    : (scholar.affiliationType || 'Scholar') === 'Volunteer'
+                    ? 'cyan'
+                    : (scholar.affiliationType || 'Scholar') === 'Both'
+                    ? 'fuchsia'
+                    : 'emerald';
+
+                  return (
+                    <RunningNeonCard
+                      key={scholar.id}
+                      variant={variant}
+                      enabled={runningNeonEnabled}
+                      borderThickness="1px"
+                      roundedClassName="rounded-xl"
+                      innerRoundedClassName="rounded-[11px]"
+                      innerClassName="p-3 bg-neutral-950/90 flex items-center justify-between group"
                     >
-                      Log Duty
-                    </button>
-                  </div>
-                ))}
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-full overflow-hidden bg-neutral-900 border border-neutral-700 flex items-center justify-center shrink-0">
+                          {scholar.photoUrl ? (
+                            <img src={scholar.photoUrl} alt={scholar.name} className="w-full h-full object-cover" />
+                          ) : (
+                            <span className="text-xs font-bold text-emerald-400 font-mono">{scholar.name.charAt(0)}</span>
+                          )}
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-semibold text-neutral-200 group-hover:text-emerald-400 transition-colors">
+                              {scholar.name}
+                            </span>
+                            <span className={`text-[9px] font-mono font-semibold px-1.5 py-0.2 rounded border ${
+                              (scholar.affiliationType || 'Scholar') === 'Volunteer'
+                                ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                                : (scholar.affiliationType || 'Scholar') === 'Both'
+                                ? 'bg-purple-500/20 text-purple-300 border-purple-500/30'
+                                : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                            }`}>
+                              {(scholar.affiliationType || 'Scholar') === 'Both' ? 'Both' : (scholar.affiliationType || 'Scholar')}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-neutral-500 font-mono">
+                            ID: {scholar.studentId} • {scholar.program || 'Scholar'}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleDecodedCode(scholar.qrPayload);
+                        }}
+                        className="px-2.5 py-1.5 rounded-md bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white text-xs font-mono font-medium transition-colors cursor-pointer"
+                      >
+                        Log Duty
+                      </button>
+                    </RunningNeonCard>
+                  );
+                })}
 
                 {/* Test Invalid QR */}
                 <div className="pt-2">

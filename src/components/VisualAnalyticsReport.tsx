@@ -17,7 +17,9 @@ import {
   ChevronDown,
   ShieldCheck,
   RefreshCw,
+  Zap,
 } from 'lucide-react';
+import { RunningNeonCard } from './RunningNeonCard';
 import { Scholar, AttendanceLog, ScholarDutySummary } from '../types';
 import { attendanceService } from '../services/attendanceService';
 import { settingsService } from '../services/settingsService';
@@ -412,26 +414,34 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
         </div>
       </div>
 
-      {/* KPI Stat Cards Strip */}
+      {/* KPI Stat Cards Strip with Running Neon Light Beam */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         {/* Total Net Hours */}
-        <div className="p-3.5 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between">
+        <RunningNeonCard
+          variant="emerald"
+          borderThickness="1px"
+          innerClassName="p-3.5 flex flex-col justify-between"
+        >
           <div className="flex items-center justify-between text-neutral-400 text-xs">
             <span className="font-mono">Total Duty Hours</span>
             <Clock className="w-3.5 h-3.5 text-emerald-400" />
           </div>
           <div className="mt-2">
-            <div className="text-xl font-bold font-mono text-white tabular-nums">
+            <div className="text-xl font-bold font-mono text-emerald-400 tabular-nums">
               {totalNetDecimalHours}h
             </div>
             <div className="text-[11px] font-mono text-neutral-400 mt-0.5">
               {totalNetHours}h {totalNetRemainingMins}m rendered
             </div>
           </div>
-        </div>
+        </RunningNeonCard>
 
         {/* Completed Shifts */}
-        <div className="p-3.5 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between">
+        <RunningNeonCard
+          variant="cyan"
+          borderThickness="1px"
+          innerClassName="p-3.5 flex flex-col justify-between"
+        >
           <div className="flex items-center justify-between text-neutral-400 text-xs">
             <span className="font-mono">Completed Shifts</span>
             <Layers className="w-3.5 h-3.5 text-cyan-400" />
@@ -444,10 +454,14 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
               Verified Time In / Out
             </div>
           </div>
-        </div>
+        </RunningNeonCard>
 
         {/* Clearance Accomplishment */}
-        <div className="p-3.5 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between">
+        <RunningNeonCard
+          variant="amber"
+          borderThickness="1px"
+          innerClassName="p-3.5 flex flex-col justify-between"
+        >
           <div className="flex items-center justify-between text-neutral-400 text-xs">
             <span className="font-mono">Clearance Met</span>
             <Award className="w-3.5 h-3.5 text-amber-400" />
@@ -461,55 +475,67 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
               {completionRate}% Accomplished
             </div>
           </div>
-        </div>
+        </RunningNeonCard>
 
         {/* Average per Scholar */}
-        <div className="p-3.5 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between">
+        <RunningNeonCard
+          variant="purple"
+          borderThickness="1px"
+          innerClassName="p-3.5 flex flex-col justify-between"
+        >
           <div className="flex items-center justify-between text-neutral-400 text-xs">
             <span className="font-mono">Avg / Scholar</span>
             <Users className="w-3.5 h-3.5 text-purple-400" />
           </div>
           <div className="mt-2">
-            <div className="text-xl font-bold font-mono text-white tabular-nums">
+            <div className="text-xl font-bold font-mono text-purple-300 tabular-nums">
               {Number((avgMinutesPerScholar / 60).toFixed(1))}h
             </div>
             <div className="text-[11px] font-mono text-neutral-400 mt-0.5">
               Target: {defaultGoalHours}h
             </div>
           </div>
-        </div>
+        </RunningNeonCard>
 
         {/* Lunch Auto-Deductions */}
-        <div className="p-3.5 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between">
+        <RunningNeonCard
+          variant="fuchsia"
+          borderThickness="1px"
+          innerClassName="p-3.5 flex flex-col justify-between"
+        >
           <div className="flex items-center justify-between text-neutral-400 text-xs">
             <span className="font-mono">Lunch Excluded</span>
-            <TrendingUp className="w-3.5 h-3.5 text-teal-400" />
+            <TrendingUp className="w-3.5 h-3.5 text-fuchsia-400" />
           </div>
           <div className="mt-2">
-            <div className="text-xl font-bold font-mono text-teal-300 tabular-nums">
+            <div className="text-xl font-bold font-mono text-fuchsia-300 tabular-nums">
               {Number((totalLunchMinutesDeducted / 60).toFixed(1))}h
             </div>
             <div className="text-[11px] font-mono text-neutral-400 mt-0.5">
               12–1 PM Policy Active
             </div>
           </div>
-        </div>
+        </RunningNeonCard>
 
         {/* Active Cohort Size */}
-        <div className="p-3.5 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between">
+        <RunningNeonCard
+          variant="indigo"
+          borderThickness="1px"
+          innerClassName="p-3.5 flex flex-col justify-between"
+        >
           <div className="flex items-center justify-between text-neutral-400 text-xs">
             <span className="font-mono">Active Cohort</span>
-            <Target className="w-3.5 h-3.5 text-blue-400" />
+            <Target className="w-3.5 h-3.5 text-indigo-400" />
           </div>
           <div className="mt-2">
-            <div className="text-xl font-bold font-mono text-blue-300 tabular-nums">
+            <div className="text-xl font-bold font-mono text-indigo-300 tabular-nums">
               {filteredScholars.length}
             </div>
             <div className="text-[11px] font-mono text-neutral-400 mt-0.5">
               Assigned to OSC
             </div>
           </div>
-        </div>
+        </RunningNeonCard>
       </div>
 
       {/* GRAPH 1: Interactive Daily Duty Hours & Shift Volume Trend */}
