@@ -1,1 +1,18 @@
 @import "tailwindcss";
+
+@keyframes neon-border-rotate {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-neon-running {
+  animation: neon-border-rotate 3.5s linear infinite;
+}
+
+.animate-neon-running-fast {
+  animation: neon-border-rotate 2s linear infinite;
+}

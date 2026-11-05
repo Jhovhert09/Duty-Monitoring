@@ -51,6 +51,7 @@ import {
   RotateCw,
   RotateCcw,
   FlipHorizontal,
+  Zap,
 } from 'lucide-react';
 import { generateQRDataUrl } from '../utils/qrGenerator';
 import { downloadScholarBadgePNG } from '../utils/badgeImageGenerator';
@@ -152,6 +153,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const [pinnedFlippedCardId, setPinnedFlippedCardId] = useState<string | null>(null);
   const [cardQrMap, setCardQrMap] = useState<Record<string, string>>({});
   const [neonGlowEnabled, setNeonGlowEnabled] = useState<boolean>(true);
+  const [neonRunningEnabled, setNeonRunningEnabled] = useState<boolean>(true);
   const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
   const [confirmUnarchiveId, setConfirmUnarchiveId] = useState<string | null>(null);
   const [confirmHideId, setConfirmHideId] = useState<string | null>(null);
@@ -1473,6 +1475,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   : 'border-emerald-600/70 ring-1 ring-emerald-500/20',
                 topGlow: 'hidden',
                 badgeRing: scholar.archived ? 'border-amber-500/40' : 'border-emerald-500/40',
+                conicGradient: 'none',
+                cardOuterShadow: 'shadow-lg',
+                accentColor: '#10b981',
               };
             }
 
@@ -1484,6 +1489,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   'border-2 border-amber-400 shadow-[0_0_22px_rgba(245,158,11,0.65),0_0_45px_rgba(245,158,11,0.3)] ring-1 ring-amber-300 transition-all duration-300',
                 topGlow: 'bg-gradient-to-r from-transparent via-amber-400 to-transparent shadow-[0_0_12px_rgba(245,158,11,0.9)]',
                 badgeRing: 'ring-2 ring-amber-400 shadow-[0_0_10px_rgba(245,158,11,0.6)]',
+                conicGradient:
+                  'conic-gradient(from 0deg, transparent 0 240deg, rgba(217,119,6,0.2) 265deg, rgba(245,158,11,0.7) 295deg, rgba(251,191,36,1) 330deg, #fef08a 350deg, #fffbeb 358deg, transparent 360deg)',
+                cardOuterShadow:
+                  'shadow-[0_0_24px_rgba(245,158,11,0.45),0_0_50px_rgba(245,158,11,0.2)]',
+                accentColor: '#f59e0b',
               };
             }
 
@@ -1495,6 +1505,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   'border-2 border-purple-400 shadow-[0_0_24px_rgba(168,85,247,0.7),0_0_50px_rgba(168,85,247,0.35)] ring-1 ring-purple-300 transition-all duration-300',
                 topGlow: 'bg-gradient-to-r from-transparent via-purple-400 to-transparent shadow-[0_0_12px_rgba(168,85,247,0.9)]',
                 badgeRing: 'ring-2 ring-purple-400 shadow-[0_0_10px_rgba(168,85,247,0.6)]',
+                conicGradient:
+                  'conic-gradient(from 0deg, transparent 0 240deg, rgba(124,58,237,0.2) 265deg, rgba(168,85,247,0.7) 295deg, rgba(192,132,252,1) 330deg, #f3e8ff 350deg, #faf5ff 358deg, transparent 360deg)',
+                cardOuterShadow:
+                  'shadow-[0_0_24px_rgba(168,85,247,0.45),0_0_50px_rgba(168,85,247,0.2)]',
+                accentColor: '#a855f7',
               };
             }
 
@@ -1506,6 +1521,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   'border-2 border-indigo-400 shadow-[0_0_20px_rgba(99,102,241,0.55)] ring-1 ring-indigo-300 transition-all duration-300',
                 topGlow: 'bg-gradient-to-r from-transparent via-indigo-400 to-transparent shadow-[0_0_10px_rgba(99,102,241,0.8)]',
                 badgeRing: 'ring-2 ring-indigo-400 shadow-[0_0_8px_rgba(99,102,241,0.5)]',
+                conicGradient:
+                  'conic-gradient(from 0deg, transparent 0 240deg, rgba(79,70,229,0.2) 265deg, rgba(99,102,241,0.7) 295deg, rgba(129,140,248,1) 330deg, #e0e7ff 350deg, #eef2ff 358deg, transparent 360deg)',
+                cardOuterShadow:
+                  'shadow-[0_0_22px_rgba(99,102,241,0.4),0_0_45px_rgba(99,102,241,0.18)]',
+                accentColor: '#6366f1',
               };
             }
 
@@ -1518,6 +1538,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   'border-2 border-sky-400 shadow-[0_0_24px_rgba(56,189,248,0.7),0_0_50px_rgba(14,165,233,0.35)] ring-1 ring-sky-300 transition-all duration-300',
                 topGlow: 'bg-gradient-to-r from-transparent via-sky-400 to-transparent shadow-[0_0_12px_rgba(56,189,248,0.9)]',
                 badgeRing: 'ring-2 ring-sky-400 shadow-[0_0_10px_rgba(56,189,248,0.6)]',
+                conicGradient:
+                  'conic-gradient(from 0deg, transparent 0 240deg, rgba(2,132,199,0.2) 265deg, rgba(14,165,233,0.7) 295deg, rgba(56,189,248,1) 330deg, #bae6fd 350deg, #f0f9ff 358deg, transparent 360deg)',
+                cardOuterShadow:
+                  'shadow-[0_0_25px_rgba(14,165,233,0.45),0_0_50px_rgba(14,165,233,0.2)]',
+                accentColor: '#0ea5e9',
               };
             }
 
@@ -1529,6 +1554,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   'border-2 border-fuchsia-400 shadow-[0_0_24px_rgba(232,121,249,0.7),0_0_50px_rgba(217,70,239,0.35)] ring-1 ring-fuchsia-300 transition-all duration-300',
                 topGlow: 'bg-gradient-to-r from-transparent via-fuchsia-400 to-transparent shadow-[0_0_12px_rgba(232,121,249,0.9)]',
                 badgeRing: 'ring-2 ring-fuchsia-400 shadow-[0_0_10px_rgba(232,121,249,0.6)]',
+                conicGradient:
+                  'conic-gradient(from 0deg, transparent 0 240deg, rgba(192,38,211,0.2) 265deg, rgba(217,70,239,0.7) 295deg, rgba(232,121,249,1) 330deg, #f5d0fe 350deg, #fdf4ff 358deg, transparent 360deg)',
+                cardOuterShadow:
+                  'shadow-[0_0_25px_rgba(217,70,239,0.45),0_0_50px_rgba(217,70,239,0.2)]',
+                accentColor: '#d946ef',
               };
             }
 
@@ -1540,6 +1570,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                 'border-2 border-emerald-400 shadow-[0_0_24px_rgba(16,185,129,0.7),0_0_50px_rgba(16,185,129,0.35)] ring-1 ring-emerald-300 transition-all duration-300',
               topGlow: 'bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_12px_rgba(16,185,129,0.9)]',
               badgeRing: 'ring-2 ring-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.6)]',
+              conicGradient:
+                'conic-gradient(from 0deg, transparent 0 240deg, rgba(5,150,105,0.2) 265deg, rgba(16,185,129,0.7) 295deg, rgba(52,211,153,1) 330deg, #a7f3d0 350deg, #ecfdf5 358deg, transparent 360deg)',
+              cardOuterShadow:
+                'shadow-[0_0_25px_rgba(16,185,129,0.45),0_0_50px_rgba(16,185,129,0.2)]',
+              accentColor: '#10b981',
             };
           };
 
@@ -1907,6 +1942,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                         <span>Neon Glow: {neonGlowEnabled ? 'ON' : 'OFF'}</span>
                       </button>
                     )}
+
+                    {/* Running Neon Light Beam Toggle Button */}
+                    {rosterViewMode === 'grid' && neonGlowEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => setNeonRunningEnabled(!neonRunningEnabled)}
+                        className={`px-2.5 py-1 rounded-xl text-xs font-mono font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+                          neonRunningEnabled
+                            ? 'bg-emerald-950/90 border border-emerald-400 text-emerald-200 shadow-[0_0_15px_rgba(16,185,129,0.5)]'
+                            : 'bg-neutral-950 text-neutral-400 border border-neutral-800 hover:text-white'
+                        }`}
+                        title="Toggle continuous 360° running neon light beam around card borders (hover/touch accelerates speed)"
+                      >
+                        <Zap className={`w-3.5 h-3.5 ${neonRunningEnabled ? 'text-emerald-300 animate-pulse' : 'text-neutral-500'}`} />
+                        <span>Running Light: {neonRunningEnabled ? 'ON' : 'OFF'}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1937,10 +1989,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap">
-                  {neonGlowEnabled && rosterViewMode === 'grid' && (
+                  {neonGlowEnabled && neonRunningEnabled && rosterViewMode === 'grid' && (
+                    <span className="text-[10px] text-emerald-200 bg-emerald-950/80 border border-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.45)] px-2.5 py-0.5 rounded-full flex items-center gap-1.5 font-mono font-medium">
+                      <Zap className="w-3 h-3 text-emerald-300 animate-pulse" />
+                      Running Neon Light: 360° Perimeter Loop
+                    </span>
+                  )}
+                  {neonGlowEnabled && !neonRunningEnabled && rosterViewMode === 'grid' && (
                     <span className="text-[10px] text-emerald-300 bg-emerald-950/70 border border-emerald-400/60 shadow-[0_0_12px_rgba(16,185,129,0.35)] px-2.5 py-0.5 rounded-full flex items-center gap-1 font-mono font-medium">
-                      <Sparkles className="w-3 h-3 text-emerald-400 animate-pulse" />
-                      Neon Border Glow Active
+                      <Sparkles className="w-3 h-3 text-emerald-400" />
+                      Static Neon Border Glow
                     </span>
                   )}
                   {cardFlipEnabled && rosterViewMode === 'grid' && (
@@ -2000,12 +2058,42 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                           {/* FRONT FACE (Official Scholar Duty Badge)                 */}
                           {/* ======================================================== */}
                           <div
-                            className={`absolute inset-0 [backface-visibility:hidden] p-5 rounded-2xl flex flex-col justify-between shadow-xl transition-all duration-300 overflow-hidden ${neonStyles.frontBorder}`}
+                            className={`absolute inset-0 [backface-visibility:hidden] rounded-2xl overflow-hidden transition-all duration-300 ${
+                              neonGlowEnabled && neonRunningEnabled
+                                ? `p-[2px] ${neonStyles.cardOuterShadow}`
+                                : `p-5 ${neonStyles.frontBorder}`
+                            }`}
                           >
-                            {/* Glowing Neon Top Edge Lightbar */}
-                            <div className={`absolute top-0 left-4 right-4 h-[2px] rounded-full pointer-events-none ${neonStyles.topGlow}`} />
+                            {/* Running Neon Light Beam Layers (360° clockwise perimeter sweep) */}
+                            {neonGlowEnabled && neonRunningEnabled && (
+                              <>
+                                <div
+                                  className={`absolute w-[300%] h-[300%] -left-[100%] -top-[100%] pointer-events-none ${
+                                    hoveredCardId === scholar.id ? 'animate-neon-running-fast' : 'animate-neon-running'
+                                  }`}
+                                  style={{ background: neonStyles.conicGradient }}
+                                />
+                                <div
+                                  className={`absolute w-[300%] h-[300%] -left-[100%] -top-[100%] pointer-events-none blur-lg ${
+                                    hoveredCardId === scholar.id ? 'animate-neon-running-fast opacity-95' : 'animate-neon-running opacity-70'
+                                  }`}
+                                  style={{ background: neonStyles.conicGradient }}
+                                />
+                              </>
+                            )}
 
-                            <div>
+                            {/* Card Content Surface */}
+                            <div
+                              className={`relative z-10 w-full h-full rounded-[14px] flex flex-col justify-between overflow-hidden transition-all duration-300 ${
+                                neonGlowEnabled && neonRunningEnabled
+                                  ? 'p-5 bg-neutral-900/95 backdrop-blur-md'
+                                  : 'p-0 bg-transparent'
+                              }`}
+                            >
+                              {/* Glowing Neon Top Edge Lightbar */}
+                              <div className={`absolute top-0 left-4 right-4 h-[2px] rounded-full pointer-events-none ${neonStyles.topGlow}`} />
+
+                              <div>
                               {/* Header with Profile Photo, Name, ID, Affiliation, and Program */}
                               <div className="flex items-start justify-between gap-3">
                                 <div className="flex items-center gap-3">
@@ -2260,18 +2348,49 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                 </button>
                               </div>
                             </div>
+                            </div>
                           </div>
 
                           {/* ======================================================== */}
                           {/* BACK FACE (Reverse Credential Dossier & QR Preview)      */}
                           {/* ======================================================== */}
                           <div
-                            className={`absolute inset-0 [backface-visibility:hidden] [transform:rotateY(180deg)] p-5 rounded-2xl bg-gradient-to-b from-neutral-900 via-neutral-900 to-neutral-950 flex flex-col justify-between shadow-2xl transition-all duration-300 overflow-hidden ${neonStyles.backBorder}`}
+                            className={`absolute inset-0 [backface-visibility:hidden] [transform:rotateY(180deg)] rounded-2xl overflow-hidden shadow-2xl transition-all duration-300 ${
+                              neonGlowEnabled && neonRunningEnabled
+                                ? `p-[2px] ${neonStyles.cardOuterShadow}`
+                                : `p-5 bg-gradient-to-b from-neutral-900 via-neutral-900 to-neutral-950 ${neonStyles.backBorder}`
+                            }`}
                           >
-                            {/* Glowing Neon Top Edge Lightbar */}
-                            <div className={`absolute top-0 left-4 right-4 h-[2px] rounded-full pointer-events-none ${neonStyles.topGlow}`} />
+                            {/* Running Neon Light Beam Layers (360° clockwise perimeter sweep) */}
+                            {neonGlowEnabled && neonRunningEnabled && (
+                              <>
+                                <div
+                                  className={`absolute w-[300%] h-[300%] -left-[100%] -top-[100%] pointer-events-none ${
+                                    hoveredCardId === scholar.id ? 'animate-neon-running-fast' : 'animate-neon-running'
+                                  }`}
+                                  style={{ background: neonStyles.conicGradient }}
+                                />
+                                <div
+                                  className={`absolute w-[300%] h-[300%] -left-[100%] -top-[100%] pointer-events-none blur-lg ${
+                                    hoveredCardId === scholar.id ? 'animate-neon-running-fast opacity-95' : 'animate-neon-running opacity-70'
+                                  }`}
+                                  style={{ background: neonStyles.conicGradient }}
+                                />
+                              </>
+                            )}
 
-                            <div>
+                            {/* Card Content Surface */}
+                            <div
+                              className={`relative z-10 w-full h-full rounded-[14px] flex flex-col justify-between overflow-hidden transition-all duration-300 ${
+                                neonGlowEnabled && neonRunningEnabled
+                                  ? 'p-5 bg-neutral-900/95 backdrop-blur-md'
+                                  : 'p-0 bg-transparent'
+                              }`}
+                            >
+                              {/* Glowing Neon Top Edge Lightbar */}
+                              <div className={`absolute top-0 left-4 right-4 h-[2px] rounded-full pointer-events-none ${neonStyles.topGlow}`} />
+
+                              <div>
                               {/* Reverse Dossier Header */}
                               <div className="flex items-center justify-between pb-2 border-b border-neutral-800">
                                 <div className="flex items-center gap-1.5">
@@ -2606,6 +2725,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
                               </div>
+                            </div>
                             </div>
                           </div>
                         </div>
