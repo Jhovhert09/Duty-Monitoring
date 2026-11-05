@@ -40,7 +40,19 @@ import {
   Shield,
   ShieldAlert,
   BarChart3,
+  ArrowUpDown,
+  ArrowDownAZ,
+  ArrowUpAZ,
+  ArrowDown01,
+  ArrowUp10,
+  Hash,
+  LayoutGrid,
+  List,
+  RotateCw,
+  RotateCcw,
+  FlipHorizontal,
 } from 'lucide-react';
+import { generateQRDataUrl } from '../utils/qrGenerator';
 import { downloadScholarBadgePNG } from '../utils/badgeImageGenerator';
 import { attendanceService, getTodayDateString } from '../services/attendanceService';
 import { pdfReportService } from '../services/pdfReportService';
@@ -131,12 +143,44 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const [rosterAffiliationFilter, setRosterAffiliationFilter] = useState<'all' | AffiliationType>('all');
   const [rosterStatusFilter, setRosterStatusFilter] = useState<'all' | 'active' | 'confidential' | 'hidden' | 'archived'>('all');
   const [rosterSearch, setRosterSearch] = useState<string>('');
+  const [rosterSortBy, setRosterSortBy] = useState<
+    'name-asc' | 'name-desc' | 'id-asc' | 'id-desc' | 'hours-desc' | 'recent'
+  >('name-asc');
+  const [rosterViewMode, setRosterViewMode] = useState<'grid' | 'table'>('grid');
+  const [cardFlipEnabled, setCardFlipEnabled] = useState<boolean>(true);
+  const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
+  const [pinnedFlippedCardId, setPinnedFlippedCardId] = useState<string | null>(null);
+  const [cardQrMap, setCardQrMap] = useState<Record<string, string>>({});
   const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
   const [confirmUnarchiveId, setConfirmUnarchiveId] = useState<string | null>(null);
   const [confirmHideId, setConfirmHideId] = useState<string | null>(null);
   const [confirmUnhideId, setConfirmUnhideId] = useState<string | null>(null);
   const [rosterActionNotice, setRosterActionNotice] = useState<string | null>(null);
   const [exportingBadgeId, setExportingBadgeId] = useState<string | null>(null);
+
+  // Pre-generate QR data URLs for 3D flip card reverse side
+  useEffect(() => {
+    let isMounted = true;
+    const generateQRs = async () => {
+      const map: Record<string, string> = {};
+      for (const s of scholars) {
+        try {
+          map[s.id] = await generateQRDataUrl(s.qrPayload, { width: 180, margin: 1 });
+        } catch (e) {
+          console.error('Failed to pre-generate card QR:', e);
+        }
+      }
+      if (isMounted) {
+        setCardQrMap(map);
+      }
+    };
+    if (scholars.length > 0) {
+      generateQRs();
+    }
+    return () => {
+      isMounted = false;
+    };
+  }, [scholars]);
 
   // Cross-device sync state
   const [lastSyncPing, setLastSyncPing] = useState<SyncPing | null>(null);
@@ -1362,25 +1406,56 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
           const hiddenCount = scholars.filter((s) => !!s.hidden).length;
           const archivedCount = scholars.filter((s) => !!s.archived).length;
 
-          const filteredRoster = scholars.filter((s) => {
-            if (rosterStatusFilter === 'active' && (s.archived || s.hidden)) return false;
-            if (rosterStatusFilter === 'confidential' && !s.confidential) return false;
-            if (rosterStatusFilter === 'hidden' && !s.hidden) return false;
-            if (rosterStatusFilter === 'archived' && !s.archived) return false;
-            if (rosterAffiliationFilter !== 'all') {
-              const aff = s.affiliationType || 'Scholar';
-              if (aff !== rosterAffiliationFilter) return false;
-            }
-            if (rosterSearch.trim()) {
-              const q = rosterSearch.toLowerCase().trim();
-              return (
-                s.name.toLowerCase().includes(q) ||
-                s.studentId.toLowerCase().includes(q) ||
-                (s.program || '').toLowerCase().includes(q)
-              );
-            }
-            return true;
-          });
+          const filteredRoster = scholars
+            .filter((s) => {
+              if (rosterStatusFilter === 'active' && (s.archived || s.hidden)) return false;
+              if (rosterStatusFilter === 'confidential' && !s.confidential) return false;
+              if (rosterStatusFilter === 'hidden' && !s.hidden) return false;
+              if (rosterStatusFilter === 'archived' && !s.archived) return false;
+              if (rosterAffiliationFilter !== 'all') {
+                const aff = s.affiliationType || 'Scholar';
+                if (aff !== rosterAffiliationFilter) return false;
+              }
+              if (rosterSearch.trim()) {
+                const q = rosterSearch.toLowerCase().trim();
+                return (
+                  s.name.toLowerCase().includes(q) ||
+                  s.studentId.toLowerCase().includes(q) ||
+                  (s.program || '').toLowerCase().includes(q)
+                );
+              }
+              return true;
+            })
+            .sort((a, b) => {
+              if (rosterSortBy === 'name-asc') {
+                return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+              }
+              if (rosterSortBy === 'name-desc') {
+                return b.name.localeCompare(a.name, undefined, { sensitivity: 'base' });
+              }
+              if (rosterSortBy === 'id-asc') {
+                return a.studentId.localeCompare(b.studentId, undefined, { numeric: true, sensitivity: 'base' });
+              }
+              if (rosterSortBy === 'id-desc') {
+                return b.studentId.localeCompare(a.studentId, undefined, { numeric: true, sensitivity: 'base' });
+              }
+              if (rosterSortBy === 'hours-desc') {
+                const allLogs = attendanceService.getLogs();
+                const aMins = allLogs
+                  .filter((l) => l.scholarId === a.id)
+                  .reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
+                const bMins = allLogs
+                  .filter((l) => l.scholarId === b.id)
+                  .reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
+                return bMins - aMins;
+              }
+              if (rosterSortBy === 'recent') {
+                const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+                const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+                return bTime - aTime;
+              }
+              return 0;
+            });
 
           return (
             <div className="space-y-6">
@@ -1592,94 +1667,1022 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                     </button>
                   )}
                 </div>
+
+                {/* Arrangement / Sort Controls & View Mode */}
+                <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-neutral-800/80 flex-wrap">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[11px] font-mono text-neutral-400 flex items-center gap-1">
+                      <ArrowUpDown className="w-3 h-3 text-neutral-400" />
+                      Arrangement:
+                    </span>
+
+                    {/* Alphabetical Order Toggle Button */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRosterSortBy((prev) => (prev === 'name-asc' ? 'name-desc' : 'name-asc'));
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-mono font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                        rosterSortBy === 'name-asc' || rosterSortBy === 'name-desc'
+                          ? 'bg-emerald-600 text-white font-semibold shadow-sm'
+                          : 'bg-neutral-950 text-neutral-300 hover:text-white border border-neutral-800'
+                      }`}
+                      title="Arrange roster in Alphabetical order by scholar name (Click to toggle A→Z or Z→A)"
+                    >
+                      {rosterSortBy === 'name-desc' ? (
+                        <ArrowUpAZ className="w-3.5 h-3.5 text-emerald-200" />
+                      ) : (
+                        <ArrowDownAZ className="w-3.5 h-3.5 text-emerald-200" />
+                      )}
+                      <span>Alphabetical</span>
+                      <span
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                          rosterSortBy === 'name-asc' || rosterSortBy === 'name-desc'
+                            ? 'bg-emerald-800 text-emerald-100'
+                            : 'bg-neutral-800 text-neutral-400'
+                        }`}
+                      >
+                        {rosterSortBy === 'name-desc' ? 'Z → A' : 'A → Z'}
+                      </span>
+                    </button>
+
+                    {/* ID Number Arrangement Toggle Button */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRosterSortBy((prev) => (prev === 'id-asc' ? 'id-desc' : 'id-asc'));
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-mono font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                        rosterSortBy === 'id-asc' || rosterSortBy === 'id-desc'
+                          ? 'bg-blue-600 text-white font-semibold shadow-sm'
+                          : 'bg-neutral-950 text-neutral-300 hover:text-white border border-neutral-800'
+                      }`}
+                      title="Arrange roster by Student ID Number (Click to toggle Ascending 0→9 or Descending 9→0)"
+                    >
+                      {rosterSortBy === 'id-desc' ? (
+                        <ArrowUp10 className="w-3.5 h-3.5 text-blue-200" />
+                      ) : (
+                        <ArrowDown01 className="w-3.5 h-3.5 text-blue-200" />
+                      )}
+                      <span>By ID Number</span>
+                      <span
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                          rosterSortBy === 'id-asc' || rosterSortBy === 'id-desc'
+                            ? 'bg-blue-800 text-blue-100'
+                            : 'bg-neutral-800 text-neutral-400'
+                        }`}
+                      >
+                        {rosterSortBy === 'id-desc' ? 'Desc (9→0)' : 'Asc (0→9)'}
+                      </span>
+                    </button>
+
+                    {/* Quick selector dropdown */}
+                    <select
+                      value={rosterSortBy}
+                      onChange={(e) =>
+                        setRosterSortBy(
+                          e.target.value as 'name-asc' | 'name-desc' | 'id-asc' | 'id-desc' | 'hours-desc' | 'recent'
+                        )
+                      }
+                      className="bg-neutral-950 border border-neutral-800 text-neutral-300 text-xs font-mono rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-emerald-500 cursor-pointer"
+                      title="Select arrangement order"
+                    >
+                      <option value="name-asc">Alphabetical (A → Z)</option>
+                      <option value="name-desc">Alphabetical (Z → A)</option>
+                      <option value="id-asc">ID Number (Ascending: 0 → 9)</option>
+                      <option value="id-desc">ID Number (Descending: 9 → 0)</option>
+                      <option value="hours-desc">Duty Hours (Highest First)</option>
+                      <option value="recent">Recently Registered First</option>
+                    </select>
+                  </div>
+
+                  {/* View Mode Toggle: Grid Cards vs Compact Table */}
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-mono text-neutral-500">View:</span>
+                    <div className="flex items-center p-0.5 rounded-xl bg-neutral-950 border border-neutral-800">
+                      <button
+                        type="button"
+                        onClick={() => setRosterViewMode('grid')}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-mono font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+                          rosterViewMode === 'grid'
+                            ? 'bg-neutral-800 text-white shadow-sm'
+                            : 'text-neutral-400 hover:text-white'
+                        }`}
+                        title="Card Grid View"
+                      >
+                        <LayoutGrid className="w-3.5 h-3.5" />
+                        <span>Cards</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRosterViewMode('table')}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-mono font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+                          rosterViewMode === 'table'
+                            ? 'bg-neutral-800 text-white shadow-sm'
+                            : 'text-neutral-400 hover:text-white'
+                        }`}
+                        title="Compact Table View with sortable column headers"
+                      >
+                        <List className="w-3.5 h-3.5" />
+                        <span>Table</span>
+                      </button>
+                    </div>
+
+                    {/* 3D Flip Card on Hover/Touch Toggle Button */}
+                    {rosterViewMode === 'grid' && (
+                      <button
+                        type="button"
+                        onClick={() => setCardFlipEnabled(!cardFlipEnabled)}
+                        className={`px-2.5 py-1 rounded-xl text-xs font-mono font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+                          cardFlipEnabled
+                            ? 'bg-emerald-950/70 border border-emerald-500/50 text-emerald-300 shadow-sm'
+                            : 'bg-neutral-950 text-neutral-400 border border-neutral-800 hover:text-white'
+                        }`}
+                        title="Toggle interactive 3D flip card effect on mouse hover / touch"
+                      >
+                        <FlipHorizontal className={`w-3.5 h-3.5 ${cardFlipEnabled ? 'text-emerald-400' : 'text-neutral-500'}`} />
+                        <span>Flip on Touch: {cardFlipEnabled ? 'ON' : 'OFF'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
-              {/* Scholars Grid */}
+              {/* Arrangement Summary & Count Banner */}
+              <div className="flex items-center justify-between text-xs font-mono text-neutral-400 px-1 flex-wrap gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span>
+                    Showing <strong className="text-neutral-200">{filteredRoster.length}</strong> of{' '}
+                    <strong className="text-neutral-200">{scholars.length}</strong> scholars &amp; volunteers
+                  </span>
+                  <span className="text-neutral-600">•</span>
+                  <span className="flex items-center gap-1.5 text-neutral-300">
+                    <span className="text-neutral-500">Arranged:</span>
+                    <span className="px-2 py-0.5 rounded-md bg-neutral-900 border border-neutral-800 text-emerald-400 font-semibold flex items-center gap-1">
+                      {rosterSortBy === 'name-asc' && <ArrowDownAZ className="w-3.5 h-3.5" />}
+                      {rosterSortBy === 'name-desc' && <ArrowUpAZ className="w-3.5 h-3.5" />}
+                      {rosterSortBy === 'id-asc' && <ArrowDown01 className="w-3.5 h-3.5" />}
+                      {rosterSortBy === 'id-desc' && <ArrowUp10 className="w-3.5 h-3.5" />}
+                      {rosterSortBy === 'name-asc' && 'Alphabetical (A → Z)'}
+                      {rosterSortBy === 'name-desc' && 'Alphabetical (Z → A)'}
+                      {rosterSortBy === 'id-asc' && 'ID Number (Ascending: 0 → 9)'}
+                      {rosterSortBy === 'id-desc' && 'ID Number (Descending: 9 → 0)'}
+                      {rosterSortBy === 'hours-desc' && 'Accrued Duty Hours (Highest First)'}
+                      {rosterSortBy === 'recent' && 'Recently Registered First'}
+                    </span>
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {cardFlipEnabled && rosterViewMode === 'grid' && (
+                    <span className="text-[10px] text-emerald-400/90 bg-emerald-950/40 border border-emerald-500/30 px-2.5 py-0.5 rounded-full flex items-center gap-1 font-mono">
+                      <FlipHorizontal className="w-3 h-3 text-emerald-400 animate-pulse" />
+                      Hover / touch cards to 3D flip
+                    </span>
+                  )}
+                  <span className="text-[11px] text-neutral-500">
+                    Layout: {rosterViewMode === 'grid' ? (cardFlipEnabled ? '3D Flip Cards' : 'Static Cards') : 'Interactive Table'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Scholars Display (Grid Cards or Interactive Table) */}
               {filteredRoster.length === 0 ? (
                 <div className="p-12 text-center rounded-2xl bg-neutral-900 border border-neutral-800 text-neutral-400 font-mono text-xs">
                   No scholars or volunteers found matching the selected filter ({rosterStatusFilter} accounts).
                 </div>
-              ) : (
+              ) : rosterViewMode === 'grid' ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {filteredRoster.map((scholar) => (
-                    <div
-                      key={scholar.id}
-                      className={`p-5 rounded-2xl bg-neutral-900 border transition-all flex flex-col justify-between ${
-                        scholar.archived
-                          ? 'border-amber-700/60 bg-neutral-900/90 shadow-sm'
-                          : 'border-neutral-800 hover:border-neutral-700'
-                      }`}
-                    >
-                      <div>
-                        {/* Header with Profile Photo, Name, ID, Affiliation, and Program */}
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-center gap-3">
-                            <div className="w-12 h-12 rounded-full overflow-hidden bg-neutral-800 border-2 border-neutral-700 flex items-center justify-center shrink-0 shadow-md">
-                              {scholar.photoUrl ? (
-                                <img
-                                  src={scholar.photoUrl}
-                                  alt={scholar.name}
-                                  className={`w-full h-full object-cover ${scholar.archived ? 'grayscale' : ''}`}
-                                />
-                              ) : (
-                                <span className={`text-sm font-bold font-mono ${scholar.archived ? 'text-amber-400' : 'text-emerald-400'}`}>
-                                  {scholar.name.charAt(0)}
-                                </span>
-                              )}
-                            </div>
+                  {filteredRoster.map((scholar) => {
+                    const isFlipped =
+                      (cardFlipEnabled && hoveredCardId === scholar.id) ||
+                      pinnedFlippedCardId === scholar.id;
+                    const targetHours = scholar.targetDutyHours || currentDutyGoal;
+                    const allScholarLogs = attendanceService
+                      .getLogs()
+                      .filter((l) => l.scholarId === scholar.id);
+                    const totalMins = allScholarLogs.reduce(
+                      (acc, curr) => acc + (curr.durationMinutes || 0),
+                      0
+                    );
+                    const percent = Math.min(
+                      100,
+                      Math.round((totalMins / (targetHours * 60)) * 100)
+                    );
+
+                    return (
+                      <div
+                        key={scholar.id}
+                        className="[perspective:1200px] h-[415px] w-full"
+                        onMouseEnter={() => {
+                          if (cardFlipEnabled) setHoveredCardId(scholar.id);
+                        }}
+                        onMouseLeave={() => {
+                          if (hoveredCardId === scholar.id) setHoveredCardId(null);
+                        }}
+                      >
+                        <div
+                          className={`relative w-full h-full transition-transform duration-700 [transform-style:preserve-3d] ${
+                            isFlipped ? '[transform:rotateY(180deg)]' : ''
+                          }`}
+                        >
+                          {/* ======================================================== */}
+                          {/* FRONT FACE (Official Scholar Duty Badge)                 */}
+                          {/* ======================================================== */}
+                          <div
+                            className={`absolute inset-0 [backface-visibility:hidden] p-5 rounded-2xl bg-neutral-900 border flex flex-col justify-between shadow-xl transition-colors duration-300 ${
+                              scholar.archived
+                                ? 'border-amber-700/60 bg-neutral-900/95'
+                                : scholar.confidential
+                                ? 'border-purple-800/60 hover:border-purple-600'
+                                : 'border-neutral-800 hover:border-neutral-700'
+                            }`}
+                          >
                             <div>
-                              <h4 className="text-base font-bold text-neutral-100 flex items-center gap-1.5">
-                                <span>{scholar.name}</span>
-                              </h4>
-                              <div className="text-xs font-mono text-neutral-400">
-                                ID:{' '}
-                                <span className={scholar.confidential && privacyShield ? 'text-purple-300 font-bold' : 'text-neutral-200'}>
-                                  {scholar.confidential && privacyShield
-                                    ? maskStudentId(scholar.studentId, true)
-                                    : scholar.studentId}
+                              {/* Header with Profile Photo, Name, ID, Affiliation, and Program */}
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="flex items-center gap-3">
+                                  <div className="w-12 h-12 rounded-full overflow-hidden bg-neutral-800 border-2 border-neutral-700 flex items-center justify-center shrink-0 shadow-md">
+                                    {scholar.photoUrl ? (
+                                      <img
+                                        src={scholar.photoUrl}
+                                        alt={scholar.name}
+                                        className={`w-full h-full object-cover ${scholar.archived ? 'grayscale' : ''}`}
+                                      />
+                                    ) : (
+                                      <span
+                                        className={`text-sm font-bold font-mono ${
+                                          scholar.archived ? 'text-amber-400' : 'text-emerald-400'
+                                        }`}
+                                      >
+                                        {scholar.name.charAt(0)}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div>
+                                    <h4 className="text-base font-bold text-neutral-100 flex items-center gap-1.5 font-sans">
+                                      <span>{scholar.name}</span>
+                                    </h4>
+                                    <div className="text-xs font-mono text-neutral-400 tabular-nums">
+                                      ID:{' '}
+                                      <span
+                                        className={
+                                          scholar.confidential && privacyShield
+                                            ? 'text-purple-300 font-bold'
+                                            : 'text-neutral-200'
+                                        }
+                                      >
+                                        {scholar.confidential && privacyShield
+                                          ? maskStudentId(scholar.studentId, true)
+                                          : scholar.studentId}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                                      <span
+                                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
+                                          (scholar.affiliationType || 'Scholar') === 'Volunteer'
+                                            ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                                            : (scholar.affiliationType || 'Scholar') === 'Both'
+                                            ? 'bg-purple-500/20 text-purple-300 border-purple-500/30'
+                                            : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                                        }`}
+                                      >
+                                        {(scholar.affiliationType || 'Scholar') === 'Both'
+                                          ? 'Scholar & Volunteer'
+                                          : (scholar.affiliationType || 'Scholar')}
+                                      </span>
+                                      <span className="text-[11px] font-medium text-neutral-400 font-sans truncate max-w-[130px]">
+                                        {scholar.program || 'OSC Duty'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                                  {scholar.confidential && (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 bg-purple-500/20 text-purple-300 border border-purple-500/40 flex items-center gap-1 shadow-sm">
+                                      <ShieldCheck className="w-3 h-3 text-purple-400" />
+                                      CONFIDENTIAL
+                                    </span>
+                                  )}
+                                  {scholar.archived ? (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                                      ARCHIVED
+                                    </span>
+                                  ) : scholar.hidden ? (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 bg-neutral-800 text-neutral-400 border border-neutral-700 flex items-center gap-1">
+                                      <EyeOff className="w-3 h-3 text-neutral-400" />
+                                      HIDDEN
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0 ${
+                                        scholar.active
+                                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                          : 'bg-neutral-800 text-neutral-500 border border-neutral-700'
+                                      }`}
+                                    >
+                                      {scholar.active ? 'ACTIVE' : 'INACTIVE'}
+                                    </span>
+                                  )}
+
+                                  {/* Touch/Click Pin Flip Button */}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setPinnedFlippedCardId((prev) =>
+                                        prev === scholar.id ? null : scholar.id
+                                      );
+                                    }}
+                                    className="p-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-emerald-400 transition-colors cursor-pointer"
+                                    title="Click or touch to flip card"
+                                  >
+                                    <RotateCw className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* Confidential Notice Pill */}
+                              {scholar.confidential && (
+                                <div className="mt-3 px-2.5 py-1.5 rounded-xl bg-purple-950/40 border border-purple-800/60 text-purple-300 text-[11px] font-mono flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-1.5 truncate">
+                                    <ShieldCheck className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                                    <span className="truncate">
+                                      {scholar.confidentialReason || 'Confidential: PII protected under security policy.'}
+                                    </span>
+                                  </div>
+                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-900/60 text-purple-200 border border-purple-700/50 shrink-0">
+                                    {privacyShield ? 'PII MASKED' : 'PII REVEALED'}
+                                  </span>
+                                </div>
+                              )}
+
+                              {/* Archived Notice Pill */}
+                              {scholar.archived && (
+                                <div className="mt-3 px-2.5 py-1.5 rounded-xl bg-amber-950/40 border border-amber-800/60 text-amber-300 text-[11px] font-mono flex items-center gap-2">
+                                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                                  <span>QR disabled while archived. Unarchive to duty.</span>
+                                </div>
+                              )}
+
+                              {/* Hidden Notice Pill */}
+                              {scholar.hidden && (
+                                <div className="mt-3 px-2.5 py-1.5 rounded-xl bg-purple-950/40 border border-purple-800/60 text-purple-300 text-[11px] font-mono flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-1.5">
+                                    <EyeOff className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                                    <span>Temporarily hidden from standard duty views.</span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleUnhideScholar(scholar.id, scholar.name);
+                                    }}
+                                    className="text-purple-300 hover:text-white underline cursor-pointer font-medium text-[11px] shrink-0"
+                                  >
+                                    Unhide
+                                  </button>
+                                </div>
+                              )}
+
+                              {/* Total Duty Hours per Profile Badge with Goal & Progress Bar */}
+                              <div className="mt-3.5 p-2.5 rounded-xl bg-neutral-950/70 border border-neutral-800/80 text-[11px] font-mono">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-neutral-400 flex items-center gap-1.5">
+                                    <Clock className="w-3.5 h-3.5 text-emerald-400" />
+                                    Accrued Duty Hours:
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-bold text-emerald-400">
+                                      {scholarHoursMap[scholar.id] || '0m'}
+                                    </span>
+                                    <span className="text-neutral-500 text-[10px]">
+                                      / {targetHours}h ({percent}%)
+                                    </span>
+                                  </div>
+                                </div>
+                                <div className="w-full bg-neutral-800 rounded-full h-1.5 overflow-hidden mt-2">
+                                  <div
+                                    className={`h-full rounded-full transition-all duration-500 ${
+                                      percent >= 100
+                                        ? 'bg-emerald-400'
+                                        : 'bg-gradient-to-r from-emerald-500 to-teal-400'
+                                    }`}
+                                    style={{ width: `${percent}%` }}
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Touch/Mouse Hover Flip Cue Banner */}
+                              <div className="mt-3 flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-neutral-950/50 border border-neutral-800/60 text-[11px] font-mono">
+                                <span className="flex items-center gap-1.5 text-emerald-400/90 font-medium">
+                                  <FlipHorizontal className="w-3.5 h-3.5 animate-pulse text-emerald-400" />
+                                  Mouse touch to 3D flip
+                                </span>
+                                <span className="text-[10px] text-neutral-500">
+                                  Dossier &amp; QR on reverse
                                 </span>
                               </div>
-                              <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                                <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
-                                    (scholar.affiliationType || 'Scholar') === 'Volunteer'
-                                      ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
-                                      : (scholar.affiliationType || 'Scholar') === 'Both'
-                                      ? 'bg-purple-500/20 text-purple-300 border-purple-500/30'
-                                      : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                                  }`}
+                            </div>
+
+                            {/* Actions Bar on Front */}
+                            <div className="mt-4 pt-3 border-t border-neutral-800 flex items-center justify-between text-xs font-mono">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedScholarForQR(scholar);
+                                  setShowQRModal(true);
+                                }}
+                                className={`px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                  scholar.archived
+                                    ? 'bg-neutral-800 hover:bg-neutral-700 text-amber-400'
+                                    : 'bg-neutral-800 hover:bg-neutral-700 text-emerald-400'
+                                }`}
+                              >
+                                <QrCode className="w-3.5 h-3.5" />
+                                <span>{scholar.archived ? 'View QR (Inactive)' : 'View QR Badge'}</span>
+                              </button>
+
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDownloadSingleBadge(scholar);
+                                  }}
+                                  disabled={exportingBadgeId === scholar.id}
+                                  title="Export Individual ID Badge as PNG File"
+                                  className="p-1.5 rounded-lg text-neutral-400 hover:text-emerald-400 hover:bg-neutral-800 transition-colors cursor-pointer"
                                 >
-                                  {(scholar.affiliationType || 'Scholar') === 'Both'
-                                    ? 'Scholar & Volunteer'
-                                    : (scholar.affiliationType || 'Scholar')}
-                                </span>
-                                <span className="text-[11px] font-medium text-neutral-400 font-sans truncate max-w-[130px]">
-                                  {scholar.program || 'OSC Duty'}
-                                </span>
+                                  {exportingBadgeId === scholar.id ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                                  ) : (
+                                    <FileImage className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setScholarToEdit(scholar);
+                                    setShowScholarForm(true);
+                                  }}
+                                  title="Edit Scholar"
+                                  className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setPinnedFlippedCardId((prev) =>
+                                      prev === scholar.id ? null : scholar.id
+                                    );
+                                  }}
+                                  title="Flip card to reverse dossier and full controls"
+                                  className="px-2 py-1 rounded-lg bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 hover:text-white text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1"
+                                >
+                                  <RotateCw className="w-3 h-3" />
+                                  <span>Details</span>
+                                </button>
                               </div>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                            {scholar.confidential && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 bg-purple-500/20 text-purple-300 border border-purple-500/40 flex items-center gap-1 shadow-sm">
-                                <ShieldCheck className="w-3 h-3 text-purple-400" />
-                                CONFIDENTIAL
-                              </span>
+                          {/* ======================================================== */}
+                          {/* BACK FACE (Reverse Credential Dossier & QR Preview)      */}
+                          {/* ======================================================== */}
+                          <div
+                            className={`absolute inset-0 [backface-visibility:hidden] [transform:rotateY(180deg)] p-5 rounded-2xl bg-gradient-to-b from-neutral-900 via-neutral-900 to-neutral-950 border flex flex-col justify-between shadow-2xl transition-colors duration-300 ${
+                              scholar.archived
+                                ? 'border-amber-700/80 ring-1 ring-amber-500/30'
+                                : scholar.confidential
+                                ? 'border-purple-700/80 ring-1 ring-purple-500/30'
+                                : 'border-emerald-600/70 ring-1 ring-emerald-500/20'
+                            }`}
+                          >
+                            <div>
+                              {/* Reverse Dossier Header */}
+                              <div className="flex items-center justify-between pb-2 border-b border-neutral-800">
+                                <div className="flex items-center gap-1.5">
+                                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                                  <span className="text-[11px] font-bold font-mono uppercase tracking-wider text-neutral-200">
+                                    Official Credential Dossier
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/40 font-bold">
+                                    REVERSE
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setPinnedFlippedCardId(null);
+                                      setHoveredCardId(null);
+                                    }}
+                                    className="p-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white transition-colors cursor-pointer"
+                                    title="Flip back to front face"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5 text-emerald-400" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* QR Code and Quick Scholar Dossier Info */}
+                              <div className="flex items-center gap-3 p-3 rounded-xl bg-neutral-950/80 border border-neutral-800/90 mt-3">
+                                {/* Scannable QR Code thumbnail */}
+                                <div className="p-1.5 rounded-lg bg-white shrink-0 shadow-md flex items-center justify-center">
+                                  {cardQrMap[scholar.id] ? (
+                                    <img
+                                      src={cardQrMap[scholar.id]}
+                                      alt={`QR for ${scholar.name}`}
+                                      className="w-16 h-16 object-contain"
+                                    />
+                                  ) : (
+                                    <div className="w-16 h-16 flex items-center justify-center text-neutral-900">
+                                      <QrCode className="w-10 h-10" />
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Scholar Dossier Info */}
+                                <div className="space-y-1 text-[11px] font-mono flex-1 min-w-0">
+                                  <div className="text-neutral-100 font-bold truncate text-xs">
+                                    {scholar.name}
+                                  </div>
+                                  <div className="text-neutral-400 tabular-nums">
+                                    ID:{' '}
+                                    <span className="text-neutral-200">
+                                      {scholar.confidential && privacyShield
+                                        ? maskStudentId(scholar.studentId, true)
+                                        : scholar.studentId}
+                                    </span>
+                                  </div>
+                                  <div className="text-neutral-400 truncate">
+                                    Role:{' '}
+                                    <span className="text-neutral-200">
+                                      {scholar.affiliationType || 'Scholar'}
+                                    </span>
+                                  </div>
+                                  <div className="text-emerald-400 font-bold text-[10px]">
+                                    {percent >= 100
+                                      ? '✓ Duty Goal Cleared'
+                                      : `${Math.max(0, targetHours - Math.floor(totalMins / 60))}h remaining to goal`}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Metadata & Clearance strip */}
+                              <div className="mt-2.5 p-2 rounded-xl bg-neutral-950/60 border border-neutral-800/60 text-[10px] font-mono space-y-1">
+                                <div className="flex items-center justify-between text-neutral-400">
+                                  <span>Program / Office:</span>
+                                  <span className="text-neutral-200 font-semibold truncate max-w-[150px]">
+                                    {scholar.program || 'OSC Duty'}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between text-neutral-400">
+                                  <span>Email:</span>
+                                  <span className="text-neutral-300 truncate max-w-[150px]">
+                                    {scholar.email
+                                      ? privacyShield && scholar.confidential
+                                        ? maskEmail(scholar.email)
+                                        : scholar.email
+                                      : 'No email listed'}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between text-neutral-400">
+                                  <span>Attendance Status:</span>
+                                  <span
+                                    className={
+                                      scholar.archived
+                                        ? 'text-amber-400'
+                                        : scholar.hidden
+                                        ? 'text-purple-400'
+                                        : scholar.active
+                                        ? 'text-emerald-400 font-semibold'
+                                        : 'text-neutral-500'
+                                    }
+                                  >
+                                    {scholar.archived
+                                      ? 'Archived (Scan Disabled)'
+                                      : scholar.hidden
+                                      ? 'Temporarily Hidden'
+                                      : scholar.active
+                                      ? 'Active & Eligible'
+                                      : 'Inactive'}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Full Management Toolbar on Back Face */}
+                            <div className="mt-3 pt-2.5 border-t border-neutral-800 flex items-center justify-between text-xs font-mono">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedScholarForQR(scholar);
+                                  setShowQRModal(true);
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-emerald-400 font-semibold flex items-center gap-1.5 cursor-pointer text-xs"
+                              >
+                                <QrCode className="w-3.5 h-3.5" />
+                                <span>Full QR</span>
+                              </button>
+
+                              <div className="flex items-center gap-1">
+                                {/* Archive / Unarchive */}
+                                {scholar.archived ? (
+                                  confirmUnarchiveId === scholar.id ? (
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleUnarchiveScholar(scholar.id, scholar.name);
+                                        }}
+                                        className="px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-semibold cursor-pointer"
+                                      >
+                                        Confirm
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setConfirmUnarchiveId(null);
+                                        }}
+                                        className="px-1.5 py-1 rounded bg-neutral-800 text-neutral-400 text-[10px]"
+                                      >
+                                        X
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setConfirmUnarchiveId(scholar.id);
+                                      }}
+                                      title="Unarchive"
+                                      className="p-1.5 rounded-lg text-emerald-400 hover:bg-neutral-800 cursor-pointer"
+                                    >
+                                      <ArchiveRestore className="w-3.5 h-3.5" />
+                                    </button>
+                                  )
+                                ) : confirmArchiveId === scholar.id ? (
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleArchiveScholar(scholar.id, scholar.name);
+                                      }}
+                                      className="px-2 py-1 rounded bg-amber-600 text-neutral-950 font-bold text-[10px] cursor-pointer"
+                                    >
+                                      Archive
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setConfirmArchiveId(null);
+                                      }}
+                                      className="px-1.5 py-1 rounded bg-neutral-800 text-neutral-400 text-[10px]"
+                                    >
+                                      X
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setConfirmArchiveId(scholar.id);
+                                    }}
+                                    title="Archive Scholar"
+                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 cursor-pointer"
+                                  >
+                                    <Archive className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+
+                                {/* Hide / Unhide */}
+                                {scholar.hidden ? (
+                                  confirmUnhideId === scholar.id ? (
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleUnhideScholar(scholar.id, scholar.name);
+                                        }}
+                                        className="px-2 py-1 rounded bg-purple-600 text-white text-[10px] font-semibold cursor-pointer"
+                                      >
+                                        Unhide
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setConfirmUnhideId(null);
+                                        }}
+                                        className="px-1.5 py-1 rounded bg-neutral-800 text-neutral-400 text-[10px]"
+                                      >
+                                        X
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setConfirmUnhideId(scholar.id);
+                                      }}
+                                      title="Unhide Scholar"
+                                      className="p-1.5 rounded-lg text-purple-400 hover:bg-neutral-800 cursor-pointer"
+                                    >
+                                      <Eye className="w-3.5 h-3.5" />
+                                    </button>
+                                  )
+                                ) : confirmHideId === scholar.id ? (
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleHideScholar(scholar.id, scholar.name);
+                                      }}
+                                      className="px-2 py-1 rounded bg-purple-600 text-white text-[10px] font-semibold cursor-pointer"
+                                    >
+                                      Hide
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setConfirmHideId(null);
+                                      }}
+                                      className="px-1.5 py-1 rounded bg-neutral-800 text-neutral-400 text-[10px]"
+                                    >
+                                      X
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setConfirmHideId(scholar.id);
+                                    }}
+                                    title="Hide Scholar"
+                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-purple-400 hover:bg-neutral-800 cursor-pointer"
+                                  >
+                                    <EyeOff className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+
+                                {/* Confidential Toggle */}
+                                {scholar.confidential ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setConfirmUnconfidentialId(scholar.id);
+                                    }}
+                                    title="Confidential Account (Click to change)"
+                                    className="p-1.5 rounded-lg text-purple-400 hover:bg-neutral-800 cursor-pointer"
+                                  >
+                                    <ShieldCheck className="w-3.5 h-3.5" />
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setConfirmConfidentialId(scholar.id);
+                                    }}
+                                    title="Make Confidential"
+                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-purple-400 hover:bg-neutral-800 cursor-pointer"
+                                  >
+                                    <Shield className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+
+                                {/* Edit */}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setScholarToEdit(scholar);
+                                    setShowScholarForm(true);
+                                  }}
+                                  title="Edit Scholar Profile"
+                                  className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 cursor-pointer"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+
+                                {/* Delete */}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmDeleteScholarId(scholar.id);
+                                  }}
+                                  title="Delete Scholar"
+                                  className="p-1.5 rounded-lg text-neutral-400 hover:text-red-400 hover:bg-neutral-800 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-2xl border border-neutral-800 bg-neutral-900/60 shadow-xl">
+                  <table className="w-full text-left border-collapse text-xs font-mono">
+                    <thead>
+                      <tr className="border-b border-neutral-800 bg-neutral-950/80 text-neutral-400">
+                        <th className="py-3.5 px-4 font-semibold uppercase tracking-wider">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRosterSortBy((prev) => (prev === 'name-asc' ? 'name-desc' : 'name-asc'))
+                            }
+                            className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+                            title="Click to sort Alphabetically by Scholar Name (A ⇄ Z)"
+                          >
+                            <span>Scholar / Volunteer</span>
+                            {rosterSortBy === 'name-asc' ? (
+                              <ArrowDownAZ className="w-3.5 h-3.5 text-emerald-400" />
+                            ) : rosterSortBy === 'name-desc' ? (
+                              <ArrowUpAZ className="w-3.5 h-3.5 text-emerald-400" />
+                            ) : (
+                              <ArrowUpDown className="w-3 h-3 text-neutral-500" />
                             )}
+                          </button>
+                        </th>
+                        <th className="py-3.5 px-4 font-semibold uppercase tracking-wider">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRosterSortBy((prev) => (prev === 'id-asc' ? 'id-desc' : 'id-asc'))
+                            }
+                            className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+                            title="Click to sort by Student ID Number (0 ⇄ 9)"
+                          >
+                            <span>Student ID</span>
+                            {rosterSortBy === 'id-asc' ? (
+                              <ArrowDown01 className="w-3.5 h-3.5 text-blue-400" />
+                            ) : rosterSortBy === 'id-desc' ? (
+                              <ArrowUp10 className="w-3.5 h-3.5 text-blue-400" />
+                            ) : (
+                              <ArrowUpDown className="w-3 h-3 text-neutral-500" />
+                            )}
+                          </button>
+                        </th>
+                        <th className="py-3.5 px-4 font-semibold uppercase tracking-wider">Role &amp; Affiliation</th>
+                        <th className="py-3.5 px-4 font-semibold uppercase tracking-wider">Program / Office</th>
+                        <th className="py-3.5 px-4 font-semibold uppercase tracking-wider">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRosterSortBy((prev) => (prev === 'hours-desc' ? 'name-asc' : 'hours-desc'))
+                            }
+                            className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+                            title="Click to sort by Accrued Duty Hours"
+                          >
+                            <span>Duty Hours</span>
+                            {rosterSortBy === 'hours-desc' ? (
+                              <Clock className="w-3.5 h-3.5 text-teal-400" />
+                            ) : (
+                              <ArrowUpDown className="w-3 h-3 text-neutral-500" />
+                            )}
+                          </button>
+                        </th>
+                        <th className="py-3.5 px-4 font-semibold uppercase tracking-wider">Status</th>
+                        <th className="py-3.5 px-4 font-semibold uppercase tracking-wider text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-neutral-800/60">
+                      {filteredRoster.map((scholar, idx) => (
+                        <tr
+                          key={scholar.id}
+                          className={`hover:bg-neutral-800/30 transition-colors ${
+                            scholar.archived
+                              ? 'bg-amber-950/10 text-neutral-400'
+                              : idx % 2 === 0
+                              ? 'bg-neutral-900/30'
+                              : 'bg-neutral-900/10'
+                          }`}
+                        >
+                          {/* Scholar Profile & Name */}
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-3">
+                              <div className="w-8 h-8 rounded-full overflow-hidden bg-neutral-800 border border-neutral-700 flex items-center justify-center shrink-0">
+                                {scholar.photoUrl ? (
+                                  <img
+                                    src={scholar.photoUrl}
+                                    alt={scholar.name}
+                                    className={`w-full h-full object-cover ${scholar.archived ? 'grayscale' : ''}`}
+                                  />
+                                ) : (
+                                  <span
+                                    className={`text-xs font-bold font-mono ${
+                                      scholar.archived ? 'text-amber-400' : 'text-emerald-400'
+                                    }`}
+                                  >
+                                    {scholar.name.charAt(0)}
+                                  </span>
+                                )}
+                              </div>
+                              <div>
+                                <div className="font-bold text-neutral-100 flex items-center gap-1.5 font-sans text-sm">
+                                  <span>{scholar.name}</span>
+                                  {scholar.confidential && (
+                                    <span className="px-1.5 py-0.2 rounded-full text-[9px] font-mono font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">
+                                      CONFIDENTIAL
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-neutral-500 font-mono">
+                                  {scholar.email ? (privacyShield && scholar.confidential ? maskEmail(scholar.email) : scholar.email) : 'No email listed'}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* Student ID */}
+                          <td className="py-3 px-4 font-mono tabular-nums text-xs">
+                            <span
+                              className={
+                                scholar.confidential && privacyShield
+                                  ? 'text-purple-300 font-bold'
+                                  : 'text-neutral-200'
+                              }
+                            >
+                              {scholar.confidential && privacyShield
+                                ? maskStudentId(scholar.studentId, true)
+                                : scholar.studentId}
+                            </span>
+                          </td>
+
+                          {/* Role */}
+                          <td className="py-3 px-4">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
+                                (scholar.affiliationType || 'Scholar') === 'Volunteer'
+                                  ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                                  : (scholar.affiliationType || 'Scholar') === 'Both'
+                                  ? 'bg-purple-500/20 text-purple-300 border-purple-500/30'
+                                  : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                              }`}
+                            >
+                              {(scholar.affiliationType || 'Scholar') === 'Both'
+                                ? 'Scholar & Volunteer'
+                                : (scholar.affiliationType || 'Scholar')}
+                            </span>
+                          </td>
+
+                          {/* Program */}
+                          <td className="py-3 px-4 text-neutral-300 text-xs">
+                            {scholar.program || 'OSC Duty'}
+                          </td>
+
+                          {/* Accrued Duty Hours */}
+                          <td className="py-3 px-4 font-mono tabular-nums text-xs">
+                            <span className="font-bold text-emerald-400">
+                              {scholarHoursMap[scholar.id] || '0m'}
+                            </span>
+                            <span className="text-neutral-500 text-[10px] ml-1">
+                              / {scholar.targetDutyHours || currentDutyGoal}h
+                            </span>
+                          </td>
+
+                          {/* Status */}
+                          <td className="py-3 px-4">
                             {scholar.archived ? (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1">
-                                <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
                                 ARCHIVED
                               </span>
                             ) : scholar.hidden ? (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 bg-neutral-800 text-neutral-400 border border-neutral-700 flex items-center gap-1">
-                                <EyeOff className="w-3 h-3 text-neutral-400" />
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-neutral-800 text-neutral-400 border border-neutral-700">
                                 HIDDEN
                               </span>
                             ) : (
                               <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0 ${
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold ${
                                   scholar.active
                                     ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                                     : 'bg-neutral-800 text-neutral-500 border border-neutral-700'
@@ -1688,323 +2691,109 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                 {scholar.active ? 'ACTIVE' : 'INACTIVE'}
                               </span>
                             )}
-                          </div>
-                        </div>
+                          </td>
 
-                        {/* Confidential Notice Pill */}
-                        {scholar.confidential && (
-                          <div className="mt-3 px-2.5 py-1.5 rounded-xl bg-purple-950/40 border border-purple-800/60 text-purple-300 text-[11px] font-mono flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 truncate">
-                              <ShieldCheck className="w-3.5 h-3.5 text-purple-400 shrink-0" />
-                              <span className="truncate">{scholar.confidentialReason || 'Confidential: PII protected under security policy.'}</span>
-                            </div>
-                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-900/60 text-purple-200 border border-purple-700/50 shrink-0">
-                              {privacyShield ? 'PII MASKED' : 'PII REVEALED'}
-                            </span>
-                          </div>
-                        )}
-
-                        {/* Archived Notice Pill */}
-                        {scholar.archived && (
-                          <div className="mt-3 px-2.5 py-1.5 rounded-xl bg-amber-950/40 border border-amber-800/60 text-amber-300 text-[11px] font-mono flex items-center gap-2">
-                            <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                            <span>QR disabled while archived. Unarchive to duty.</span>
-                          </div>
-                        )}
-
-                        {/* Hidden Notice Pill */}
-                        {scholar.hidden && (
-                          <div className="mt-3 px-2.5 py-1.5 rounded-xl bg-purple-950/40 border border-purple-800/60 text-purple-300 text-[11px] font-mono flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5">
-                              <EyeOff className="w-3.5 h-3.5 text-purple-400 shrink-0" />
-                              <span>Temporarily hidden from standard duty views.</span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleUnhideScholar(scholar.id, scholar.name)}
-                              className="text-purple-300 hover:text-white underline cursor-pointer font-medium text-[11px] shrink-0"
-                            >
-                              Unhide
-                            </button>
-                          </div>
-                        )}
-
-                        {/* Total Duty Hours per Profile Badge with Goal */}
-                        <div className="mt-3.5 flex items-center justify-between p-2.5 rounded-xl bg-neutral-950/70 border border-neutral-800/80 text-[11px] font-mono">
-                          <span className="text-neutral-400 flex items-center gap-1.5">
-                            <Clock className="w-3.5 h-3.5 text-emerald-400" />
-                            Accrued Duty Hours:
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-bold text-emerald-400">
-                              {scholarHoursMap[scholar.id] || '0m'}
-                            </span>
-                            <span className="text-neutral-500 text-[10px]">
-                              / {scholar.targetDutyHours || currentDutyGoal}h goal
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Actions Bar */}
-                      <div className="mt-5 pt-3 border-t border-neutral-800 flex items-center justify-between text-xs font-mono">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedScholarForQR(scholar);
-                            setShowQRModal(true);
-                          }}
-                          className={`px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                            scholar.archived
-                              ? 'bg-neutral-800 hover:bg-neutral-700 text-amber-400'
-                              : 'bg-neutral-800 hover:bg-neutral-700 text-emerald-400'
-                          }`}
-                        >
-                          <QrCode className="w-3.5 h-3.5" />
-                          <span>{scholar.archived ? 'View QR (Inactive)' : 'View QR Badge'}</span>
-                        </button>
-
-                        <div className="flex items-center gap-1">
-                          {/* Archive / Unarchive Button */}
-                          {scholar.archived ? (
-                            confirmUnarchiveId === scholar.id ? (
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handleUnarchiveScholar(scholar.id, scholar.name)}
-                                  className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold cursor-pointer"
-                                >
-                                  Confirm
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmUnarchiveId(null)}
-                                  className="px-2 py-1 rounded bg-neutral-800 text-neutral-400 hover:text-white cursor-pointer text-[11px]"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            ) : (
+                          {/* Actions */}
+                          <td className="py-3 px-4 text-right">
+                            <div className="flex items-center justify-end gap-1">
+                              {/* View QR Badge */}
                               <button
                                 type="button"
-                                onClick={() => setConfirmUnarchiveId(scholar.id)}
-                                title="Unarchive account (Restore QR attendance eligibility)"
-                                className="px-2 py-1.5 rounded-lg text-emerald-400 hover:text-emerald-300 hover:bg-emerald-950/60 bg-emerald-950/30 border border-emerald-800/60 transition-colors cursor-pointer flex items-center gap-1 text-[11px] font-medium"
+                                onClick={() => {
+                                  setSelectedScholarForQR(scholar);
+                                  setShowQRModal(true);
+                                }}
+                                title="View QR Badge"
+                                className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-emerald-400 cursor-pointer"
                               >
-                                <ArchiveRestore className="w-3.5 h-3.5" />
-                                <span>Unarchive</span>
+                                <QrCode className="w-3.5 h-3.5" />
                               </button>
-                            )
-                          ) : (
-                            confirmArchiveId === scholar.id ? (
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handleArchiveScholar(scholar.id, scholar.name)}
-                                  className="px-2 py-1 rounded bg-amber-600 hover:bg-amber-500 text-neutral-950 font-bold text-[11px] cursor-pointer"
-                                >
-                                  Archive
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmArchiveId(null)}
-                                  className="px-2 py-1 rounded bg-neutral-800 text-neutral-400 hover:text-white cursor-pointer text-[11px]"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            ) : (
+
+                              {/* Download PNG Badge */}
                               <button
                                 type="button"
-                                onClick={() => setConfirmArchiveId(scholar.id)}
-                                title="Archive temporary account (QR will become invalid)"
-                                className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 transition-colors cursor-pointer"
+                                onClick={() => handleDownloadSingleBadge(scholar)}
+                                disabled={exportingBadgeId === scholar.id}
+                                title="Download PNG Badge"
+                                className="p-1.5 rounded-lg text-neutral-400 hover:text-emerald-400 hover:bg-neutral-800 cursor-pointer"
                               >
-                                <Archive className="w-3.5 h-3.5" />
+                                {exportingBadgeId === scholar.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                                ) : (
+                                  <FileImage className="w-3.5 h-3.5" />
+                                )}
                               </button>
-                            )
-                          )}
 
-                          {/* Temporary Hide / Unhide Account Button */}
-                          {scholar.hidden ? (
-                            confirmUnhideId === scholar.id ? (
-                              <div className="flex items-center gap-1">
+                              {/* Hide / Unhide */}
+                              {scholar.hidden ? (
                                 <button
                                   type="button"
                                   onClick={() => handleUnhideScholar(scholar.id, scholar.name)}
-                                  className="px-2 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-semibold cursor-pointer"
+                                  title="Unhide Scholar"
+                                  className="p-1.5 rounded-lg text-purple-400 hover:text-purple-300 hover:bg-neutral-800 cursor-pointer"
                                 >
-                                  Unhide
+                                  <Eye className="w-3.5 h-3.5" />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmUnhideId(null)}
-                                  className="px-2 py-1 rounded bg-neutral-800 text-neutral-400 hover:text-white cursor-pointer text-[11px]"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmUnhideId(scholar.id)}
-                                title="Unhide account (Restore to standard duty views)"
-                                className="px-2 py-1.5 rounded-lg text-purple-400 hover:text-purple-300 hover:bg-purple-950/60 bg-purple-950/30 border border-purple-800/60 transition-colors cursor-pointer flex items-center gap-1 text-[11px] font-medium"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>Unhide</span>
-                              </button>
-                            )
-                          ) : (
-                            confirmHideId === scholar.id ? (
-                              <div className="flex items-center gap-1">
+                              ) : (
                                 <button
                                   type="button"
                                   onClick={() => handleHideScholar(scholar.id, scholar.name)}
-                                  className="px-2 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white font-semibold text-[11px] cursor-pointer"
+                                  title="Temporarily Hide Scholar"
+                                  className="p-1.5 rounded-lg text-neutral-400 hover:text-purple-400 hover:bg-neutral-800 cursor-pointer"
                                 >
-                                  Hide
+                                  <EyeOff className="w-3.5 h-3.5" />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmHideId(null)}
-                                  className="px-2 py-1 rounded bg-neutral-800 text-neutral-400 hover:text-white cursor-pointer text-[11px]"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmHideId(scholar.id)}
-                                title="Temporarily hide account from standard duty views"
-                                className="p-1.5 rounded-lg text-neutral-400 hover:text-purple-400 hover:bg-neutral-800 transition-colors cursor-pointer"
-                              >
-                                <EyeOff className="w-3.5 h-3.5" />
-                              </button>
-                            )
-                          )}
+                              )}
 
-                          {/* Confidentiality Classification Toggle Button */}
-                          {scholar.confidential ? (
-                            confirmUnconfidentialId === scholar.id ? (
-                              <div className="flex items-center gap-1">
+                              {/* Archive / Unarchive */}
+                              {scholar.archived ? (
                                 <button
                                   type="button"
-                                  onClick={() => handleToggleConfidential(scholar.id, scholar.name, false)}
-                                  className="px-2 py-1 rounded bg-neutral-700 hover:bg-neutral-600 text-white text-[11px] font-semibold cursor-pointer"
+                                  onClick={() => handleUnarchiveScholar(scholar.id, scholar.name)}
+                                  title="Unarchive Scholar"
+                                  className="p-1.5 rounded-lg text-amber-400 hover:text-amber-300 hover:bg-neutral-800 cursor-pointer"
                                 >
-                                  Public
+                                  <ArchiveRestore className="w-3.5 h-3.5" />
                                 </button>
+                              ) : (
                                 <button
                                   type="button"
-                                  onClick={() => setConfirmUnconfidentialId(null)}
-                                  className="px-2 py-1 rounded bg-neutral-800 text-neutral-400 hover:text-white cursor-pointer text-[11px]"
+                                  onClick={() => setConfirmArchiveId(scholar.id)}
+                                  title="Archive Scholar"
+                                  className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 cursor-pointer"
                                 >
-                                  Cancel
+                                  <Archive className="w-3.5 h-3.5" />
                                 </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmUnconfidentialId(scholar.id)}
-                                title="Remove confidential status (Restore standard visibility)"
-                                className="px-2 py-1.5 rounded-lg text-purple-300 hover:text-purple-200 bg-purple-950/70 border border-purple-600/60 transition-colors cursor-pointer flex items-center gap-1 text-[11px] font-bold"
-                              >
-                                <ShieldCheck className="w-3.5 h-3.5 text-purple-400" />
-                                <span>Classified</span>
-                              </button>
-                            )
-                          ) : (
-                            confirmConfidentialId === scholar.id ? (
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleConfidential(scholar.id, scholar.name, true)}
-                                  className="px-2 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white font-semibold text-[11px] cursor-pointer"
-                                >
-                                  Protect
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmConfidentialId(null)}
-                                  className="px-2 py-1 rounded bg-neutral-800 text-neutral-400 hover:text-white cursor-pointer text-[11px]"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmConfidentialId(scholar.id)}
-                                title="Designate as confidential account (Mask student ID and contact info)"
-                                className="p-1.5 rounded-lg text-neutral-400 hover:text-purple-400 hover:bg-neutral-800 transition-colors cursor-pointer"
-                              >
-                                <Shield className="w-3.5 h-3.5" />
-                              </button>
-                            )
-                          )}
+                              )}
 
-                          {/* Download Individual Badge PNG */}
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadSingleBadge(scholar)}
-                            disabled={exportingBadgeId === scholar.id}
-                            title="Export Individual ID Badge as PNG File"
-                            className="p-1.5 rounded-lg text-neutral-400 hover:text-emerald-400 hover:bg-neutral-800 transition-colors cursor-pointer"
-                          >
-                            {exportingBadgeId === scholar.id ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
-                            ) : (
-                              <FileImage className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-
-                          {/* Edit Scholar */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setScholarToEdit(scholar);
-                              setShowScholarForm(true);
-                            }}
-                            title="Edit Scholar"
-                            className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-
-                          {/* Delete Scholar */}
-                          {confirmDeleteScholarId === scholar.id ? (
-                            <div className="flex items-center gap-1">
+                              {/* Edit */}
                               <button
                                 type="button"
-                                onClick={() => handleDeleteScholar(scholar.id)}
-                                className="px-2 py-1 rounded bg-red-600 text-white text-[11px] cursor-pointer"
+                                onClick={() => {
+                                  setScholarToEdit(scholar);
+                                  setShowScholarForm(true);
+                                }}
+                                title="Edit Scholar"
+                                className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 cursor-pointer"
                               >
-                                Delete
+                                <Edit2 className="w-3.5 h-3.5" />
                               </button>
+
+                              {/* Delete */}
                               <button
                                 type="button"
-                                onClick={() => setConfirmDeleteScholarId(null)}
-                                className="px-2 py-1 rounded bg-neutral-800 text-neutral-400 cursor-pointer text-[11px]"
+                                onClick={() => setConfirmDeleteScholarId(scholar.id)}
+                                title="Delete Scholar"
+                                className="p-1.5 rounded-lg text-neutral-400 hover:text-red-400 hover:bg-neutral-800 cursor-pointer"
                               >
-                                Cancel
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteScholarId(scholar.id)}
-                              title="Delete Scholar"
-                              className="p-1.5 rounded-lg text-neutral-400 hover:text-red-400 hover:bg-neutral-800 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </div>
