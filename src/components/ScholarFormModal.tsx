@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { X, UserPlus, Upload, Trash2, Camera, User, Check, Sparkles, ChevronDown, Target, Clock, ShieldCheck, EyeOff } from 'lucide-react';
 import { rosterService } from '../services/rosterService';
 import { settingsService } from '../services/settingsService';
+import { adminLogService } from '../services/adminLogService';
 import { Scholar, AffiliationType } from '../types';
 
 interface ScholarFormModalProps {
@@ -131,6 +132,12 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
           archived: scholarToEdit.archived ?? false,
           archivedAt: scholarToEdit.archivedAt,
         });
+        adminLogService.recordLog(
+          'SCHOLAR_UPDATED',
+          'Scholar Profile Updated',
+          `Modified profile details for scholar "${name.trim()}" (Student ID: ${studentId.trim()}).`,
+          'SUCCESS'
+        );
       } else {
         await rosterService.addScholar({
           name: name.trim(),
@@ -145,6 +152,12 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
           active: true,
           archived: false,
         });
+        adminLogService.recordLog(
+          'SCHOLAR_CREATED',
+          'New Scholar Registered',
+          `Enrolled new duty scholar "${name.trim()}" (Student ID: ${studentId.trim()}, Program: ${program.trim()}).`,
+          'SUCCESS'
+        );
       }
       onSaved();
       onClose();

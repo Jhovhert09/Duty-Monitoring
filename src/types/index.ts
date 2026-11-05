@@ -204,3 +204,59 @@ export interface AdminCredentials {
   lockoutUntil?: string | null;
 }
 
+export type AdminActionType =
+  | 'LOGIN_SUCCESS'
+  | 'LOGIN_FAILED'
+  | 'LOGOUT'
+  | 'CREDENTIALS_CHANGED'
+  | 'SCHOLAR_CREATED'
+  | 'SCHOLAR_UPDATED'
+  | 'SCHOLAR_DELETED'
+  | 'SCHOLAR_CONFIDENTIAL_TOGGLED'
+  | 'SCHOLAR_VISIBILITY_TOGGLED'
+  | 'ATTENDANCE_LOG_MANUAL_ENTRY'
+  | 'ATTENDANCE_LOG_EDITED'
+  | 'ATTENDANCE_LOG_DELETED'
+  | 'SYSTEM_SETTINGS_UPDATED'
+  | 'REPORT_EXPORTED'
+  | 'SECURITY_LOCKOUT_TRIGGERED';
+
+export interface AdminLogDevice {
+  deviceType: 'Desktop' | 'Laptop' | 'Tablet' | 'Mobile';
+  deviceModel?: string;
+  os: string;
+  browser: string;
+  screenResolution: string;
+  userAgent: string;
+  isTouchDevice: boolean;
+  platform: string;
+}
+
+export interface AdminLogLocation {
+  city: string;
+  region: string;
+  country: string;
+  countryCode: string;
+  timezone: string;
+  ip?: string;
+  isp?: string;
+  latitude?: number;
+  longitude?: number;
+  locationSource: 'IP Geolocation' | 'Browser GPS' | 'Network Timezone' | 'Campus Network';
+}
+
+export interface AdminLog {
+  id: string;
+  timestamp: string;
+  formattedDate: string;
+  formattedTime: string;
+  adminUsername: string;
+  action: AdminActionType;
+  actionTitle: string;
+  actionDetails: string;
+  status: 'SUCCESS' | 'WARNING' | 'FAILED';
+  device: AdminLogDevice;
+  location: AdminLogLocation;
+  metadata?: Record<string, any>;
+}
+

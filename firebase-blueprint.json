@@ -254,6 +254,59 @@
         }
       },
       "required": ["username", "passwordHash", "salt", "updatedAt"]
+    },
+    "AdminLog": {
+      "title": "AdminLog",
+      "description": "Audited administrative security log with timestamp, device details, and location.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique log identifier",
+          "maxLength": 128
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO timestamp of administrative activity",
+          "maxLength": 64
+        },
+        "formattedDate": {
+          "type": "string",
+          "description": "Human readable date e.g. Nov 4, 2026",
+          "maxLength": 64
+        },
+        "formattedTime": {
+          "type": "string",
+          "description": "Human readable time e.g. 06:03:52 PM",
+          "maxLength": 64
+        },
+        "adminUsername": {
+          "type": "string",
+          "description": "Administrator account performing the action",
+          "maxLength": 64
+        },
+        "action": {
+          "type": "string",
+          "description": "Action categorization code e.g. LOGIN_SUCCESS",
+          "maxLength": 64
+        },
+        "actionTitle": {
+          "type": "string",
+          "description": "Brief action title",
+          "maxLength": 128
+        },
+        "actionDetails": {
+          "type": "string",
+          "description": "Full audit description of what occurred",
+          "maxLength": 1024
+        },
+        "status": {
+          "type": "string",
+          "enum": ["SUCCESS", "WARNING", "FAILED"],
+          "description": "Security result status"
+        }
+      },
+      "required": ["id", "timestamp", "adminUsername", "action", "status"]
     }
   },
   "firestore": {
@@ -280,6 +333,12 @@
         "$ref": "#/entities/SystemUpdateItem"
       },
       "description": "Dynamic system updates and changelog records."
+    },
+    "/admin_logs/{logId}": {
+      "schema": {
+        "$ref": "#/entities/AdminLog"
+      },
+      "description": "Collection of all audited administrative actions with device specs and geolocation."
     }
   }
 }

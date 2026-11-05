@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { X, Clock, Plus, CheckCircle2, AlertCircle, Sun, Sunset, Briefcase, Calendar } from 'lucide-react';
 import { attendanceService, calculateDutyDuration, getTodayDateString, parseTimeToDate } from '../services/attendanceService';
+import { adminLogService } from '../services/adminLogService';
 import { DutyAction, Scholar } from '../types';
 
 interface ManualLogModalProps {
@@ -146,6 +147,14 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
           });
         }
       }
+
+      const selectedScholar = scholars.find((s) => s.id === scholarId);
+      adminLogService.recordLog(
+        'ATTENDANCE_LOG_MANUAL_ENTRY',
+        'Manual Attendance Log Recorded',
+        `Admin logged ${entryMode} on ${date} for ${selectedScholar?.name || 'Scholar'} (${selectedScholar?.studentId || scholarId}).`,
+        'SUCCESS'
+      );
 
       onAdded();
       onClose();

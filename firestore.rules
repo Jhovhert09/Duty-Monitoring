@@ -31,5 +31,10 @@ service cloud.firestore {
     match /system_updates/{updateId} {
       allow read, write: if true;
     }
+
+    // Administrative audit logs with device specifications and geolocation
+    match /admin_logs/{logId} {
+      allow read, write: if true;
+    }
   }
 }

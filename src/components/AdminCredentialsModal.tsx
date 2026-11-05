@@ -14,6 +14,7 @@ import {
   Check,
 } from 'lucide-react';
 import { adminAuthService } from '../services/adminAuthService';
+import { adminLogService } from '../services/adminLogService';
 
 interface AdminCredentialsModalProps {
   onClose: () => void;
@@ -119,6 +120,13 @@ export const AdminCredentialsModal: React.FC<AdminCredentialsModalProps> = ({
       }
 
       setSuccess('Security credentials successfully updated and synchronized across all devices!');
+      adminLogService.recordLog(
+        'CREDENTIALS_CHANGED',
+        'Admin Login Credentials Changed',
+        `Username updated to "${newUsername.trim()}". New salted SHA-256 password configured.`,
+        'SUCCESS',
+        newUsername.trim()
+      );
       if (onSuccessNotice) {
         onSuccessNotice(`Admin login credentials updated (Username: ${newUsername.trim()}).`);
       }

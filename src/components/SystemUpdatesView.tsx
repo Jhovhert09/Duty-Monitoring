@@ -28,7 +28,7 @@ import { SystemRelease, SystemUpdateItem, UpdateCategory } from '../types';
 import { UpdateFormModal } from './UpdateFormModal';
 
 interface SystemUpdatesViewProps {
-  onNavigateToTab?: (tab: 'logs' | 'scholars' | 'reports') => void;
+  onNavigateToTab?: (tab: 'logs' | 'scholars' | 'reports' | 'analytics' | 'adminlogs' | 'updates') => void;
 }
 
 export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigateToTab }) => {

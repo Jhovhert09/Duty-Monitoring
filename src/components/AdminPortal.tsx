@@ -38,6 +38,7 @@ import {
   Settings,
   KeyRound,
   Shield,
+  ShieldAlert,
   BarChart3,
 } from 'lucide-react';
 import { downloadScholarBadgePNG } from '../utils/badgeImageGenerator';
@@ -46,10 +47,12 @@ import { pdfReportService } from '../services/pdfReportService';
 import { rosterService } from '../services/rosterService';
 import { settingsService } from '../services/settingsService';
 import { adminAuthService } from '../services/adminAuthService';
+import { adminLogService } from '../services/adminLogService';
 import { syncService, SyncPing } from '../services/syncService';
 import { maskEmail, maskPhone, maskStudentId } from '../utils/privacyHelper';
 import { AttendanceFilter, AttendanceLog, Scholar, AffiliationType } from '../types';
 import { AdminCredentialsModal } from './AdminCredentialsModal';
+import { AdminLogsView } from './AdminLogsView';
 import { BatchPrintBadges } from './BatchPrintBadges';
 import { DutyGoalModal } from './DutyGoalModal';
 import { DutyHoursReport } from './DutyHoursReport';
@@ -89,8 +92,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const [confirmConfidentialId, setConfirmConfidentialId] = useState<string | null>(null);
   const [confirmUnconfidentialId, setConfirmUnconfidentialId] = useState<string | null>(null);
 
-  // Active Tab: 'logs' | 'scholars' | 'reports' | 'analytics' | 'updates'
-  const [activeTab, setActiveTab] = useState<'logs' | 'scholars' | 'reports' | 'analytics' | 'updates'>('logs');
+  // Active Tab: 'logs' | 'scholars' | 'reports' | 'analytics' | 'adminlogs' | 'updates'
+  const [activeTab, setActiveTab] = useState<'logs' | 'scholars' | 'reports' | 'analytics' | 'adminlogs' | 'updates'>('logs');
 
   // Data State
   const [scholars, setScholars] = useState<Scholar[]>([]);
@@ -231,14 +234,37 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
       const res = await adminAuthService.verifyLogin(usernameInput, passwordInput);
       if (res.success) {
         setIsAuthenticated(true);
-        setCurrentAdminUser(adminAuthService.getUsername());
+        const loggedUser = adminAuthService.getUsername();
+        setCurrentAdminUser(loggedUser);
         setUsernameInput('');
         setPasswordInput('');
         setLockoutRemaining(0);
+        adminLogService.recordLog(
+          'LOGIN_SUCCESS',
+          'Admin Login Succeeded',
+          `Administrator session authenticated for "${loggedUser}".`,
+          'SUCCESS',
+          loggedUser
+        );
       } else {
         setAuthError(res.error || 'Invalid credentials. Check username or security password.');
         if (res.remainingSeconds) {
           setLockoutRemaining(res.remainingSeconds);
+          adminLogService.recordLog(
+            'SECURITY_LOCKOUT_TRIGGERED',
+            'Security Lockout Triggered',
+            `Failed login attempts exceeded limit for user "${usernameInput || 'unknown'}". ${res.remainingSeconds}s cooldown active.`,
+            'FAILED',
+            usernameInput || 'unknown'
+          );
+        } else {
+          adminLogService.recordLog(
+            'LOGIN_FAILED',
+            'Failed Admin Login Attempt',
+            `Authentication failed for user "${usernameInput || 'unknown'}". Incorrect password entered.`,
+            'WARNING',
+            usernameInput || 'unknown'
+          );
         }
       }
     } catch (err) {
@@ -249,6 +275,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   };
 
   const handleLogout = () => {
+    adminLogService.recordLog(
+      'LOGOUT',
+      'Administrator Signed Out',
+      `Active administration session for "${currentAdminUser}" was safely terminated.`,
+      'SUCCESS',
+      currentAdminUser
+    );
     adminAuthService.logout();
     setIsAuthenticated(false);
   };
@@ -263,6 +296,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
       } else {
         setRosterActionNotice(`Confidentiality removed for "${name}". Restored to standard account visibility.`);
       }
+      adminLogService.recordLog(
+        'SCHOLAR_CONFIDENTIAL_TOGGLED',
+        makeConfidential ? 'Scholar Marked Confidential' : 'Confidentiality Removed',
+        `Scholar "${name}" (${id}) status changed: ${makeConfidential ? 'Confidential (PII masked)' : 'Standard public account'}.`,
+        'SUCCESS',
+        currentAdminUser
+      );
       setTimeout(() => setRosterActionNotice(null), 4500);
     } catch (err) {
       console.error('Failed to update scholar confidentiality:', err);
@@ -656,6 +696,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
           >
             <Users className="w-3.5 h-3.5" />
             Scholar Roster ({scholars.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('adminlogs')}
+            className={`px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+              activeTab === 'adminlogs'
+                ? 'bg-emerald-600 text-white shadow-md'
+                : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
+            }`}
+          >
+            <ShieldAlert className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Admin Logs</span>
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/40">
+              Security
+            </span>
           </button>
 
           <button
@@ -1954,6 +2010,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
             </div>
           );
         })()}
+
+        {/* ======================================================== */}
+        {/* ADMIN SECURITY & ACCESS AUDIT LOGS TAB                  */}
+        {/* ======================================================== */}
+        {activeTab === 'adminlogs' && (
+          <AdminLogsView currentAdminUsername={currentAdminUser} />
+        )}
 
         {/* ======================================================== */}
         {/* SYSTEM UPDATES & CHANGELOG TAB                          */}

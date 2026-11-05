@@ -21,6 +21,7 @@ import {
   DEFAULT_DUTY_SETTINGS,
 } from '../services/settingsService';
 import { adminAuthService } from '../services/adminAuthService';
+import { adminLogService } from '../services/adminLogService';
 import { AdminCredentialsModal } from './AdminCredentialsModal';
 import {
   DutyGoalSettings,
@@ -208,6 +209,12 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
       };
 
       await settingsService.updateSettings(updatedConfig, 'Admin Portal');
+      adminLogService.recordLog(
+        'SYSTEM_SETTINGS_UPDATED',
+        'System Policies & Signatories Updated',
+        `Semester "${semesterTitle.trim()}", goal ${defaultGoalHours}h, and lunch policies synchronized.`,
+        'SUCCESS'
+      );
       setSaveSuccess(true);
       if (onSaved) onSaved();
       setTimeout(() => {
