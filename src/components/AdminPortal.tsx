@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Users,
+  User,
   CalendarCheck,
   Download,
   Plus,
@@ -2462,46 +2463,85 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                 </div>
                               </div>
 
-                              {/* QR Code and Quick Scholar Dossier Info */}
-                              <div className="flex items-center gap-3 p-3 rounded-xl bg-neutral-950/80 border border-neutral-800/90 mt-3">
-                                {/* Scannable QR Code thumbnail */}
-                                <div className="p-1.5 rounded-lg bg-white shrink-0 shadow-md flex items-center justify-center">
-                                  {cardQrMap[scholar.id] ? (
-                                    <img
-                                      src={cardQrMap[scholar.id]}
-                                      alt={`QR for ${scholar.name}`}
-                                      className="w-16 h-16 object-contain"
-                                    />
-                                  ) : (
-                                    <div className="w-16 h-16 flex items-center justify-center text-neutral-900">
-                                      <QrCode className="w-10 h-10" />
-                                    </div>
-                                  )}
+                              {/* Prominent Big Photo Profile & Scannable QR Badge on Reverse Face */}
+                              <div className="flex items-center gap-3 p-3 rounded-2xl bg-neutral-950/85 border border-neutral-800/90 mt-2.5 shadow-inner">
+                                {/* Bigger Profile Photo to prominently show the student's face */}
+                                <div className="relative shrink-0">
+                                  <div
+                                    className={`w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden bg-neutral-900 border-2 flex items-center justify-center shrink-0 shadow-xl ${neonStyles.badgeRing}`}
+                                  >
+                                    {scholar.photoUrl ? (
+                                      <img
+                                        src={scholar.photoUrl}
+                                        alt={scholar.name}
+                                        className={`w-full h-full object-cover object-center ${
+                                          scholar.archived ? 'grayscale' : ''
+                                        }`}
+                                      />
+                                    ) : (
+                                      <div className="flex flex-col items-center justify-center text-center p-2">
+                                        <User className={`w-8 h-8 sm:w-10 sm:h-10 ${
+                                          scholar.archived ? 'text-amber-400' : 'text-emerald-400'
+                                        }`} />
+                                        <span className="text-[10px] font-mono text-neutral-400 mt-1">No Photo</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                  <span className="absolute -bottom-1.5 -right-1 px-1.5 py-0.5 rounded-md bg-neutral-900 border border-neutral-700 text-[9px] font-mono font-bold text-neutral-300 shadow">
+                                    PHOTO
+                                  </span>
                                 </div>
 
-                                {/* Scholar Dossier Info */}
-                                <div className="space-y-1 text-[11px] font-mono flex-1 min-w-0">
-                                  <div className="text-neutral-100 font-bold truncate text-xs">
-                                    {scholar.name}
+                                {/* Scannable QR Code and Quick Scholar Dossier Info */}
+                                <div className="flex-1 min-w-0 flex flex-col justify-between h-20 sm:h-24 py-0.5">
+                                  <div className="flex items-start justify-between gap-1.5">
+                                    <div className="min-w-0">
+                                      <div className="text-neutral-100 font-bold truncate text-xs sm:text-sm font-sans">
+                                        {scholar.name}
+                                      </div>
+                                      <div className="text-neutral-400 text-[11px] font-mono tabular-nums">
+                                        ID:{' '}
+                                        <span className="text-neutral-200 font-semibold">
+                                          {scholar.confidential && privacyShield
+                                            ? maskStudentId(scholar.studentId, true)
+                                            : scholar.studentId}
+                                        </span>
+                                      </div>
+                                    </div>
+
+                                    {/* QR Code thumbnail */}
+                                    <div
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setSelectedScholarForQR(scholar);
+                                        setShowQRModal(true);
+                                      }}
+                                      title="Click to view full QR Badge"
+                                      className="p-1 rounded-lg bg-white shrink-0 shadow-md cursor-pointer hover:scale-105 transition-transform"
+                                    >
+                                      {cardQrMap[scholar.id] ? (
+                                        <img
+                                          src={cardQrMap[scholar.id]}
+                                          alt={`QR for ${scholar.name}`}
+                                          className="w-11 h-11 sm:w-12 sm:h-12 object-contain"
+                                        />
+                                      ) : (
+                                        <div className="w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center text-neutral-900">
+                                          <QrCode className="w-8 h-8" />
+                                        </div>
+                                      )}
+                                    </div>
                                   </div>
-                                  <div className="text-neutral-400 tabular-nums">
-                                    ID:{' '}
-                                    <span className="text-neutral-200">
-                                      {scholar.confidential && privacyShield
-                                        ? maskStudentId(scholar.studentId, true)
-                                        : scholar.studentId}
+
+                                  <div className="flex items-center justify-between text-[10px] font-mono pt-1 border-t border-neutral-800/80">
+                                    <span className="text-neutral-400 truncate">
+                                      Role: <strong className="text-neutral-200">{scholar.affiliationType || 'Scholar'}</strong>
                                     </span>
-                                  </div>
-                                  <div className="text-neutral-400 truncate">
-                                    Role:{' '}
-                                    <span className="text-neutral-200">
-                                      {scholar.affiliationType || 'Scholar'}
+                                    <span className="text-emerald-400 font-bold shrink-0">
+                                      {percent >= 100
+                                        ? '✓ Goal Cleared'
+                                        : `${Math.max(0, targetHours - Math.floor(totalMins / 60))}h left`}
                                     </span>
-                                  </div>
-                                  <div className="text-emerald-400 font-bold text-[10px]">
-                                    {percent >= 100
-                                      ? '✓ Duty Goal Cleared'
-                                      : `${Math.max(0, targetHours - Math.floor(totalMins / 60))}h remaining to goal`}
                                   </div>
                                 </div>
                               </div>
