@@ -1,5 +1,20 @@
 @import "tailwindcss";
 
+@property --neon-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes neon-angle-spin {
+  0% {
+    --neon-angle: 0deg;
+  }
+  100% {
+    --neon-angle: 360deg;
+  }
+}
+
 @keyframes neon-border-rotate {
   0% {
     transform: rotate(0deg);
@@ -23,4 +38,212 @@
 
 .group:hover .group-hover-neon-glow {
   opacity: 0.95;
+}
+
+/* ============================================================ */
+/* UNIVERSAL RUNNING NEON BORDER UTILITIES                      */
+/* Can be applied to any container, panel, card, modal, or box  */
+/* ============================================================ */
+
+.neon-running-border,
+.neon-border-emerald {
+  border: 2px solid transparent !important;
+  background-clip: padding-box, border-box !important;
+  background-origin: padding-box, border-box !important;
+  background-image: 
+    linear-gradient(to bottom, #171717, #171717),
+    conic-gradient(from var(--neon-angle), transparent 0 240deg, rgba(5,150,105,0.2) 265deg, rgba(16,185,129,0.7) 295deg, rgba(52,211,153,1) 330deg, #a7f3d0 350deg, #ecfdf5 358deg, transparent 360deg) !important;
+  animation: neon-angle-spin 3.5s linear infinite !important;
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.28) !important;
+}
+
+.neon-running-border:hover,
+.neon-border-emerald:hover {
+  animation-duration: 1.8s !important;
+  box-shadow: 0 0 28px rgba(16, 185, 129, 0.5) !important;
+}
+
+.neon-border-cyan {
+  border: 2px solid transparent !important;
+  background-clip: padding-box, border-box !important;
+  background-origin: padding-box, border-box !important;
+  background-image: 
+    linear-gradient(to bottom, #171717, #171717),
+    conic-gradient(from var(--neon-angle), transparent 0 240deg, rgba(2,132,199,0.2) 265deg, rgba(14,165,233,0.7) 295deg, rgba(56,189,248,1) 330deg, #bae6fd 350deg, #f0f9ff 358deg, transparent 360deg) !important;
+  animation: neon-angle-spin 3.5s linear infinite !important;
+  box-shadow: 0 0 18px rgba(14, 165, 233, 0.28) !important;
+}
+
+.neon-border-cyan:hover {
+  animation-duration: 1.8s !important;
+  box-shadow: 0 0 28px rgba(14, 165, 233, 0.5) !important;
+}
+
+.neon-border-purple {
+  border: 2px solid transparent !important;
+  background-clip: padding-box, border-box !important;
+  background-origin: padding-box, border-box !important;
+  background-image: 
+    linear-gradient(to bottom, #171717, #171717),
+    conic-gradient(from var(--neon-angle), transparent 0 240deg, rgba(124,58,237,0.2) 265deg, rgba(168,85,247,0.7) 295deg, rgba(192,132,252,1) 330deg, #f3e8ff 350deg, #faf5ff 358deg, transparent 360deg) !important;
+  animation: neon-angle-spin 3.5s linear infinite !important;
+  box-shadow: 0 0 18px rgba(168, 85, 247, 0.28) !important;
+}
+
+.neon-border-purple:hover {
+  animation-duration: 1.8s !important;
+  box-shadow: 0 0 28px rgba(168, 85, 247, 0.5) !important;
+}
+
+.neon-border-amber {
+  border: 2px solid transparent !important;
+  background-clip: padding-box, border-box !important;
+  background-origin: padding-box, border-box !important;
+  background-image: 
+    linear-gradient(to bottom, #171717, #171717),
+    conic-gradient(from var(--neon-angle), transparent 0 240deg, rgba(217,119,6,0.2) 265deg, rgba(245,158,11,0.7) 295deg, rgba(251,191,36,1) 330deg, #fef08a 350deg, #fffbeb 358deg, transparent 360deg) !important;
+  animation: neon-angle-spin 3.5s linear infinite !important;
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.28) !important;
+}
+
+.neon-border-amber:hover {
+  animation-duration: 1.8s !important;
+  box-shadow: 0 0 28px rgba(245, 158, 11, 0.5) !important;
+}
+
+.neon-border-fuchsia {
+  border: 2px solid transparent !important;
+  background-clip: padding-box, border-box !important;
+  background-origin: padding-box, border-box !important;
+  background-image: 
+    linear-gradient(to bottom, #171717, #171717),
+    conic-gradient(from var(--neon-angle), transparent 0 240deg, rgba(192,38,211,0.2) 265deg, rgba(217,70,239,0.7) 295deg, rgba(232,121,249,1) 330deg, #f5d0fe 350deg, #fdf4ff 358deg, transparent 360deg) !important;
+  animation: neon-angle-spin 3.5s linear infinite !important;
+  box-shadow: 0 0 18px rgba(217, 70, 239, 0.28) !important;
+}
+
+.neon-border-fuchsia:hover {
+  animation-duration: 1.8s !important;
+  box-shadow: 0 0 28px rgba(217, 70, 239, 0.5) !important;
+}
+
+.neon-border-indigo {
+  border: 2px solid transparent !important;
+  background-clip: padding-box, border-box !important;
+  background-origin: padding-box, border-box !important;
+  background-image: 
+    linear-gradient(to bottom, #171717, #171717),
+    conic-gradient(from var(--neon-angle), transparent 0 240deg, rgba(79,70,229,0.2) 265deg, rgba(99,102,241,0.7) 295deg, rgba(129,140,248,1) 330deg, #e0e7ff 350deg, #eef2ff 358deg, transparent 360deg) !important;
+  animation: neon-angle-spin 3.5s linear infinite !important;
+  box-shadow: 0 0 18px rgba(99, 102, 241, 0.28) !important;
+}
+
+.neon-border-indigo:hover {
+  animation-duration: 1.8s !important;
+  box-shadow: 0 0 28px rgba(99, 102, 241, 0.5) !important;
+}
+
+/* ============================================================ */
+/* SYSTEM-WIDE AUTOMATIC RUNNING NEON BORDERS                   */
+/* Applies to all major panels, dialogs, drawers, and tables     */
+/* ============================================================ */
+
+/* 1. All Modal Dialog Windows */
+.fixed.inset-0 > div[class*="bg-neutral-900"],
+.fixed.inset-0 > div[class*="bg-neutral-950"] {
+  border: 2px solid transparent !important;
+  background-clip: padding-box, border-box !important;
+  background-origin: padding-box, border-box !important;
+  background-image: 
+    linear-gradient(to bottom, #171717, #171717),
+    conic-gradient(from var(--neon-angle), transparent 0 240deg, rgba(5,150,105,0.2) 265deg, rgba(16,185,129,0.7) 295deg, rgba(52,211,153,1) 330deg, #a7f3d0 350deg, #ecfdf5 358deg, transparent 360deg) !important;
+  animation: neon-angle-spin 3.5s linear infinite !important;
+  box-shadow: 0 0 25px rgba(16, 185, 129, 0.35) !important;
+}
+
+/* 2. Side Drawers (e.g. Instant Duty Logger / Central Station Hub) */
+.fixed.inset-y-0.right-0 {
+  border-left: 2px solid transparent !important;
+  background-clip: padding-box, border-box !important;
+  background-origin: padding-box, border-box !important;
+  background-image: 
+    linear-gradient(to bottom, #171717, #171717),
+    conic-gradient(from var(--neon-angle), transparent 0 240deg, rgba(5,150,105,0.2) 265deg, rgba(16,185,129,0.7) 295deg, rgba(52,211,153,1) 330deg, #a7f3d0 350deg, #ecfdf5 358deg, transparent 360deg) !important;
+  animation: neon-angle-spin 3.5s linear infinite !important;
+  box-shadow: -4px 0 25px rgba(16, 185, 129, 0.25) !important;
+}
+
+/* 3. All Table Containers across Logs, Roster, Reports, and Admin Logs */
+.overflow-x-auto.rounded-2xl.border {
+  border: 2px solid transparent !important;
+  background-clip: padding-box, border-box !important;
+  background-origin: padding-box, border-box !important;
+  background-image: 
+    linear-gradient(to bottom, #171717, #171717),
+    conic-gradient(from var(--neon-angle), transparent 0 240deg, rgba(5,150,105,0.2) 265deg, rgba(16,185,129,0.7) 295deg, rgba(52,211,153,1) 330deg, #a7f3d0 350deg, #ecfdf5 358deg, transparent 360deg) !important;
+  animation: neon-angle-spin 4s linear infinite !important;
+  box-shadow: 0 0 20px rgba(16, 185, 129, 0.2) !important;
+}
+
+.overflow-x-auto.rounded-2xl.border:hover {
+  animation-duration: 2s !important;
+  box-shadow: 0 0 28px rgba(16, 185, 129, 0.35) !important;
+}
+
+/* 4. Filter Bars & Search Panels across tabs */
+div[class*="rounded-2xl"][class*="bg-neutral-900"][class*="border border-neutral-800"]:not([class*="aspect-square"]) {
+  border: 1.5px solid transparent !important;
+  background-clip: padding-box, border-box !important;
+  background-origin: padding-box, border-box !important;
+  background-image: 
+    linear-gradient(to bottom, #171717, #171717),
+    conic-gradient(from var(--neon-angle), transparent 0 240deg, rgba(5,150,105,0.2) 265deg, rgba(16,185,129,0.7) 295deg, rgba(52,211,153,1) 330deg, #a7f3d0 350deg, #ecfdf5 358deg, transparent 360deg) !important;
+  animation: neon-angle-spin 4s linear infinite !important;
+  box-shadow: 0 0 16px rgba(16, 185, 129, 0.18) !important;
+}
+
+div[class*="rounded-2xl"][class*="bg-neutral-900"][class*="border border-neutral-800"]:not([class*="aspect-square"]):hover {
+  animation-duration: 2s !important;
+  box-shadow: 0 0 24px rgba(16, 185, 129, 0.35) !important;
+}
+
+/* 5. Analytics Charts and Major Section Cards */
+div[class*="rounded-3xl"][class*="bg-neutral-900"][class*="border border-neutral-800"] {
+  border: 2px solid transparent !important;
+  background-clip: padding-box, border-box !important;
+  background-origin: padding-box, border-box !important;
+  background-image: 
+    linear-gradient(to bottom, #171717, #171717),
+    conic-gradient(from var(--neon-angle), transparent 0 240deg, rgba(5,150,105,0.2) 265deg, rgba(16,185,129,0.7) 295deg, rgba(52,211,153,1) 330deg, #a7f3d0 350deg, #ecfdf5 358deg, transparent 360deg) !important;
+  animation: neon-angle-spin 4s linear infinite !important;
+  box-shadow: 0 0 20px rgba(16, 185, 129, 0.22) !important;
+}
+
+div[class*="rounded-3xl"][class*="bg-neutral-900"][class*="border border-neutral-800"]:hover {
+  animation-duration: 2s !important;
+  box-shadow: 0 0 30px rgba(16, 185, 129, 0.42) !important;
+}
+
+/* 6. Running Neon Bottom Border on Sticky Top Headers */
+header[class*="border-b"] {
+  border-bottom: 2px solid transparent !important;
+  background-clip: padding-box, border-box !important;
+  background-origin: padding-box, border-box !important;
+  background-image: 
+    linear-gradient(to bottom, rgba(10, 10, 10, 0.95), rgba(10, 10, 10, 0.95)),
+    conic-gradient(from var(--neon-angle), transparent 0 240deg, rgba(5,150,105,0.2) 265deg, rgba(16,185,129,0.7) 295deg, rgba(52,211,153,1) 330deg, #a7f3d0 350deg, #ecfdf5 358deg, transparent 360deg) !important;
+  animation: neon-angle-spin 3.5s linear infinite !important;
+  box-shadow: 0 4px 16px rgba(16, 185, 129, 0.2) !important;
+}
+
+/* 7. Running Neon Top Border on Kiosk Bottom Footer */
+footer[class*="border-t"] {
+  border-top: 2px solid transparent !important;
+  background-clip: padding-box, border-box !important;
+  background-origin: padding-box, border-box !important;
+  background-image: 
+    linear-gradient(to bottom, rgba(10, 10, 10, 0.95), rgba(10, 10, 10, 0.95)),
+    conic-gradient(from var(--neon-angle), transparent 0 240deg, rgba(5,150,105,0.2) 265deg, rgba(16,185,129,0.7) 295deg, rgba(52,211,153,1) 330deg, #a7f3d0 350deg, #ecfdf5 358deg, transparent 360deg) !important;
+  animation: neon-angle-spin 3.5s linear infinite !important;
+  box-shadow: 0 -4px 16px rgba(16, 185, 129, 0.2) !important;
 }

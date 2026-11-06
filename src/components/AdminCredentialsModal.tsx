@@ -144,7 +144,7 @@ export const AdminCredentialsModal: React.FC<AdminCredentialsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-      <div className="w-full max-w-lg bg-neutral-900 border border-neutral-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col font-sans max-h-[92vh]">
+      <div className="w-full max-w-lg bg-neutral-900 neon-border-purple rounded-2xl shadow-2xl overflow-hidden flex flex-col font-sans max-h-[92vh]">
         {/* Header */}
         <div className="flex items-center justify-between p-5 border-b border-neutral-800 bg-neutral-950/60">
           <div className="flex items-center gap-3">

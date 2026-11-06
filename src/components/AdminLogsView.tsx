@@ -660,7 +660,7 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
       {/* Log Inspection Drawer / Modal */}
       {selectedLog && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-150">
-          <div className="bg-neutral-900 border border-neutral-800 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col my-6 font-mono text-xs">
+          <div className="bg-neutral-900 neon-border-purple rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col my-6 font-mono text-xs">
             {/* Header */}
             <div className="p-6 border-b border-neutral-800 flex items-center justify-between bg-neutral-950/70">
               <div className="flex items-center gap-3">
@@ -825,7 +825,7 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
       {/* Clear Logs Confirmation Modal */}
       {showClearConfirm && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-6 max-w-md w-full shadow-2xl font-mono text-xs space-y-4">
+          <div className="bg-neutral-900 neon-border-amber rounded-3xl p-6 max-w-md w-full shadow-2xl font-mono text-xs space-y-4">
             <div className="w-10 h-10 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-400 flex items-center justify-center">
               <AlertTriangle className="w-5 h-5" />
             </div>

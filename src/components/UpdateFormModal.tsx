@@ -98,7 +98,7 @@ export const UpdateFormModal: React.FC<UpdateFormModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-150">
-      <div className="bg-neutral-900 border border-neutral-800 rounded-3xl w-full max-w-xl overflow-hidden shadow-2xl flex flex-col my-8">
+      <div className="bg-neutral-900 neon-border-fuchsia rounded-3xl w-full max-w-xl overflow-hidden shadow-2xl flex flex-col my-8">
         {/* Header */}
         <div className="p-6 border-b border-neutral-800 flex items-center justify-between bg-neutral-950/60">
           <div className="flex items-center gap-3">
