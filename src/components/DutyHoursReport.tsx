@@ -37,6 +37,7 @@ import { AttendanceLog, Scholar, ScholarDutySummary } from '../types';
 import { DutyGoalModal } from './DutyGoalModal';
 import { VisualAnalyticsReport } from './VisualAnalyticsReport';
 import { ResetArchivedHoursModal } from './ResetArchivedHoursModal';
+import { ArchivedHoursRepositoryModal } from './ArchivedHoursRepositoryModal';
 
 interface DutyHoursReportProps {
   scholars: Scholar[];
@@ -60,6 +61,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
   });
   const [showGoalModal, setShowGoalModal] = useState<boolean>(false);
   const [showArchiveResetModal, setShowArchiveResetModal] = useState<boolean>(false);
+  const [showArchivedRepositoryModal, setShowArchivedRepositoryModal] = useState<boolean>(false);
   const [targetScholarForReset, setTargetScholarForReset] = useState<string | null>(null);
   const [includeArchivedHours, setIncludeArchivedHours] = useState<boolean>(false);
   const [selectedScholarSummary, setSelectedScholarSummary] = useState<ScholarDutySummary | null>(null);
@@ -233,6 +235,17 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           >
             <Archive className="w-3.5 h-3.5 text-amber-400" />
             <span>Archive / Reset Duty Hours</span>
+          </button>
+
+          {/* Admin: View All Archived Hours Per Person (Start Date, Last Date, Shift History) */}
+          <button
+            type="button"
+            onClick={() => setShowArchivedRepositoryModal(true)}
+            className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-amber-300 hover:text-amber-200 border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+            title="View all archived hours per person with first start date and last date of duty"
+          >
+            <Clock className="w-3.5 h-3.5 text-amber-400" />
+            <span>View Archived Hours</span>
           </button>
 
           {/* Primary Action: Export Organized PDF Report */}
@@ -1077,6 +1090,27 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           }}
           onSuccess={() => {
             setSelectedScholarSummary(null);
+          }}
+          onViewArchivedRepository={(scholarId) => {
+            setShowArchiveResetModal(false);
+            setShowArchivedRepositoryModal(true);
+          }}
+        />
+      )}
+
+      {/* ======================================================== */}
+      {/* ARCHIVED HOURS REPOSITORY MODAL (PER PERSON VIEW)       */}
+      {/* ======================================================== */}
+      {showArchivedRepositoryModal && (
+        <ArchivedHoursRepositoryModal
+          scholars={scholars}
+          onClose={() => setShowArchivedRepositoryModal(false)}
+          onRestoreSuccess={() => {
+            setSelectedScholarSummary(null);
+          }}
+          onOpenArchiveModal={(scholarId) => {
+            setTargetScholarForReset(scholarId || null);
+            setShowArchiveResetModal(true);
           }}
         />
       )}

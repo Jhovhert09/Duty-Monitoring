@@ -7,7 +7,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { cleanObjectForFirestore, db } from '../firebase';
-import { AttendanceFilter, AttendanceLog, DailyScholarDutyTotal, DutyAction, ScanResult, Scholar, ScholarDutySession, ScholarDutySummary } from '../types';
+import { AttendanceFilter, AttendanceLog, DailyScholarDutyTotal, DutyAction, ScanResult, Scholar, ScholarDutySession, ScholarDutySummary, ScholarArchivedDutySummary, ScholarArchivedBatch } from '../types';
 import { rosterService } from './rosterService';
 import { settingsService } from './settingsService';
 
@@ -1193,6 +1193,171 @@ class AttendanceService {
       archivedMinutes,
       archivedHoursDisplay,
     };
+  }
+
+  /**
+   * Computes archived duty summaries broken down per person, including:
+   * - Earliest start date of duty
+   * - Most recent / last date of duty
+   * - Total archived hours and shift counts
+   * - Sub-batches grouped by archive rollover with distinct start & last dates
+   * - Full list of itemized archived shift sessions
+   */
+  public getArchivedDutySummariesPerPerson(scholarsList?: Scholar[]): ScholarArchivedDutySummary[] {
+    const scholars = scholarsList || rosterService.getScholars();
+    const archivedLogs = this.logs.filter((l) => !!l.isArchived);
+
+    // Group archived logs by scholarId
+    const scholarMap = new Map<string, Scholar>();
+    scholars.forEach((s) => scholarMap.set(s.id, s));
+
+    const scholarArchivedMap = new Map<string, AttendanceLog[]>();
+    archivedLogs.forEach((log) => {
+      if (!scholarArchivedMap.has(log.scholarId)) {
+        scholarArchivedMap.set(log.scholarId, []);
+      }
+      scholarArchivedMap.get(log.scholarId)!.push(log);
+    });
+
+    const results: ScholarArchivedDutySummary[] = [];
+
+    scholarArchivedMap.forEach((logs, scholarId) => {
+      const scholar = scholarMap.get(scholarId);
+      const studentId = scholar?.studentId || logs[0]?.studentId || scholarId;
+      const name = scholar?.name || logs[0]?.scholarName || 'Scholar';
+      const program = scholar?.program || logs[0]?.program || 'OSC Duty Scholar';
+      const affiliationType = scholar?.affiliationType || logs[0]?.affiliationType || 'Scholar';
+      const photoUrl = scholar?.photoUrl || logs[0]?.photoUrl;
+      const confidential = scholar?.confidential;
+
+      // Sort logs chronologically
+      logs.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+
+      // Extract all unique dates to find earliest start date and latest/last date of duty
+      const dates = logs.map((l) => l.date).filter(Boolean).sort();
+      const startDate = dates.length > 0 ? dates[0] : '—';
+      const lastDate = dates.length > 0 ? dates[dates.length - 1] : '—';
+
+      // Group into batches
+      const batchMap = new Map<string, AttendanceLog[]>();
+      logs.forEach((log) => {
+        const bId = log.archiveBatchId || 'LEGACY_ARCHIVE';
+        if (!batchMap.has(bId)) {
+          batchMap.set(bId, []);
+        }
+        batchMap.get(bId)!.push(log);
+      });
+
+      const batches: ScholarArchivedBatch[] = [];
+      const allSessions: ScholarDutySession[] = [];
+      let totalArchivedMinutes = 0;
+
+      batchMap.forEach((bLogs, batchId) => {
+        bLogs.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+        const bDates = bLogs.map((l) => l.date).filter(Boolean).sort();
+        const bStart = bDates.length > 0 ? bDates[0] : '—';
+        const bLast = bDates.length > 0 ? bDates[bDates.length - 1] : '—';
+        const archivedAt = bLogs[0]?.archivedAt || bLogs[0]?.timestamp || new Date().toISOString();
+        const archivedReason = bLogs[0]?.archivedReason || 'Semester Rollover';
+
+        let batchMinutes = 0;
+        const batchSessions: ScholarDutySession[] = [];
+
+        // Build sessions pairing
+        let currentPendingIn: AttendanceLog | null = null;
+        for (const log of bLogs) {
+          if (log.action === 'TIME IN') {
+            currentPendingIn = log;
+          } else if (log.action === 'TIME OUT') {
+            let duration = log.durationMinutes || 0;
+            let durationDisplay = log.durationDisplay || '';
+            let lunchDeducted = log.lunchDeductedMinutes || 0;
+            let timeIn = log.timeIn || '';
+            let timeOut = log.timeOut || log.timeDisplay;
+
+            if (currentPendingIn) {
+              const inDisp = currentPendingIn.timeIn || currentPendingIn.timeDisplay;
+              const outDisp = log.timeOut || log.timeDisplay;
+              const calc = calculateDutyDuration(currentPendingIn.timestamp, log.timestamp, inDisp, outDisp);
+              duration = calc.minutes;
+              durationDisplay = calc.display;
+              lunchDeducted = calc.lunchDeductedMinutes;
+              timeIn = inDisp;
+              timeOut = outDisp;
+            } else {
+              const times = this.getLogTimeDetails(log);
+              timeIn = times.timeIn;
+              timeOut = times.timeOut || log.timeDisplay;
+              duration = times.durationMinutes;
+              durationDisplay = times.durationDisplay;
+              lunchDeducted = times.lunchDeductedMinutes;
+            }
+
+            batchMinutes += duration;
+            totalArchivedMinutes += duration;
+
+            const sess: ScholarDutySession = {
+              logId: log.id,
+              date: log.date,
+              timeIn: timeIn || '08:00:00 AM',
+              timeOut: timeOut || '—',
+              durationMinutes: duration,
+              durationDisplay: durationDisplay || `${Math.floor(duration / 60)}h ${duration % 60}m`,
+              lunchDeductedMinutes: lunchDeducted,
+              method: log.method,
+              notes: log.notes,
+            };
+
+            batchSessions.unshift(sess);
+            allSessions.unshift(sess);
+            currentPendingIn = null;
+          }
+        }
+
+        const bH = Math.floor(batchMinutes / 60);
+        const bM = batchMinutes % 60;
+        const bHoursDisplay = bH > 0 ? `${bH}h ${bM}m` : `${bM}m`;
+
+        batches.push({
+          batchId,
+          archivedAt,
+          archivedReason,
+          startDate: bStart,
+          lastDate: bLast,
+          shiftsCount: batchSessions.length,
+          totalMinutes: batchMinutes,
+          totalHoursDisplay: bHoursDisplay,
+          sessions: batchSessions,
+        });
+      });
+
+      // Sort batches with most recently archived first
+      batches.sort((a, b) => new Date(b.archivedAt).getTime() - new Date(a.archivedAt).getTime());
+
+      const totH = Math.floor(totalArchivedMinutes / 60);
+      const totM = totalArchivedMinutes % 60;
+      const totalArchivedHoursDisplay = totH > 0 ? `${totH}h ${totM}m` : `${totM}m`;
+
+      results.push({
+        scholarId,
+        studentId,
+        name,
+        program,
+        affiliationType,
+        photoUrl,
+        confidential,
+        startDate,
+        lastDate,
+        totalArchivedMinutes,
+        totalArchivedHoursDisplay,
+        totalArchivedShiftsCount: allSessions.length,
+        batches,
+        allSessions,
+      });
+    });
+
+    // Sort scholars by name or highest archived hours
+    return results.sort((a, b) => b.totalArchivedMinutes - a.totalArchivedMinutes);
   }
 
   /**

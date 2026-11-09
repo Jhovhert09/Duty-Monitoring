@@ -116,6 +116,35 @@ export interface ScholarDutySummary {
   sessions: ScholarDutySession[];
 }
 
+export interface ScholarArchivedBatch {
+  batchId: string;
+  archivedAt: string;
+  archivedReason: string;
+  startDate: string; // First duty date in this archived batch
+  lastDate: string;  // Most recent duty date in this archived batch
+  shiftsCount: number;
+  totalMinutes: number;
+  totalHoursDisplay: string;
+  sessions: ScholarDutySession[];
+}
+
+export interface ScholarArchivedDutySummary {
+  scholarId: string;
+  studentId: string;
+  name: string;
+  program: string;
+  affiliationType?: AffiliationType;
+  photoUrl?: string;
+  confidential?: boolean;
+  startDate: string; // Earliest duty date among all archived records
+  lastDate: string;  // Most recent duty date among all archived records
+  totalArchivedMinutes: number;
+  totalArchivedHoursDisplay: string;
+  totalArchivedShiftsCount: number;
+  batches: ScholarArchivedBatch[];
+  allSessions: ScholarDutySession[];
+}
+
 export interface DailyScholarDutyTotal {
   scholarId: string;
   studentId: string;

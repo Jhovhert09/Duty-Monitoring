@@ -24,6 +24,7 @@ interface ResetArchivedHoursModalProps {
   initialScholarId?: string | null;
   onClose: () => void;
   onSuccess?: () => void;
+  onViewArchivedRepository?: (scholarId?: string) => void;
 }
 
 export const ResetArchivedHoursModal: React.FC<ResetArchivedHoursModalProps> = ({
@@ -31,6 +32,7 @@ export const ResetArchivedHoursModal: React.FC<ResetArchivedHoursModalProps> = (
   initialScholarId = null,
   onClose,
   onSuccess,
+  onViewArchivedRepository,
 }) => {
   const [targetScope, setTargetScope] = useState<'all' | 'specific'>(
     initialScholarId ? 'specific' : 'all'
@@ -390,6 +392,20 @@ export const ResetArchivedHoursModal: React.FC<ResetArchivedHoursModalProps> = (
                   <span className="text-purple-300 font-bold">
                     {archivedStats.archivedHoursDisplay} ({archivedStats.archivedLogsCount} records)
                   </span>
+                  {onViewArchivedRepository && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onViewArchivedRepository(targetScope === 'specific' ? selectedScholarId : undefined);
+                      }}
+                      className="text-[10px] text-amber-400 hover:text-amber-300 underline font-semibold flex items-center gap-1 cursor-pointer"
+                      title="View all archived records with start and last duty dates"
+                    >
+                      <Archive className="w-3 h-3" />
+                      View Repository
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={handleRestore}

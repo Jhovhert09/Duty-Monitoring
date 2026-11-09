@@ -22,8 +22,9 @@ export const INITIAL_SYSTEM_ITEMS: SystemUpdateItem[] = [
     summary:
       'Added comprehensive capability to archive or reset existing duty hours to start a fresh duty hours cycle at 0h for all scholars or individual students, with safe semester archiving, 1-click restore, and audit logging.',
     details: [
-      'Dual Operation Modes: Safe Archiving (recommended for semester rollovers to start at 0h while keeping historical shift transcripts accessible) and Permanent Reset (destructive wipe).',
-      'Flexible Scope: Choose between system-wide rollover across all duty scholars or targeting an individual scholar.',
+      'Per-Person Archive Control: Archive duty hours individually per student or across all registered scholars in one click.',
+      'Archived Duty Hours Repository: View all archived duty hours per person with first start date of duty, last/most recent date of duty, total archived hours, and shift counts.',
+      'Itemized Shift Transcripts: Inspect all individual archived shifts and download official clearance transcript PDFs for past semesters.',
       'One-Click Restore: Easily restore previously archived duty hours back into active duty calculations if archived by mistake.',
       'Accessible across Admin Portal: Quick action in the top toolbar, dedicated action button on Duty Hours Report, inside the scholar shift breakdown modal, and on individual scholar roster cards.',
       'Active vs Archived View Toggle: Instantly toggle "Include Archived" in reports to view combined active + archived records or current semester baseline.',

@@ -79,6 +79,7 @@ import { SystemSettingsModal } from './SystemSettingsModal';
 import { SystemUpdatesView } from './SystemUpdatesView';
 import { VisualAnalyticsReport } from './VisualAnalyticsReport';
 import { ResetArchivedHoursModal } from './ResetArchivedHoursModal';
+import { ArchivedHoursRepositoryModal } from './ArchivedHoursRepositoryModal';
 
 interface AdminPortalProps {
   onBackToScanner: () => void;
@@ -136,6 +137,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const [showDutyGoalModal, setShowDutyGoalModal] = useState<boolean>(false);
   const [showSystemSettingsModal, setShowSystemSettingsModal] = useState<boolean>(false);
   const [showArchiveResetModal, setShowArchiveResetModal] = useState<boolean>(false);
+  const [showArchivedRepositoryModal, setShowArchivedRepositoryModal] = useState<boolean>(false);
   const [targetScholarForReset, setTargetScholarForReset] = useState<string | null>(null);
   const [currentDutyGoal, setCurrentDutyGoal] = useState<number>(() => {
     return settingsService.getSettings().defaultGoalHours || 50;
@@ -826,6 +828,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
           >
             <Archive className="w-3.5 h-3.5 text-amber-400" />
             <span>Archive / Reset Hours</span>
+          </button>
+
+          {/* View Archived Hours Repository Button */}
+          <button
+            type="button"
+            onClick={() => setShowArchivedRepositoryModal(true)}
+            className="px-3.5 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-amber-300 hover:text-amber-200 border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+            title="View all archived duty hours per person with first start date and last date of duty"
+          >
+            <Clock className="w-3.5 h-3.5 text-amber-400" />
+            <span>View Archived Hours</span>
           </button>
 
           {/* Universal Running Neon Toggle */}
@@ -3256,6 +3269,27 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
             setLogs(attendanceService.filterLogs(filter));
             setRosterActionNotice('Duty hours successfully updated!');
             setTimeout(() => setRosterActionNotice(null), 4000);
+          }}
+          onViewArchivedRepository={(scholarId) => {
+            setShowArchiveResetModal(false);
+            setShowArchivedRepositoryModal(true);
+          }}
+        />
+      )}
+
+      {/* Archived Duty Hours Repository Modal (Per Person) */}
+      {showArchivedRepositoryModal && (
+        <ArchivedHoursRepositoryModal
+          scholars={scholars}
+          onClose={() => setShowArchivedRepositoryModal(false)}
+          onRestoreSuccess={() => {
+            setLogs(attendanceService.filterLogs(filter));
+            setRosterActionNotice('Archived duty hours restored back to active duty calculation!');
+            setTimeout(() => setRosterActionNotice(null), 4000);
+          }}
+          onOpenArchiveModal={(scholarId) => {
+            setTargetScholarForReset(scholarId || null);
+            setShowArchiveResetModal(true);
           }}
         />
       )}
