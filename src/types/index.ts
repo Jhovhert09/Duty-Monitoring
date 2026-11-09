@@ -54,6 +54,10 @@ export interface AttendanceLog {
   lunchDeductedMinutes?: number; // minutes deducted for 12PM-1PM lunch break
   method: 'QR_SCAN' | 'MANUAL_ENTRY' | 'ADMIN_OVERRIDE';
   notes?: string;
+  isArchived?: boolean; // When true, shift hours are archived to allow fresh duty hours accumulation
+  archivedAt?: string; // ISO timestamp of archiving/reset
+  archivedReason?: string; // Administrative reason (e.g., "Term/Semester Reset", "Academic Year Rollover")
+  archiveBatchId?: string; // Batch identifier for multi-record or system-wide duty hours archiving
 }
 
 export interface ScanResult {
@@ -219,7 +223,10 @@ export type AdminActionType =
   | 'ATTENDANCE_LOG_DELETED'
   | 'SYSTEM_SETTINGS_UPDATED'
   | 'REPORT_EXPORTED'
-  | 'SECURITY_LOCKOUT_TRIGGERED';
+  | 'SECURITY_LOCKOUT_TRIGGERED'
+  | 'DUTY_HOURS_ARCHIVED'
+  | 'DUTY_HOURS_RESET'
+  | 'DUTY_HOURS_RESTORED';
 
 export interface AdminLogDevice {
   deviceType: 'Desktop' | 'Laptop' | 'Tablet' | 'Mobile';

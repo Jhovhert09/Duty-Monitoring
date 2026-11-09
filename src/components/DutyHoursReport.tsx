@@ -25,6 +25,8 @@ import {
   ShieldCheck,
   BarChart3,
   Zap,
+  Archive,
+  RefreshCw,
 } from 'lucide-react';
 import { RunningNeonCard } from './RunningNeonCard';
 import { attendanceService, formatDateDisplay } from '../services/attendanceService';
@@ -34,6 +36,7 @@ import { maskStudentId } from '../utils/privacyHelper';
 import { AttendanceLog, Scholar, ScholarDutySummary } from '../types';
 import { DutyGoalModal } from './DutyGoalModal';
 import { VisualAnalyticsReport } from './VisualAnalyticsReport';
+import { ResetArchivedHoursModal } from './ResetArchivedHoursModal';
 
 interface DutyHoursReportProps {
   scholars: Scholar[];
@@ -56,6 +59,9 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
     return settingsService.getSettings().defaultGoalHours || 50;
   });
   const [showGoalModal, setShowGoalModal] = useState<boolean>(false);
+  const [showArchiveResetModal, setShowArchiveResetModal] = useState<boolean>(false);
+  const [targetScholarForReset, setTargetScholarForReset] = useState<string | null>(null);
+  const [includeArchivedHours, setIncludeArchivedHours] = useState<boolean>(false);
   const [selectedScholarSummary, setSelectedScholarSummary] = useState<ScholarDutySummary | null>(null);
   const [sortBy, setSortBy] = useState<'hours' | 'shifts' | 'name'>('hours');
   const [includeHidden, setIncludeHidden] = useState<boolean>(false);
@@ -80,7 +86,8 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
     displayScholars,
     period,
     customStart,
-    customEnd
+    customEnd,
+    includeArchivedHours
   );
 
   // Filter and Sort
@@ -212,6 +219,20 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           >
             <Target className="w-3.5 h-3.5 text-blue-400" />
             Adjust Duty Goal ({targetGoalHours}h)
+          </button>
+
+          {/* Admin: Archive or Reset Duty Hours to Restart New Hours Cycle */}
+          <button
+            type="button"
+            onClick={() => {
+              setTargetScholarForReset(null);
+              setShowArchiveResetModal(true);
+            }}
+            className="px-3.5 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+            title="Archive or reset existing duty hours to start a fresh duty hours cycle for all scholars or an individual student"
+          >
+            <Archive className="w-3.5 h-3.5 text-amber-400" />
+            <span>Archive / Reset Duty Hours</span>
           </button>
 
           {/* Primary Action: Export Organized PDF Report */}
@@ -491,6 +512,21 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
               <option value="name">Scholar Name</option>
             </select>
           </div>
+
+          {/* Toggle between Active-only duty hours and Archived duty hours */}
+          <button
+            type="button"
+            onClick={() => setIncludeArchivedHours((prev) => !prev)}
+            className={`px-2.5 py-1.5 rounded-xl text-xs font-mono transition-colors cursor-pointer flex items-center gap-1.5 ${
+              includeArchivedHours
+                ? 'bg-amber-600 text-neutral-950 font-bold shadow-sm'
+                : 'bg-neutral-950 text-neutral-400 hover:text-amber-300 border border-neutral-800'
+            }`}
+            title={includeArchivedHours ? 'Currently showing all active + archived duty hours' : 'Showing only current active duty cycle (click to include past archived duty hours)'}
+          >
+            <Archive className="w-3.5 h-3.5 text-amber-400" />
+            <span>{includeArchivedHours ? 'Include Archived: ON' : 'Archived: OFF'}</span>
+          </button>
 
           {hiddenCount > 0 && (
             <button
@@ -781,6 +817,20 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                             <span className="hidden lg:inline text-[10px]">PDF</span>
                           </button>
 
+                          {/* Per-scholar Archive/Reset button */}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setTargetScholarForReset(summary.scholarId);
+                              setShowArchiveResetModal(true);
+                            }}
+                            title={`Archive or reset duty hours for ${summary.name}`}
+                            className="p-1.5 rounded-lg bg-neutral-800 hover:bg-amber-950/60 text-neutral-400 hover:text-amber-300 border border-neutral-700/80 hover:border-amber-500/40 transition-colors cursor-pointer"
+                          >
+                            <Archive className="w-3.5 h-3.5 text-amber-400" />
+                          </button>
+
                           <button
                             type="button"
                             onClick={() => setSelectedScholarSummary(summary)}
@@ -962,20 +1012,35 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
 
             {/* Modal Footer */}
             <div className="p-4 border-t border-neutral-800 bg-neutral-950/70 flex flex-wrap items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  pdfReportService.generateScholarIndividualReportPDF(
-                    selectedScholarSummary,
-                    period,
-                    targetGoalHours
-                  );
-                }}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-2 transition-all cursor-pointer shadow-md"
-              >
-                <FileText className="w-4 h-4" />
-                Download Scholar Clearance Transcript (PDF)
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    pdfReportService.generateScholarIndividualReportPDF(
+                      selectedScholarSummary,
+                      period,
+                      targetGoalHours
+                    );
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-2 transition-all cursor-pointer shadow-md"
+                >
+                  <FileText className="w-4 h-4" />
+                  Download Scholar Clearance Transcript (PDF)
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTargetScholarForReset(selectedScholarSummary.scholarId);
+                    setShowArchiveResetModal(true);
+                  }}
+                  className="px-3 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                  title="Archive or reset this scholar's duty hours to start a fresh cycle"
+                >
+                  <Archive className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Archive/Reset Hours</span>
+                </button>
+              </div>
 
               <button
                 type="button"
@@ -996,6 +1061,23 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
         <DutyGoalModal
           onClose={() => setShowGoalModal(false)}
           onGoalUpdated={(newGoal) => setTargetGoalHours(newGoal)}
+        />
+      )}
+
+      {/* ======================================================== */}
+      {/* ARCHIVE / RESET DUTY HOURS MODAL                        */}
+      {/* ======================================================== */}
+      {showArchiveResetModal && (
+        <ResetArchivedHoursModal
+          scholars={scholars}
+          initialScholarId={targetScholarForReset}
+          onClose={() => {
+            setShowArchiveResetModal(false);
+            setTargetScholarForReset(null);
+          }}
+          onSuccess={() => {
+            setSelectedScholarSummary(null);
+          }}
         />
       )}
     </div>

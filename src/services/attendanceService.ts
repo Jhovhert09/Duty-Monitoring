@@ -4,6 +4,7 @@ import {
   doc,
   onSnapshot,
   setDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import { cleanObjectForFirestore, db } from '../firebase';
 import { AttendanceFilter, AttendanceLog, DailyScholarDutyTotal, DutyAction, ScanResult, Scholar, ScholarDutySession, ScholarDutySummary } from '../types';
@@ -1018,6 +1019,183 @@ class AttendanceService {
   }
 
   /**
+   * Archives duty hours for all scholars or an individual scholar.
+   * Marks matched logs as isArchived: true, removing them from active duty calculations
+   * while keeping full historical audit trail and transcripts intact.
+   */
+  public async archiveDutyHours(options: {
+    scholarId?: string; // If provided, archives only this scholar's duty hours; otherwise all scholars
+    reason?: string;
+    batchTitle?: string;
+  }): Promise<{ archivedCount: number; batchId: string }> {
+    const batchId = `ARCHIVE_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const nowIso = new Date().toISOString();
+    const reason = options.reason || 'Term/Semester Rollover - Restart on New Duty Hours';
+
+    let count = 0;
+    const targetIds: string[] = [];
+
+    this.logs = this.logs.map((log) => {
+      const matchesScholar = !options.scholarId || log.scholarId === options.scholarId;
+      if (matchesScholar && !log.isArchived) {
+        count++;
+        targetIds.push(log.id);
+        return {
+          ...log,
+          isArchived: true,
+          archivedAt: nowIso,
+          archivedReason: reason,
+          archiveBatchId: batchId,
+        };
+      }
+      return log;
+    });
+
+    this.persistLocal();
+    this.notifyListeners();
+
+    // Batch update to Firestore
+    try {
+      if (targetIds.length > 0) {
+        // Chunk writes into Firestore batches of max 400
+        const CHUNK_SIZE = 400;
+        for (let i = 0; i < targetIds.length; i += CHUNK_SIZE) {
+          const chunk = targetIds.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(db);
+          chunk.forEach((id) => {
+            const logDoc = this.logs.find((l) => l.id === id);
+            if (logDoc) {
+              const docRef = doc(db, COLLECTION_NAME, id);
+              batch.set(docRef, cleanObjectForFirestore(logDoc));
+            }
+          });
+          await batch.commit();
+        }
+      }
+    } catch (err) {
+      console.warn('Firestore batch archive duty hours warning:', err);
+    }
+
+    return { archivedCount: count, batchId };
+  }
+
+  /**
+   * Permanently resets and clears duty attendance logs for all scholars or an individual scholar.
+   */
+  public async resetDutyHours(options: {
+    scholarId?: string; // If provided, deletes only this scholar's logs; otherwise deletes all logs
+  }): Promise<{ deletedCount: number }> {
+    let deletedCount = 0;
+    const idsToDelete: string[] = [];
+
+    this.logs = this.logs.filter((log) => {
+      const matchesScholar = !options.scholarId || log.scholarId === options.scholarId;
+      if (matchesScholar) {
+        deletedCount++;
+        idsToDelete.push(log.id);
+        return false;
+      }
+      return true;
+    });
+
+    this.persistLocal();
+    this.notifyListeners();
+
+    // Batch delete from Firestore
+    try {
+      if (idsToDelete.length > 0) {
+        const CHUNK_SIZE = 400;
+        for (let i = 0; i < idsToDelete.length; i += CHUNK_SIZE) {
+          const chunk = idsToDelete.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(db);
+          chunk.forEach((id) => {
+            batch.delete(doc(db, COLLECTION_NAME, id));
+          });
+          await batch.commit();
+        }
+      }
+    } catch (err) {
+      console.warn('Firestore reset duty hours delete warning:', err);
+    }
+
+    return { deletedCount };
+  }
+
+  /**
+   * Restores previously archived duty hours (e.g., if archived by mistake)
+   */
+  public async restoreArchivedDutyHours(options: {
+    scholarId?: string;
+    batchId?: string;
+  }): Promise<{ restoredCount: number }> {
+    let count = 0;
+    const targetIds: string[] = [];
+
+    this.logs = this.logs.map((log) => {
+      const matchesScholar = !options.scholarId || log.scholarId === options.scholarId;
+      const matchesBatch = !options.batchId || log.archiveBatchId === options.batchId;
+      if (matchesScholar && matchesBatch && log.isArchived) {
+        count++;
+        targetIds.push(log.id);
+        const { isArchived, archivedAt, archivedReason, archiveBatchId, ...rest } = log;
+        return rest as AttendanceLog;
+      }
+      return log;
+    });
+
+    this.persistLocal();
+    this.notifyListeners();
+
+    try {
+      if (targetIds.length > 0) {
+        const CHUNK_SIZE = 400;
+        for (let i = 0; i < targetIds.length; i += CHUNK_SIZE) {
+          const chunk = targetIds.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(db);
+          chunk.forEach((id) => {
+            const logDoc = this.logs.find((l) => l.id === id);
+            if (logDoc) {
+              const docRef = doc(db, COLLECTION_NAME, id);
+              batch.set(docRef, cleanObjectForFirestore(logDoc));
+            }
+          });
+          await batch.commit();
+        }
+      }
+    } catch (err) {
+      console.warn('Firestore restore archived duty hours warning:', err);
+    }
+
+    return { restoredCount: count };
+  }
+
+  /**
+   * Retrieves summary counts of archived duty hours
+   */
+  public getArchivedDutyStats(scholarId?: string): {
+    archivedLogsCount: number;
+    archivedMinutes: number;
+    archivedHoursDisplay: string;
+  } {
+    const archivedLogs = this.logs.filter((l) => {
+      if (!l.isArchived) return false;
+      if (scholarId && l.scholarId !== scholarId) return false;
+      return true;
+    });
+
+    const archivedMinutes = archivedLogs.reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
+    const h = Math.floor(archivedMinutes / 60);
+    const m = archivedMinutes % 60;
+    const archivedHoursDisplay = h > 0 ? `${h}h ${m}m` : `${m}m`;
+
+    return {
+      archivedLogsCount: archivedLogs.length,
+      archivedMinutes,
+      archivedHoursDisplay,
+    };
+  }
+
+  /**
    * Resolves exact Time In, Time Out, and Duration details for any attendance log.
    * Guarantees that if start and end are known, or if log method is manual,
    * durationMinutes and durationDisplay are accurately computed with 12PM-1PM lunch excluded.
@@ -1242,7 +1420,8 @@ class AttendanceService {
     scholars: Scholar[],
     period: 'all' | 'today' | 'this-week' | 'this-month' | 'custom' = 'all',
     customStart?: string,
-    customEnd?: string
+    customEnd?: string,
+    includeArchived = false
   ): ScholarDutySummary[] {
     const today = getTodayDateString();
     const currentMonth = today.substring(0, 7);
@@ -1252,6 +1431,8 @@ class AttendanceService {
     const weekAgoStr = weekAgoObj.toISOString().split('T')[0];
 
     const filteredLogs = this.logs.filter((log) => {
+      // Exclude archived/reset duty hours unless explicitly requested
+      if (!includeArchived && log.isArchived) return false;
       if (period === 'today') return log.date === today;
       if (period === 'this-week') return log.date >= weekAgoStr;
       if (period === 'this-month') return log.date.startsWith(currentMonth);
@@ -1376,10 +1557,12 @@ class AttendanceService {
    */
   public getDailyDutyTotals(
     scholarsList?: Scholar[],
-    logsList?: AttendanceLog[]
+    logsList?: AttendanceLog[],
+    includeArchived = false
   ): DailyScholarDutyTotal[] {
     const scholars = scholarsList || rosterService.getScholars();
-    const logs = logsList || this.getLogs();
+    const allLogs = logsList || this.getLogs();
+    const logs = includeArchived ? allLogs : allLogs.filter((l) => !l.isArchived);
 
     const scholarMap = new Map<string, Scholar>();
     scholars.forEach((s) => scholarMap.set(s.id, s));

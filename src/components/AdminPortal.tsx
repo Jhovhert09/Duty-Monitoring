@@ -78,6 +78,7 @@ import { ScholarQRModal } from './ScholarQRModal';
 import { SystemSettingsModal } from './SystemSettingsModal';
 import { SystemUpdatesView } from './SystemUpdatesView';
 import { VisualAnalyticsReport } from './VisualAnalyticsReport';
+import { ResetArchivedHoursModal } from './ResetArchivedHoursModal';
 
 interface AdminPortalProps {
   onBackToScanner: () => void;
@@ -134,6 +135,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const [showBatchPrint, setShowBatchPrint] = useState<boolean>(false);
   const [showDutyGoalModal, setShowDutyGoalModal] = useState<boolean>(false);
   const [showSystemSettingsModal, setShowSystemSettingsModal] = useState<boolean>(false);
+  const [showArchiveResetModal, setShowArchiveResetModal] = useState<boolean>(false);
+  const [targetScholarForReset, setTargetScholarForReset] = useState<string | null>(null);
   const [currentDutyGoal, setCurrentDutyGoal] = useState<number>(() => {
     return settingsService.getSettings().defaultGoalHours || 50;
   });
@@ -809,6 +812,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
           >
             <Target className="w-3.5 h-3.5 text-blue-400" />
             <span>Goal: {currentDutyGoal}h</span>
+          </button>
+
+          {/* Archive / Reset Duty Hours Button */}
+          <button
+            type="button"
+            onClick={() => {
+              setTargetScholarForReset(null);
+              setShowArchiveResetModal(true);
+            }}
+            className="px-3.5 py-1.5 rounded-xl bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+            title="Archive or reset existing duty hours to start a fresh duty hours cycle for all scholars or an individual student"
+          >
+            <Archive className="w-3.5 h-3.5 text-amber-400" />
+            <span>Archive / Reset Hours</span>
           </button>
 
           {/* Universal Running Neon Toggle */}
@@ -2782,6 +2799,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                   </button>
                                 )}
 
+                                {/* Archive or Reset Scholar Duty Hours */}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setTargetScholarForReset(scholar.id);
+                                    setShowArchiveResetModal(true);
+                                  }}
+                                  title={`Archive or reset duty hours for ${scholar.name} to restart on a new duty hours cycle`}
+                                  className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 cursor-pointer"
+                                >
+                                  <Archive className="w-3.5 h-3.5" />
+                                </button>
+
                                 {/* Edit */}
                                 <button
                                   type="button"
@@ -3074,6 +3105,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                 </button>
                               )}
 
+                              {/* Archive or Reset Scholar Duty Hours */}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTargetScholarForReset(scholar.id);
+                                  setShowArchiveResetModal(true);
+                                }}
+                                title={`Archive or reset duty hours for ${scholar.name} to restart on a new duty hours cycle`}
+                                className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 cursor-pointer"
+                              >
+                                <Archive className="w-3.5 h-3.5" />
+                              </button>
+
                               {/* Edit */}
                               <button
                                 type="button"
@@ -3195,6 +3239,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
           onSuccessNotice={(msg) => {
             setRosterActionNotice(msg);
             setTimeout(() => setRosterActionNotice(null), 4500);
+          }}
+        />
+      )}
+
+      {/* Archive or Reset Duty Hours Modal */}
+      {showArchiveResetModal && (
+        <ResetArchivedHoursModal
+          scholars={scholars}
+          initialScholarId={targetScholarForReset}
+          onClose={() => {
+            setShowArchiveResetModal(false);
+            setTargetScholarForReset(null);
+          }}
+          onSuccess={() => {
+            setLogs(attendanceService.filterLogs(filter));
+            setRosterActionNotice('Duty hours successfully updated!');
+            setTimeout(() => setRosterActionNotice(null), 4000);
           }}
         />
       )}

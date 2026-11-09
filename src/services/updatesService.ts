@@ -14,6 +14,31 @@ const LOCAL_STORAGE_KEY = 'osc_system_updates_cache_v1';
 
 export const INITIAL_SYSTEM_ITEMS: SystemUpdateItem[] = [
   {
+    id: 'upd-duty-hours-archive-reset',
+    title: 'Archive or Reset Duty Hours for New Semester Rollovers',
+    category: 'feature',
+    date: 'November 8, 2026',
+    version: 'v2.8',
+    summary:
+      'Added comprehensive capability to archive or reset existing duty hours to start a fresh duty hours cycle at 0h for all scholars or individual students, with safe semester archiving, 1-click restore, and audit logging.',
+    details: [
+      'Dual Operation Modes: Safe Archiving (recommended for semester rollovers to start at 0h while keeping historical shift transcripts accessible) and Permanent Reset (destructive wipe).',
+      'Flexible Scope: Choose between system-wide rollover across all duty scholars or targeting an individual scholar.',
+      'One-Click Restore: Easily restore previously archived duty hours back into active duty calculations if archived by mistake.',
+      'Accessible across Admin Portal: Quick action in the top toolbar, dedicated action button on Duty Hours Report, inside the scholar shift breakdown modal, and on individual scholar roster cards.',
+      'Active vs Archived View Toggle: Instantly toggle "Include Archived" in reports to view combined active + archived records or current semester baseline.',
+      'Security Confirmation & Audit Logging: Guarded with strict typing confirmation phrase and automatically recorded to Admin Security Audit Logs with device telemetry and location.',
+    ],
+    affectedAreas: [
+      'Attendance Service (/src/services/attendanceService.ts)',
+      'Archive & Reset Duty Hours Modal (/src/components/ResetArchivedHoursModal.tsx)',
+      'Duty Hours Report (/src/components/DutyHoursReport.tsx)',
+      'Admin Portal Top Bar & Scholar Cards (/src/components/AdminPortal.tsx)',
+      'Admin Audit Log Service (/src/services/adminLogService.ts)',
+      'Firestore Security Rules & Schema (/firebase-blueprint.json)',
+    ],
+  },
+  {
     id: 'upd-dynamic-system',
     title: 'Dynamic System Architecture & Real-Time Configurator',
     category: 'feature',

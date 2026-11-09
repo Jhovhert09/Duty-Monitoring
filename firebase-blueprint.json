@@ -159,6 +159,25 @@
           "type": "string",
           "description": "Optional notes or admin remarks",
           "maxLength": 512
+        },
+        "isArchived": {
+          "type": "boolean",
+          "description": "Whether log duty hours have been archived/reset"
+        },
+        "archivedAt": {
+          "type": "string",
+          "description": "ISO timestamp of duty hours archiving",
+          "maxLength": 64
+        },
+        "archivedReason": {
+          "type": "string",
+          "description": "Reason for duty hours archiving or reset",
+          "maxLength": 256
+        },
+        "archiveBatchId": {
+          "type": "string",
+          "description": "Batch ID grouping archived records for restore or reference",
+          "maxLength": 128
         }
       },
       "required": ["id", "scholarId", "studentId", "scholarName", "action", "timestamp", "date", "timeDisplay", "method"]
