@@ -152,10 +152,10 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md overflow-y-auto animate-in fade-in duration-150">
-      <div className="w-full max-w-5xl bg-neutral-900 neon-border-amber rounded-3xl shadow-2xl overflow-hidden flex flex-col font-sans my-4 max-h-[92vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-in fade-in duration-150">
+      <div className="w-full max-w-5xl bg-neutral-900 neon-border-amber rounded-3xl shadow-2xl overflow-hidden flex flex-col font-sans max-h-[92dvh]">
         {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-neutral-800 bg-neutral-950/80 flex items-center justify-between gap-4">
+        <div className="px-5 sm:px-6 py-4 border-b border-neutral-800 bg-neutral-950/80 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
               <Archive className="w-5 h-5" />

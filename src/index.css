@@ -247,3 +247,67 @@ footer[class*="border-t"] {
   animation: neon-angle-spin 3.5s linear infinite !important;
   box-shadow: 0 -4px 16px rgba(16, 185, 129, 0.2) !important;
 }
+
+/* ============================================================ */
+/* BROWSER ZOOM & VIEWPORT-ADAPTIVE RESPONSIVE SYSTEM           */
+/* Dynamically reacts to browser zoom %, viewport, and DPR      */
+/* ============================================================ */
+
+:root {
+  --zoom-container-max: min(95vw, 1380px);
+  --zoom-gutter-x: clamp(0.75rem, 1.8vw, 2rem);
+  --zoom-gutter-y: clamp(0.75rem, 1.5dvh, 1.5rem);
+  --zoom-section-gap: clamp(1rem, 1.4vw, 1.5rem);
+  --zoom-card-pad: 1rem;
+  --scanner-frame-size: clamp(260px, min(58dvh, 84vw), 600px);
+}
+
+html,
+body {
+  background-color: #0a0a0a;
+  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* Unified aligned container shared across header, sub-header, and main content */
+.zoom-container {
+  width: 100%;
+  max-width: var(--zoom-container-max);
+  margin-inline: auto;
+  padding-inline: var(--zoom-gutter-x);
+}
+
+/* Auto-scaling card grid for Scholar Roster (1 col at 200% zoom -> 4-5 cols at 50% zoom) */
+.zoom-roster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: var(--zoom-section-gap);
+}
+
+/* Auto-scaling grid for Batch Badges screen preview */
+.zoom-badges-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+  gap: var(--zoom-section-gap);
+}
+
+/* Hide noisy scrollbars on horizontal pill strips while keeping touch/wheel scrolling */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Zoomed-out refinements (50% - 80% browser zoom / ultra-wide canvas) */
+html[data-zoom-tier="zoomed-out"] main {
+  font-size: 0.96rem;
+}
+
+/* Zoomed-in & Compact refinements (125% - 200%+ browser zoom) */
+html[data-zoom-tier="compact"] .zoom-compact-hide {
+  display: none;
+}
+

@@ -172,12 +172,12 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
   };
 
   return (
-    <div className="space-y-6 font-sans">
+    <div className="space-y-[var(--zoom-section-gap)] font-sans">
       {/* ======================================================== */}
       {/* TOP CONTROLS & FILTER BAR                                */}
       {/* ======================================================== */}
       <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl bg-neutral-900 border border-neutral-800">
-        <div>
+        <div className="min-w-0">
           <h2 className="text-base font-bold text-neutral-100 font-mono uppercase tracking-wide flex items-center gap-2">
             <Clock className="w-4 h-4 text-emerald-400" />
             Duty Hours Summary &amp; Clearance Report
@@ -189,11 +189,11 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
 
         <div className="flex items-center gap-2 print:hidden flex-wrap">
           {/* View Mode Toggle: Table View vs Graph Analytics */}
-          <div className="flex items-center p-1 rounded-xl bg-neutral-950 border border-neutral-800 text-xs font-mono">
+          <div className="flex items-center p-1 rounded-xl bg-neutral-950 border border-neutral-800 text-xs font-mono shrink-0">
             <button
               type="button"
               onClick={() => setViewMode('table')}
-              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                 viewMode === 'table'
                   ? 'bg-neutral-800 text-white font-semibold shadow-sm'
                   : 'text-neutral-400 hover:text-white'
@@ -205,7 +205,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('graphs')}
-              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                 viewMode === 'graphs'
                   ? 'bg-emerald-600 text-white font-semibold shadow-sm'
                   : 'text-neutral-400 hover:text-white'
@@ -220,7 +220,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           <button
             type="button"
             onClick={() => setShowGoalModal(true)}
-            className="px-3.5 py-2 rounded-xl bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-500/30 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+            className="px-3.5 py-2 rounded-xl bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-500/30 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
           >
             <Target className="w-3.5 h-3.5 text-blue-400" />
             Adjust Duty Goal ({targetGoalHours}h)
@@ -233,7 +233,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
               setTargetScholarForReset(null);
               setShowArchiveResetModal(true);
             }}
-            className="px-3.5 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+            className="px-3.5 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
             title="Archive or reset existing duty hours to start a fresh duty hours cycle for all scholars or an individual student"
           >
             <Archive className="w-3.5 h-3.5 text-amber-400" />
@@ -244,7 +244,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           <button
             type="button"
             onClick={() => setShowArchivedRepositoryModal(true)}
-            className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-amber-300 hover:text-amber-200 border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+            className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-amber-300 hover:text-amber-200 border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
             title="View all archived hours per person with first start date and last date of duty"
           >
             <Clock className="w-3.5 h-3.5 text-amber-400" />
@@ -255,7 +255,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           <button
             type="button"
             onClick={handleExportPDF}
-            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-lg shadow-emerald-950/50"
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-lg shadow-emerald-950/50 whitespace-nowrap shrink-0"
             title="Download clean, structured PDF report with KPI summary, clearance stats & signature blocks"
           >
             <FileText className="w-3.5 h-3.5" />
@@ -266,7 +266,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           <button
             type="button"
             onClick={() => setShowDTRTemplateModal(true)}
-            className="px-3.5 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+            className="px-3.5 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
             title="Configure and export a Daily Time Record (DTR) test template in PDF or CSV format"
           >
             <ClipboardList className="w-3.5 h-3.5 text-cyan-400" />
@@ -278,7 +278,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
             type="button"
             onClick={handleExportAllShiftBreakdowns}
             disabled={filteredSummaries.length === 0 || isExportingAllBreakdowns}
-            className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-lg shadow-teal-950/50 disabled:opacity-50"
+            className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-lg shadow-teal-950/50 disabled:opacity-50 whitespace-nowrap shrink-0"
             title="Export all individual shift breakdown reports in one click (ZIP file containing per-name PDF files)"
           >
             {isExportingAllBreakdowns ? (
@@ -300,7 +300,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           <button
             type="button"
             onClick={handleExportCSV}
-            className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-1.5 transition-all cursor-pointer"
+            className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0"
             title="Download spreadsheet CSV"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-neutral-400" />
@@ -310,7 +310,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           <button
             type="button"
             onClick={handlePrint}
-            className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             title="Print sheet directly via browser dialog"
           >
             <Printer className="w-3.5 h-3.5 text-neutral-400" />
@@ -328,7 +328,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
       ) : (
         <>
           {/* Aggregate Metrics Cards */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-[var(--zoom-section-gap)]">
             <RunningNeonCard
               variant="emerald"
               innerClassName="p-4 flex flex-col justify-between"
@@ -905,8 +905,8 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
       {/* SCHOLAR INDIVIDUAL SHIFT BREAKDOWN MODAL                 */}
       {/* ======================================================== */}
       {selectedScholarSummary && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm print:hidden">
-          <div className="w-full max-w-2xl bg-neutral-900 neon-border-emerald rounded-2xl shadow-2xl overflow-hidden flex flex-col font-sans max-h-[85vh]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm print:hidden">
+          <div className="w-full max-w-2xl bg-neutral-900 neon-border-emerald rounded-2xl shadow-2xl overflow-hidden flex flex-col font-sans max-h-[92dvh]">
             {/* Modal Header */}
             <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-800 bg-neutral-950/70">
               <div className="flex items-center gap-3">

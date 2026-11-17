@@ -275,7 +275,7 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
       </div>
 
       {/* KPI Metrics Strip with Running Neon Light Beam */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-[var(--zoom-section-gap)]">
         <RunningNeonCard
           variant="emerald"
           innerClassName="p-4 flex flex-col justify-between"
@@ -659,32 +659,32 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
 
       {/* Log Inspection Drawer / Modal */}
       {selectedLog && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-150">
-          <div className="bg-neutral-900 neon-border-purple rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col my-6 font-mono text-xs">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150">
+          <div className="bg-neutral-900 neon-border-purple rounded-3xl w-full max-w-2xl max-h-[92dvh] overflow-hidden shadow-2xl flex flex-col font-mono text-xs">
             {/* Header */}
-            <div className="p-6 border-b border-neutral-800 flex items-center justify-between bg-neutral-950/70">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+            <div className="p-5 sm:p-6 border-b border-neutral-800 flex items-center justify-between bg-neutral-950/70 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
                   <ShieldCheck className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-white uppercase tracking-wider">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-white uppercase tracking-wider truncate">
                     Administrative Log Inspection
                   </h3>
-                  <span className="text-neutral-400 text-[11px]">ID: {selectedLog.id}</span>
+                  <span className="text-neutral-400 text-[11px] truncate block">ID: {selectedLog.id}</span>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedLog(null)}
-                className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white transition-colors cursor-pointer"
+                className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Modal Body */}
-            <div className="p-6 space-y-5 overflow-y-auto max-h-[75vh]">
+            <div className="p-5 sm:p-6 space-y-5 flex-1 min-h-0 overflow-y-auto">
               {/* Event Overview Banner */}
               <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-2">
                 <div className="flex items-center justify-between">
@@ -809,7 +809,7 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
             </div>
 
             {/* Footer */}
-            <div className="p-4 border-t border-neutral-800 bg-neutral-950/70 flex items-center justify-end">
+            <div className="p-4 border-t border-neutral-800 bg-neutral-950/70 flex items-center justify-end shrink-0">
               <button
                 type="button"
                 onClick={() => setSelectedLog(null)}
@@ -824,8 +824,8 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
 
       {/* Clear Logs Confirmation Modal */}
       {showClearConfirm && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-neutral-900 neon-border-amber rounded-3xl p-6 max-w-md w-full shadow-2xl font-mono text-xs space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-neutral-900 neon-border-amber rounded-3xl p-5 sm:p-6 max-w-md w-full max-h-[92dvh] overflow-y-auto shadow-2xl font-mono text-xs space-y-4">
             <div className="w-10 h-10 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-400 flex items-center justify-center">
               <AlertTriangle className="w-5 h-5" />
             </div>

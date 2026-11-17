@@ -122,31 +122,31 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm font-sans animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm font-sans animate-in fade-in duration-200">
       <RunningNeonCard
         variant="cyan"
         roundedClassName="rounded-3xl"
         innerRoundedClassName="rounded-[22px]"
         borderThickness="2px"
-        className="w-full max-w-3xl max-h-[92vh] shadow-2xl"
-        innerClassName="flex flex-col bg-neutral-900/95 max-h-[92vh] overflow-hidden"
+        className="w-full max-w-3xl max-h-[92dvh] shadow-2xl"
+        innerClassName="flex flex-col bg-neutral-900/95 max-h-[92dvh] overflow-hidden"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-800 bg-neutral-950/70 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400">
+        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-neutral-800 bg-neutral-950/70 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 shrink-0">
               <ClipboardList className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-sm sm:text-base font-bold text-neutral-100 font-mono tracking-wide uppercase">
                   Export Daily Time Record (DTR) Test Template
                 </h3>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0">
                   TEST TEMPLATE
                 </span>
               </div>
-              <p className="text-xs text-neutral-400 font-mono">
+              <p className="text-xs text-neutral-400 font-mono truncate">
                 Generate printable A4 PDF or editable CSV Daily Time Record templates (Days 1–{previewData.daysInMonth})
               </p>
             </div>
@@ -155,14 +155,14 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-5">
           {exportNotice && (
             <div className="p-3.5 rounded-xl bg-emerald-950/70 border border-emerald-500/50 text-emerald-200 text-xs font-mono flex items-center gap-2.5 animate-in fade-in duration-200">
               <Check className="w-4 h-4 text-emerald-400 shrink-0" />

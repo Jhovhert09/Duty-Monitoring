@@ -332,12 +332,12 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-[var(--zoom-section-gap)]">
       {/* Visual Analytics Controls & Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 rounded-2xl bg-neutral-900 border border-neutral-800">
-        <div>
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
+            <span className="p-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 shrink-0">
               <BarChart3 className="w-4 h-4" />
             </span>
             <h2 className="text-sm font-bold text-white font-mono uppercase tracking-wide">
@@ -352,7 +352,7 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
         {/* Period & Affiliation Segmented Controls */}
         <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
           {/* Period selector */}
-          <div className="flex items-center p-1 rounded-xl bg-neutral-950 border border-neutral-800">
+          <div className="flex items-center flex-wrap p-1 rounded-xl bg-neutral-950 border border-neutral-800">
             {(
               [
                 { id: '7days', label: '7D' },
@@ -415,7 +415,7 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
       </div>
 
       {/* KPI Stat Cards Strip with Running Neon Light Beam */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-[var(--zoom-section-gap)]">
         {/* Total Net Hours */}
         <RunningNeonCard
           variant="emerald"

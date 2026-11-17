@@ -290,7 +290,7 @@ export const ResetArchivedHoursModal: React.FC<ResetArchivedHoursModalProps> = (
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150">
-      <div className="w-full max-w-2xl max-h-[92vh] bg-neutral-900 neon-border-amber rounded-3xl shadow-2xl overflow-hidden flex flex-col font-sans">
+      <div className="w-full max-w-2xl max-h-[92dvh] bg-neutral-900 neon-border-amber rounded-3xl shadow-2xl overflow-hidden flex flex-col font-sans">
         {/* Pinned Header */}
         <div className="px-5 sm:px-6 py-4 border-b border-neutral-800 bg-neutral-950/80 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">

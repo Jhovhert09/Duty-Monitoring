@@ -153,7 +153,8 @@ export const BatchPrintBadges: React.FC<BatchPrintBadgesProps> = ({ scholars, on
   return (
     <div className="fixed inset-0 z-50 bg-neutral-900 overflow-y-auto flex flex-col font-sans">
       {/* Top action toolbar (hidden during print) */}
-      <div className="print:hidden sticky top-0 z-20 bg-neutral-950/95 border-b border-neutral-800 backdrop-blur-md px-6 py-4 space-y-3">
+      <div className="print:hidden sticky top-0 z-20 bg-neutral-950/95 border-b border-neutral-800 backdrop-blur-md py-4">
+        <div className="zoom-container space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
@@ -270,7 +271,7 @@ export const BatchPrintBadges: React.FC<BatchPrintBadgesProps> = ({ scholars, on
 
         {/* Filter Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-neutral-800">
-          <div className="relative min-w-[220px] flex-1 max-w-md">
+          <div className="relative min-w-[200px] flex-1 max-w-md">
             <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-2.5" />
             <input
               type="text"
@@ -389,10 +390,11 @@ export const BatchPrintBadges: React.FC<BatchPrintBadgesProps> = ({ scholars, on
             </span>
           </div>
         </div>
+        </div>
       </div>
 
       {/* Badges Grid View */}
-      <div className="flex-1 p-6 flex flex-col items-center">
+      <div className="flex-1 zoom-container py-[var(--zoom-gutter-y)] flex flex-col items-center">
         {loading ? (
           <div className="py-20 text-center font-mono text-neutral-400 text-sm flex flex-col items-center gap-3">
             <Loader2 className="w-6 h-6 animate-spin text-emerald-400" />
@@ -403,7 +405,7 @@ export const BatchPrintBadges: React.FC<BatchPrintBadgesProps> = ({ scholars, on
             No scholars match the search criteria.
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 max-w-6xl w-full">
+          <div className="zoom-badges-grid w-full print:grid print:grid-cols-2 print:gap-6">
             {filteredScholars.map((scholar) => (
               <div
                 key={scholar.id}

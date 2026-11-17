@@ -143,19 +143,19 @@ export const AdminCredentialsModal: React.FC<AdminCredentialsModalProps> = ({
   const strength = getStrengthLabel();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-      <div className="w-full max-w-lg bg-neutral-900 neon-border-purple rounded-2xl shadow-2xl overflow-hidden flex flex-col font-sans max-h-[92vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm">
+      <div className="w-full max-w-lg bg-neutral-900 neon-border-purple rounded-2xl shadow-2xl overflow-hidden flex flex-col font-sans max-h-[92dvh]">
         {/* Header */}
-        <div className="flex items-center justify-between p-5 border-b border-neutral-800 bg-neutral-950/60">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-600/20 border border-emerald-500/30 flex items-center justify-center">
+        <div className="flex items-center justify-between p-5 border-b border-neutral-800 bg-neutral-950/60 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-600/20 border border-emerald-500/30 flex items-center justify-center shrink-0">
               <KeyRound className="w-5 h-5 text-emerald-400" />
             </div>
-            <div>
-              <h3 className="text-base font-bold text-neutral-100 font-mono tracking-wide">
+            <div className="min-w-0">
+              <h3 className="text-base font-bold text-neutral-100 font-mono tracking-wide truncate">
                 Security &amp; Login Credentials
               </h3>
-              <p className="text-xs text-neutral-400 font-mono">
+              <p className="text-xs text-neutral-400 font-mono truncate">
                 Update administrator username and master access password
               </p>
             </div>
@@ -163,14 +163,14 @@ export const AdminCredentialsModal: React.FC<AdminCredentialsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Content Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
+        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 flex-1 min-h-0 overflow-y-auto">
           {error && (
             <div className="p-3.5 rounded-xl bg-red-950/70 border border-red-800 text-xs text-red-300 font-mono flex items-start gap-2.5 animate-in fade-in duration-200">
               <AlertCircle className="w-4 h-4 shrink-0 text-red-400 mt-0.5" />

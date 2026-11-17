@@ -6,8 +6,11 @@
 import React, { useEffect, useState } from 'react';
 import { AdminPortal } from './components/AdminPortal';
 import { ScannerStation } from './components/ScannerStation';
+import { useBrowserZoom } from './hooks/useBrowserZoom';
 
 export default function App() {
+  useBrowserZoom();
+
   const [view, setView] = useState<'scanner' | 'admin'>(() => {
     // Check if directly loaded with admin route or hash
     if (typeof window !== 'undefined') {
@@ -67,7 +70,7 @@ export default function App() {
   };
 
   return (
-    <div className="w-full min-h-screen bg-neutral-950 font-sans">
+    <div className="w-full min-h-[100dvh] bg-neutral-950 font-sans overflow-x-hidden">
       {view === 'scanner' ? (
         <ScannerStation onOpenAdmin={openAdminPortal} />
       ) : (

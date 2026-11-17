@@ -131,7 +131,7 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
   const latestRelease = releases[0];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-[var(--zoom-section-gap)]">
       {/* Notice Banner */}
       {actionNotice && (
         <div className="p-3 rounded-2xl bg-emerald-950/70 border border-emerald-500/50 text-emerald-200 text-xs font-mono flex items-center justify-between shadow-lg animate-in fade-in">
@@ -147,10 +147,10 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
       )}
 
       {/* Top Banner / System Metadata Header */}
-      <div className="p-6 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-4">
+      <div className="p-5 sm:p-6 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 text-xs text-neutral-400 font-mono">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400 font-mono">
               <span className="text-emerald-400 font-semibold">OSC Duty Scholar System</span>
               <span aria-hidden="true">·</span>
               <span>Dynamic Changelog Tracker</span>
@@ -261,7 +261,7 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
           </div>
 
           {/* Search Box */}
-          <div className="relative min-w-[240px] md:w-72">
+          <div className="relative w-full md:w-72">
             <Search className="w-3.5 h-3.5 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"

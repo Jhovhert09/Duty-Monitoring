@@ -83,29 +83,29 @@ export const ScholarQRModal: React.FC<ScholarQRModalProps> = ({ scholar, onClose
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-      <div className="w-full max-w-md bg-neutral-900 neon-border-emerald rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm">
+      <div className="w-full max-w-md max-h-[92dvh] bg-neutral-900 neon-border-emerald rounded-2xl shadow-2xl overflow-hidden flex flex-col">
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-800 bg-neutral-950/50">
-          <div>
-            <h3 className="text-sm font-bold text-neutral-100 font-mono tracking-wide uppercase">
+        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-neutral-800 bg-neutral-950/50 shrink-0">
+          <div className="min-w-0">
+            <h3 className="text-sm font-bold text-neutral-100 font-mono tracking-wide uppercase truncate">
               OSC Duty Scholar ID Badge
             </h3>
-            <p className="text-xs text-neutral-400 font-mono">
+            <p className="text-xs text-neutral-400 font-mono truncate">
               Individual Attendance QR Credential
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
+            className="p-1 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Modal Body: Physical Card Preview (Print Optimized) */}
-        <div className="p-6 flex flex-col items-center">
+        <div className="p-5 sm:p-6 flex flex-col items-center flex-1 min-h-0 overflow-y-auto">
           {scholar.archived && (
             <div className="w-full bg-amber-950/60 border border-amber-500/50 text-amber-200 text-xs p-3 rounded-xl mb-4 flex items-center gap-2.5 font-mono">
               <AlertTriangle className="w-5 h-5 shrink-0 text-amber-400" />

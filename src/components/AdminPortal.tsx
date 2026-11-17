@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Users,
   User,
@@ -55,6 +55,7 @@ import {
   Zap,
   ClipboardList,
   Calendar,
+  ChevronDown,
 } from 'lucide-react';
 import { RunningNeonCard } from './RunningNeonCard';
 import { generateQRDataUrl } from '../utils/qrGenerator';
@@ -114,6 +115,28 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
 
   // Active Tab: 'logs' | 'scholars' | 'reports' | 'analytics' | 'adminlogs' | 'updates'
   const [activeTab, setActiveTab] = useState<'logs' | 'scholars' | 'reports' | 'analytics' | 'adminlogs' | 'updates'>('logs');
+  const [toolsDropdownOpen, setToolsDropdownOpen] = useState<boolean>(false);
+  const toolsDropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!toolsDropdownOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (toolsDropdownRef.current && !toolsDropdownRef.current.contains(e.target as Node)) {
+        setToolsDropdownOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setToolsDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [toolsDropdownOpen]);
 
   // Data State
   const [scholars, setScholars] = useState<Scholar[]>([]);
@@ -511,14 +534,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   // -------------------------------------------------------------
   if (!isAuthenticated) {
     return (
-      <div className="w-screen h-screen bg-neutral-950 flex flex-col items-center justify-center p-4 font-sans select-none text-neutral-100">
+      <div className="w-full min-h-[100dvh] bg-neutral-950 flex flex-col items-center justify-center p-4 overflow-y-auto font-sans select-none text-neutral-100">
         <RunningNeonCard
           variant="purple"
           roundedClassName="rounded-3xl"
           innerRoundedClassName="rounded-[22px]"
           borderThickness="2px"
-          className="w-full max-w-md shadow-2xl"
-          innerClassName="p-8 flex flex-col bg-neutral-900/95"
+          className="w-full max-w-md shadow-2xl my-auto"
+          innerClassName="p-6 sm:p-8 flex flex-col bg-neutral-900/95 max-h-[94dvh] overflow-y-auto"
         >
           {/* Header */}
           <div className="flex items-center justify-between pb-6 border-b border-neutral-800">
@@ -647,315 +670,373 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   // ADMIN DASHBOARD
   // -------------------------------------------------------------
   return (
-    <div className="min-h-screen bg-neutral-950 text-neutral-100 font-sans flex flex-col">
+    <div className="min-h-[100dvh] bg-neutral-950 text-neutral-100 font-sans flex flex-col overflow-x-hidden">
       {/* Top Header Bar */}
-      <header className="sticky top-0 z-30 flex items-center justify-between px-6 py-4 bg-neutral-950/95 border-b border-neutral-800 backdrop-blur-md">
-        <div className="flex items-center gap-4">
-          <button
-            type="button"
-            onClick={onBackToScanner}
-            className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono font-medium flex items-center gap-2 transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Return to Scanner Station
-          </button>
+      <header className="sticky top-0 z-30 bg-neutral-950/95 border-b border-neutral-800 backdrop-blur-md">
+        <div className="zoom-container py-3 sm:py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-wrap">
+            <button
+              type="button"
+              onClick={onBackToScanner}
+              className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono font-medium flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Return to Scanner Station
+            </button>
 
-          <div className="h-4 w-px bg-neutral-800" />
+            <div className="hidden sm:block h-4 w-px bg-neutral-800 shrink-0" />
 
-          <div>
-            <h1 className="text-sm font-bold text-neutral-100 font-mono uppercase tracking-wide">
-              OSC Administration & Reporting Portal
-            </h1>
-            <p className="text-xs text-neutral-400 font-mono">
-              Office of Strategic Communications Duty Monitoring
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-950/40 border border-emerald-800/60 text-xs font-mono text-emerald-300">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span>Cloud Database: Synced (Live)</span>
+            <div className="min-w-0">
+              <h1 className="text-xs sm:text-sm font-bold text-neutral-100 font-mono uppercase tracking-wide truncate">
+                OSC Administration &amp; Reporting Portal
+              </h1>
+              <p className="text-[11px] sm:text-xs text-neutral-400 font-mono truncate">
+                Office of Strategic Communications Duty Monitoring
+              </p>
+            </div>
           </div>
 
-          {/* Privacy Shield & PII Confidentiality Toggle */}
-          <button
-            type="button"
-            onClick={() => setPrivacyShield(!privacyShield)}
-            className={`px-3 py-1.5 rounded-xl border text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-              privacyShield
-                ? 'bg-purple-950/70 text-purple-200 border-purple-500/60 shadow-sm'
-                : 'bg-neutral-900 text-neutral-400 border-neutral-700 hover:text-white'
-            }`}
-            title={
-              privacyShield
-                ? 'Privacy Shield Active: Confidential student IDs and contact details are masked. Click to reveal.'
-                : 'Privacy Shield Inactive: All confidential student PII is currently revealed.'
-            }
-          >
-            <ShieldCheck className={`w-3.5 h-3.5 ${privacyShield ? 'text-purple-400' : 'text-neutral-500'}`} />
-            <span>Privacy Shield: {privacyShield ? 'MASKED' : 'REVEALED'}</span>
-          </button>
+          <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
+            <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-950/40 border border-emerald-800/60 text-xs font-mono text-emerald-300 whitespace-nowrap shrink-0">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>Cloud Database: Synced (Live)</span>
+            </div>
 
-          {/* Admin Credentials & Security Button */}
-          <button
-            type="button"
-            onClick={() => setShowCredentialsModal(true)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-mono text-neutral-200 transition-colors cursor-pointer"
-            title="Change administrator login credentials and security measures"
-          >
-            <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Admin: {currentAdminUser}</span>
-            <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded border border-emerald-500/30 font-bold">
-              Change
-            </span>
-          </button>
+            {/* Privacy Shield & PII Confidentiality Toggle */}
+            <button
+              type="button"
+              onClick={() => setPrivacyShield(!privacyShield)}
+              className={`px-3 py-1.5 rounded-xl border text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                privacyShield
+                  ? 'bg-purple-950/70 text-purple-200 border-purple-500/60 shadow-sm'
+                  : 'bg-neutral-900 text-neutral-400 border-neutral-700 hover:text-white'
+              }`}
+              title={
+                privacyShield
+                  ? 'Privacy Shield Active: Confidential student IDs and contact details are masked. Click to reveal.'
+                  : 'Privacy Shield Inactive: All confidential student PII is currently revealed.'
+              }
+            >
+              <ShieldCheck className={`w-3.5 h-3.5 ${privacyShield ? 'text-purple-400' : 'text-neutral-500'}`} />
+              <span>Privacy Shield: {privacyShield ? 'MASKED' : 'REVEALED'}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handleLogout}
-            title="Sign out of Admin Portal"
-            className="p-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-400 hover:text-red-400 border border-neutral-800 transition-colors cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+            {/* Admin Credentials & Security Button */}
+            <button
+              type="button"
+              onClick={() => setShowCredentialsModal(true)}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-mono text-neutral-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="Change administrator login credentials and security measures"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Admin: {currentAdminUser}</span>
+              <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded border border-emerald-500/30 font-bold">
+                Change
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Sign out of Admin Portal"
+              className="p-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-400 hover:text-red-400 border border-neutral-800 transition-colors cursor-pointer shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Navigation Sub-header */}
-      <div className="px-6 py-3 border-b border-neutral-800 bg-neutral-900/40 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveTab('logs')}
-            className={`px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer ${
-              activeTab === 'logs'
-                ? 'bg-emerald-600 text-white shadow-md'
-                : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
-            }`}
-          >
-            <CalendarCheck className="w-3.5 h-3.5" />
-            Attendance Logs ({logs.length})
-          </button>
+      <div className="relative z-20 border-b border-neutral-800 bg-neutral-900/40">
+        <div className="zoom-container py-3 flex items-center justify-between gap-3">
+          {/* Retained Core 5 Navigation Tabs */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('logs')}
+              className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                activeTab === 'logs'
+                  ? 'bg-emerald-600 text-white shadow-md'
+                  : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
+              }`}
+            >
+              <CalendarCheck className="w-3.5 h-3.5" />
+              <span>Attendance Logs ({logs.length})</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('reports')}
-            className={`px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer ${
-              activeTab === 'reports'
-                ? 'bg-emerald-600 text-white shadow-md'
-                : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            Duty Hours Report
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('reports')}
+              className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                activeTab === 'reports'
+                  ? 'bg-emerald-600 text-white shadow-md'
+                  : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span>Duty Reports</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('analytics')}
-            className={`px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer ${
-              activeTab === 'analytics'
-                ? 'bg-emerald-600 text-white shadow-md'
-                : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
-            }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span>Visual Analytics</span>
-            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/40">
-              Graphs
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('analytics')}
+              className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                activeTab === 'analytics'
+                  ? 'bg-emerald-600 text-white shadow-md'
+                  : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>Visual Analytics</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('scholars')}
-            className={`px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer ${
-              activeTab === 'scholars'
-                ? 'bg-emerald-600 text-white shadow-md'
-                : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            Scholar Roster ({scholars.length})
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('scholars')}
+              className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                activeTab === 'scholars'
+                  ? 'bg-emerald-600 text-white shadow-md'
+                  : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Scholar Roster ({scholars.length})</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('adminlogs')}
-            className={`px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer ${
-              activeTab === 'adminlogs'
-                ? 'bg-emerald-600 text-white shadow-md'
-                : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
-            }`}
-          >
-            <ShieldAlert className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Admin Logs</span>
-            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/40">
-              Security
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('adminlogs')}
+              className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                activeTab === 'adminlogs'
+                  ? 'bg-emerald-600 text-white shadow-md'
+                  : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
+              }`}
+            >
+              <ShieldAlert className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Admin Logs</span>
+            </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('updates')}
-            className={`px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer ${
-              activeTab === 'updates'
-                ? 'bg-emerald-600 text-white shadow-md'
-                : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
-            }`}
-          >
-            <History className="w-3.5 h-3.5 text-emerald-400" />
-            <span>System Updates</span>
-            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/40">
-              Dynamic
-            </span>
-          </button>
-        </div>
+          {/* Consolidated Tools, Actions & System Dropdown */}
+          <div ref={toolsDropdownRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setToolsDropdownOpen((prev) => !prev)}
+              aria-expanded={toolsDropdownOpen}
+              aria-haspopup="menu"
+              className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap border ${
+                toolsDropdownOpen || activeTab === 'updates'
+                  ? 'bg-neutral-800 text-white border-emerald-500/60 shadow-md'
+                  : 'bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border-neutral-700'
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5 text-emerald-400" />
+              <span>{activeTab === 'updates' ? 'System Updates' : 'More Tools'}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-neutral-400 transition-transform duration-150 ${
+                  toolsDropdownOpen ? 'rotate-180 text-emerald-400' : ''
+                }`}
+              />
+            </button>
 
-        {/* Quick Actions */}
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* Dynamic System Settings & Policies Button */}
-          <button
-            type="button"
-            onClick={() => setShowSystemSettingsModal(true)}
-            className="px-3.5 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 hover:text-white border border-neutral-700 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
-            title="Configure dynamic signatories, clearance goals, lunch hours & programs"
-          >
-            <Settings className="w-3.5 h-3.5 text-emerald-400" />
-            <span>System Settings</span>
-          </button>
-
-          {/* Duty Goal Quick Adjust Button */}
-          <button
-            type="button"
-            onClick={() => setShowDutyGoalModal(true)}
-            className="px-3 py-1.5 rounded-xl bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-500/30 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
-            title="Adjust semester required duty goal hours"
-          >
-            <Target className="w-3.5 h-3.5 text-blue-400" />
-            <span>Goal: {currentDutyGoal}h</span>
-          </button>
-
-          {/* Archive / Reset Duty Hours & Semester Button */}
-          <button
-            type="button"
-            onClick={() => {
-              setTargetScholarForReset(null);
-              setResetModalInitialAction('archive');
-              setShowArchiveResetModal(true);
-            }}
-            className="px-3.5 py-1.5 rounded-xl bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
-            title="Archive or reset existing duty hours and set a new shift semester for all scholars or an individual student"
-          >
-            <Archive className="w-3.5 h-3.5 text-amber-400" />
-            <span>Archive / Reset / Semester</span>
-          </button>
-
-          {/* View Archived Hours Repository Button */}
-          <button
-            type="button"
-            onClick={() => setShowArchivedRepositoryModal(true)}
-            className="px-3.5 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-amber-300 hover:text-amber-200 border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
-            title="View all archived duty hours per person with first start date and last date of duty"
-          >
-            <Clock className="w-3.5 h-3.5 text-amber-400" />
-            <span>View Archived Hours</span>
-          </button>
-
-          {/* Universal Running Neon Toggle */}
-          <button
-            type="button"
-            onClick={() => setNeonRunningEnabled(!neonRunningEnabled)}
-            className={`px-3 py-1.5 rounded-xl border text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm ${
-              neonRunningEnabled
-                ? 'bg-emerald-950/90 border-emerald-400 text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.4)]'
-                : 'bg-neutral-900 border-neutral-700 text-neutral-400 hover:text-white'
-            }`}
-            title="Toggle 360° running neon light beam borders across cards & pages"
-          >
-            <Zap className={`w-3.5 h-3.5 ${neonRunningEnabled ? 'text-emerald-300 animate-pulse' : 'text-neutral-500'}`} />
-            <span>Running Neon: {neonRunningEnabled ? 'ON' : 'OFF'}</span>
-          </button>
-          {activeTab === 'logs' && (
-            <>
-              <button
-                type="button"
-                onClick={() => setShowManualLog(true)}
-                className="px-3.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer"
+            {toolsDropdownOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 mt-2 w-72 sm:w-80 max-w-[calc(100vw-2rem)] max-h-[75dvh] overflow-y-auto rounded-2xl bg-neutral-950/95 backdrop-blur-xl border border-neutral-700/80 shadow-2xl p-2 space-y-1 z-50 font-mono text-xs"
               >
-                <Plus className="w-3.5 h-3.5 text-emerald-400" />
-                Add Manual Record
-              </button>
+                {/* Contextual Quick Actions for Active Tab */}
+                {activeTab === 'logs' && (
+                  <div className="pb-1.5 mb-1.5 border-b border-neutral-800 space-y-1">
+                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                      Attendance Actions
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolsDropdownOpen(false);
+                        setShowManualLog(true);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-neutral-800/90 text-neutral-200 hover:text-white flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>Add Manual Record</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolsDropdownOpen(false);
+                        handleExportPDF();
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-emerald-950/70 text-emerald-300 hover:text-emerald-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left font-semibold"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>Export Attendance &amp; Student Report (PDF)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolsDropdownOpen(false);
+                        setShowDTRTemplateModal(true);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-cyan-950/60 text-cyan-300 hover:text-cyan-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                    >
+                      <ClipboardList className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                      <span>DTR Test Template</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolsDropdownOpen(false);
+                        handleExportCSV();
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-neutral-800/90 text-neutral-300 hover:text-white flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+                      <span>Export Logs (CSV)</span>
+                    </button>
+                  </div>
+                )}
 
-              <button
-                type="button"
-                onClick={handleExportPDF}
-                className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
-                title="Download organized official PDF report with Student Overall Summary, Daily Duty Totals (excl. 12-1PM lunch), and itemized logs"
-              >
-                <FileText className="w-3.5 h-3.5" />
-                Export Attendance &amp; Student Report (PDF)
-              </button>
+                {activeTab === 'scholars' && (
+                  <div className="pb-1.5 mb-1.5 border-b border-neutral-800 space-y-1">
+                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                      Roster Actions
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolsDropdownOpen(false);
+                        setShowBatchPrint(true);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-neutral-800/90 text-neutral-200 hover:text-white flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                    >
+                      <Printer className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                      <span>Print All QR Badges</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolsDropdownOpen(false);
+                        setScholarToEdit(null);
+                        setShowScholarForm(true);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-emerald-950/70 text-emerald-300 hover:text-emerald-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left font-semibold"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>Register New Scholar</span>
+                    </button>
+                  </div>
+                )}
 
-              <button
-                type="button"
-                onClick={() => setShowDTRTemplateModal(true)}
-                className="px-3.5 py-1.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
-                title="Export a Daily Time Record (DTR) Test Template (PDF or CSV)"
-              >
-                <ClipboardList className="w-3.5 h-3.5 text-cyan-400" />
-                DTR Test Template
-              </button>
+                {/* System & Configuration Tools */}
+                <div className="space-y-1">
+                  <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                    System &amp; Semester Tools
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsDropdownOpen(false);
+                      setShowSystemSettingsModal(true);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl hover:bg-neutral-800/90 text-neutral-200 hover:text-white flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                  >
+                    <Settings className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span>System Settings</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={handleExportCSV}
-                className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-1.5 transition-all cursor-pointer"
-                title="Download spreadsheet CSV"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-neutral-400" />
-                CSV
-              </button>
-            </>
-          )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsDropdownOpen(false);
+                      setShowDutyGoalModal(true);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl hover:bg-blue-950/60 text-blue-300 hover:text-blue-200 flex items-center justify-between gap-2 transition-colors cursor-pointer text-left"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Target className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                      <span>Duty Goal Target</span>
+                    </span>
+                    <span className="text-[11px] font-bold text-blue-300">{currentDutyGoal}h</span>
+                  </button>
 
-          {activeTab === 'scholars' && (
-            <>
-              <button
-                type="button"
-                onClick={() => setShowBatchPrint(true)}
-                className="px-3.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5 text-blue-400" />
-                Print All QR Badges
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsDropdownOpen(false);
+                      setTargetScholarForReset(null);
+                      setResetModalInitialAction('archive');
+                      setShowArchiveResetModal(true);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl hover:bg-amber-950/50 text-amber-300 hover:text-amber-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                  >
+                    <Archive className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>Archive / Reset / Semester</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setScholarToEdit(null);
-                  setShowScholarForm(true);
-                }}
-                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-md"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Register New Scholar
-              </button>
-            </>
-          )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsDropdownOpen(false);
+                      setShowArchivedRepositoryModal(true);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl hover:bg-amber-950/50 text-amber-300 hover:text-amber-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                  >
+                    <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>View Archived Hours</span>
+                  </button>
 
-          {activeTab === 'updates' && (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-mono text-neutral-300">
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
-              <span>Latest System Build: <strong className="text-white">v2.4</strong> (Oct 22, 2026)</span>
-            </div>
-          )}
+                  <button
+                    type="button"
+                    onClick={() => setNeonRunningEnabled(!neonRunningEnabled)}
+                    className="w-full px-2.5 py-2 rounded-xl hover:bg-neutral-800/90 text-neutral-200 hover:text-white flex items-center justify-between gap-2 transition-colors cursor-pointer text-left"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Zap className={`w-3.5 h-3.5 shrink-0 ${neonRunningEnabled ? 'text-emerald-400' : 'text-neutral-500'}`} />
+                      <span>Running Neon</span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                        neonRunningEnabled
+                          ? 'bg-emerald-950 text-emerald-300 border-emerald-500/50'
+                          : 'bg-neutral-900 text-neutral-400 border-neutral-700'
+                      }`}
+                    >
+                      {neonRunningEnabled ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                </div>
+
+                {/* System Updates & Build Info */}
+                <div className="pt-1.5 mt-1.5 border-t border-neutral-800 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('updates');
+                      setToolsDropdownOpen(false);
+                    }}
+                    className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 transition-colors cursor-pointer text-left ${
+                      activeTab === 'updates'
+                        ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 font-semibold'
+                        : 'hover:bg-neutral-800/90 text-neutral-300 hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <History className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>System Updates</span>
+                    </span>
+                    <span className="text-[10px] text-neutral-400">v2.4 · Oct 22</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
       {/* Main Content Area */}
-      <main className="flex-1 p-6 max-w-7xl w-full mx-auto space-y-6">
+      <main className="flex-1 zoom-container py-[var(--zoom-gutter-y)] space-y-[var(--zoom-section-gap)]">
         {/* Central Cloud Database Real-Time Synchronization Card */}
         <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-950/40 via-neutral-900 to-neutral-900 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-4 shadow-xl">
           <div className="flex items-center gap-3.5">
@@ -1006,9 +1087,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
         {/* ATTENDANCE LOGS TAB                                     */}
         {/* ======================================================== */}
         {activeTab === 'logs' && (
-          <div className="space-y-6">
+          <div className="space-y-[var(--zoom-section-gap)]">
             {/* Stat Cards with Running Neon Light Beam */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-[var(--zoom-section-gap)]">
               <RunningNeonCard
                 variant="cyan"
                 enabled={neonRunningEnabled}
@@ -1104,76 +1185,74 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
             )}
 
             {/* Filter Bar */}
-            <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-wrap items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-3 flex-1">
-                {/* Search */}
-                <div className="relative min-w-[200px] flex-1">
-                  <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-3" />
-                  <input
-                    type="text"
-                    value={filter.searchQuery}
-                    onChange={(e) => setFilter({ ...filter, searchQuery: e.target.value })}
-                    placeholder="Search scholar name or student ID..."
-                    className="w-full bg-neutral-950 border border-neutral-800 rounded-xl pl-9 pr-3 py-2 text-xs text-neutral-200 font-sans focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-
-                {/* Date Filter */}
-                <select
-                  value={filter.date}
-                  onChange={(e) => setFilter({ ...filter, date: e.target.value })}
-                  className="bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
-                >
-                  <option value="today">Date: Today</option>
-                  <option value="yesterday">Date: Yesterday</option>
-                  <option value="this-week">Date: Past 7 Days</option>
-                  <option value="all">Date: All Records</option>
-                </select>
-
-                {/* Scholar Filter */}
-                <select
-                  value={filter.scholarId}
-                  onChange={(e) => setFilter({ ...filter, scholarId: e.target.value })}
-                  className="bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-sans focus:outline-none focus:border-emerald-500"
-                >
-                  <option value="all">All Duty Scholars</option>
-                  {scholars.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-
-                {/* Affiliation / Role Filter */}
-                <select
-                  value={filter.affiliation || 'all'}
-                  onChange={(e) => setFilter({ ...filter, affiliation: e.target.value as 'all' | AffiliationType })}
-                  className="bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
-                >
-                  <option value="all">Role: All (Scholars &amp; Volunteers)</option>
-                  <option value="Scholar">Scholars Only</option>
-                  <option value="Volunteer">Volunteers Only</option>
-                  <option value="Both">Both (Scholar &amp; Volunteer)</option>
-                </select>
-
-                {/* Time In / Time Out Filter */}
-                <select
-                  value={filter.action}
-                  onChange={(e) => setFilter({ ...filter, action: e.target.value as 'all' | 'TIME IN' | 'TIME OUT' })}
-                  className="bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
-                >
-                  <option value="all">Time In &amp; Out: All</option>
-                  <option value="TIME IN">Time In Only</option>
-                  <option value="TIME OUT">Time Out Only</option>
-                </select>
+            <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
+              {/* Search */}
+              <div className="relative sm:col-span-2 lg:col-span-3 min-w-0">
+                <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={filter.searchQuery}
+                  onChange={(e) => setFilter({ ...filter, searchQuery: e.target.value })}
+                  placeholder="Search scholar name or student ID..."
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl pl-9 pr-3 py-2 text-xs text-neutral-200 font-sans focus:outline-none focus:border-emerald-500"
+                />
               </div>
+
+              {/* Date Filter */}
+              <select
+                value={filter.date}
+                onChange={(e) => setFilter({ ...filter, date: e.target.value })}
+                className="w-full min-w-0 lg:col-span-2 bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
+              >
+                <option value="today">Date: Today</option>
+                <option value="yesterday">Date: Yesterday</option>
+                <option value="this-week">Date: Past 7 Days</option>
+                <option value="all">Date: All Records</option>
+              </select>
+
+              {/* Scholar Filter */}
+              <select
+                value={filter.scholarId}
+                onChange={(e) => setFilter({ ...filter, scholarId: e.target.value })}
+                className="w-full min-w-0 lg:col-span-2 bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-sans focus:outline-none focus:border-emerald-500"
+              >
+                <option value="all">All Duty Scholars</option>
+                {scholars.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+
+              {/* Affiliation / Role Filter */}
+              <select
+                value={filter.affiliation || 'all'}
+                onChange={(e) => setFilter({ ...filter, affiliation: e.target.value as 'all' | AffiliationType })}
+                className="w-full min-w-0 lg:col-span-2 bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
+              >
+                <option value="all">Role: All (Scholars &amp; Volunteers)</option>
+                <option value="Scholar">Scholars Only</option>
+                <option value="Volunteer">Volunteers Only</option>
+                <option value="Both">Both (Scholar &amp; Volunteer)</option>
+              </select>
+
+              {/* Time In / Time Out Filter */}
+              <select
+                value={filter.action}
+                onChange={(e) => setFilter({ ...filter, action: e.target.value as 'all' | 'TIME IN' | 'TIME OUT' })}
+                className="w-full min-w-0 lg:col-span-2 bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
+              >
+                <option value="all">Time In &amp; Out: All</option>
+                <option value="TIME IN">Time In Only</option>
+                <option value="TIME OUT">Time Out Only</option>
+              </select>
 
               <button
                 type="button"
                 onClick={() => setFilter({ date: 'all', scholarId: 'all', affiliation: 'all', action: 'all', searchQuery: '' })}
-                className="text-xs font-mono text-neutral-400 hover:text-neutral-200 cursor-pointer"
+                className="sm:col-span-2 lg:col-span-1 text-center lg:text-right px-2 py-2 text-xs font-mono text-neutral-400 hover:text-neutral-200 cursor-pointer whitespace-nowrap"
               >
-                Reset Filters
+                Reset
               </button>
             </div>
 
@@ -1715,11 +1794,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setShowBatchPrint(true)}
-                    className="px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <FolderArchive className="w-3.5 h-3.5 text-emerald-400" />
                     Export All Badges (PNG)
@@ -1728,7 +1807,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   <button
                     type="button"
                     onClick={() => setShowBatchPrint(true)}
-                    className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Printer className="w-3.5 h-3.5 text-blue-400" />
                     Print All Badges
@@ -1741,7 +1820,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                       setResetModalInitialAction('semester');
                       setShowArchiveResetModal(true);
                     }}
-                    className="px-3.5 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                     title="Assign shift semester for all scholars or an individual student"
                   >
                     <Calendar className="w-3.5 h-3.5 text-cyan-400" />
@@ -1754,7 +1833,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                       setScholarToEdit(null);
                       setShowScholarForm(true);
                     }}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Add Scholar / Volunteer
@@ -1999,7 +2078,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   </div>
 
                   {/* View Mode Toggle: Grid Cards vs Compact Table */}
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center flex-wrap gap-2">
                     <span className="text-[11px] font-mono text-neutral-500">View:</span>
                     <div className="flex items-center p-0.5 rounded-xl bg-neutral-950 border border-neutral-800">
                       <button
@@ -2140,7 +2219,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   No scholars or volunteers found matching the selected filter ({rosterStatusFilter} accounts).
                 </div>
               ) : rosterViewMode === 'grid' ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="zoom-roster-grid">
                   {filteredRoster.map((scholar) => {
                     const isFlipped =
                       (cardFlipEnabled && hoveredCardId === scholar.id) ||
@@ -2168,7 +2247,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                     return (
                       <div
                         key={scholar.id}
-                        className="[perspective:1200px] h-[440px] w-full"
+                        className="[perspective:1200px] h-[455px] w-full"
                         onMouseEnter={() => {
                           if (cardFlipEnabled) setHoveredCardId(scholar.id);
                         }}
@@ -2220,7 +2299,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                               {/* Glowing Neon Top Edge Lightbar */}
                               <div className={`absolute top-0 left-4 right-4 h-[2px] rounded-full pointer-events-none ${neonStyles.topGlow}`} />
 
-                              <div>
+                              <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar pr-0.5">
                               {/* Header with Profile Photo, Name, ID, Affiliation, and Program */}
                               <div className="flex items-start justify-between gap-3">
                                 <div className="flex items-center gap-3">
@@ -2471,7 +2550,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                             </div>
 
                             {/* Actions Bar on Front */}
-                            <div className="mt-4 pt-3 border-t border-neutral-800 flex items-center justify-between text-xs font-mono">
+                            <div className="mt-3 pt-3 border-t border-neutral-800 flex items-center justify-between gap-2 text-xs font-mono shrink-0">
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -2605,7 +2684,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                               {/* Glowing Neon Top Edge Lightbar */}
                               <div className={`absolute top-0 left-4 right-4 h-[2px] rounded-full pointer-events-none ${neonStyles.topGlow}`} />
 
-                              <div>
+                              <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar pr-0.5">
                               {/* Reverse Dossier Header */}
                               <div className="flex items-center justify-between pb-2 border-b border-neutral-800">
                                 <div className="flex items-center gap-1.5">
@@ -2766,7 +2845,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                             </div>
 
                             {/* Full Management Toolbar on Back Face */}
-                            <div className="mt-3 pt-2.5 border-t border-neutral-800 flex items-center justify-between text-xs font-mono">
+                            <div className="mt-3 pt-2.5 border-t border-neutral-800 flex items-center justify-between gap-2 text-xs font-mono shrink-0">
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -3395,16 +3474,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
         />
       )}
 
-            {/* Account Archive Confirmation Modal */}
+      {/* Account Archive Confirmation Modal */}
       {scholarToArchiveModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
           <RunningNeonCard
             variant="purple"
             roundedClassName="rounded-3xl"
             innerRoundedClassName="rounded-[22px]"
             borderThickness="2px"
-            className="w-full max-w-md shadow-2xl"
-            innerClassName="p-6 flex flex-col bg-neutral-900/95"
+            className="w-full max-w-md max-h-[92dvh] shadow-2xl"
+            innerClassName="p-5 sm:p-6 flex flex-col bg-neutral-900/95 max-h-[92dvh] overflow-y-auto"
           >
             <div className="flex items-center gap-3 pb-3 border-b border-neutral-800">
               <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
@@ -3474,14 +3553,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
 
       {/* Account Unarchive Confirmation Modal */}
       {scholarToUnarchiveModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
           <RunningNeonCard
             variant="purple"
             roundedClassName="rounded-3xl"
             innerRoundedClassName="rounded-[22px]"
             borderThickness="2px"
-            className="w-full max-w-md shadow-2xl"
-            innerClassName="p-6 flex flex-col bg-neutral-900/95"
+            className="w-full max-w-md max-h-[92dvh] shadow-2xl"
+            innerClassName="p-5 sm:p-6 flex flex-col bg-neutral-900/95 max-h-[92dvh] overflow-y-auto"
           >
             <div className="flex items-center gap-3 pb-3 border-b border-neutral-800">
               <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">

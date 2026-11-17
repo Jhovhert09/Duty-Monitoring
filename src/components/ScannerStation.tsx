@@ -380,7 +380,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
   };
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-neutral-950 text-neutral-100 flex flex-col select-none font-sans">
+    <div className="relative w-full min-h-[100dvh] overflow-x-hidden overflow-y-auto bg-neutral-950 text-neutral-100 flex flex-col select-none font-sans">
       {/* Hidden file input for file scan */}
       <input
         ref={fileInputRef}
@@ -391,82 +391,91 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
       />
       <div id="qr-file-reader-temp" className="hidden" />
 
-      {/* TOP HEADER: Minimalist, clean station metadata */}
-      <header className="z-10 flex items-center justify-between px-6 py-4 border-b border-neutral-800/80 bg-neutral-950/90 backdrop-blur-md">
-        <div className="flex items-center gap-3">
-          <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-          <div>
-            <h1 className="text-sm font-semibold tracking-wider text-neutral-200 uppercase font-mono">
-              {orgConfig.dutyStationTitle || `${orgConfig.officeCode} Duty Scholar Attendance Station`}
-            </h1>
-            <p className="text-xs text-neutral-500 font-mono">
-              Station 01 • {orgConfig.officeName}
-            </p>
+      {/* TOP HEADER: Aligned zoom-container metadata */}
+      <header className="z-10 w-full border-b border-neutral-800/80 bg-neutral-950/90 backdrop-blur-md">
+        <div className="zoom-container py-3 sm:py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+            <div className="min-w-0">
+              <h1 className="text-xs sm:text-sm font-semibold tracking-wider text-neutral-200 uppercase font-mono truncate">
+                {orgConfig.dutyStationTitle || `${orgConfig.officeCode} Duty Scholar Attendance Station`}
+              </h1>
+              <p className="text-[11px] sm:text-xs text-neutral-500 font-mono truncate">
+                Station 01 • {orgConfig.officeName}
+              </p>
+            </div>
           </div>
-        </div>
 
-        {/* Central Cloud Database Shared System Indicator */}
-        <div className="hidden md:flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-neutral-900 border border-neutral-800 text-xs font-mono text-neutral-300">
-          <Database className="w-3.5 h-3.5 text-emerald-400" />
-          <span className="text-emerald-400 font-semibold">Central Database:</span>
-          <span>Live Synced</span>
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-          <span className="text-[10px] text-neutral-400 bg-neutral-950 px-2 py-0.5 rounded-full border border-neutral-800">
-            {activeOnDutyList.length} Active on Duty
-          </span>
-        </div>
-
-        {/* Live Clock */}
-        <div className="text-right">
-          <div className="text-2xl font-bold font-mono tracking-tight text-neutral-100 tabular-nums">
-            {formatTimeDisplay(currentTime)}
+          {/* Central Cloud Database Shared System Indicator */}
+          <div className="hidden md:flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-neutral-900 border border-neutral-800 text-xs font-mono text-neutral-300 shrink-0">
+            <Database className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="text-emerald-400 font-semibold">Central Database:</span>
+            <span>Live Synced</span>
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="text-[10px] text-neutral-400 bg-neutral-950 px-2 py-0.5 rounded-full border border-neutral-800 tabular-nums">
+              {activeOnDutyList.length} Active on Duty
+            </span>
           </div>
-          <div className="text-xs text-neutral-400 font-mono tracking-wide">
-            {formatDateDisplay(currentTime)}
+
+          {/* Live Clock */}
+          <div className="text-right shrink-0 ml-auto md:ml-0">
+            <div className="text-lg sm:text-2xl font-bold font-mono tracking-tight text-neutral-100 tabular-nums">
+              {formatTimeDisplay(currentTime)}
+            </div>
+            <div className="text-[11px] sm:text-xs text-neutral-400 font-mono tracking-wide">
+              {formatDateDisplay(currentTime)}
+            </div>
           </div>
         </div>
       </header>
 
-      {/* MAIN VIEWPORT: Full-Screen Viewfinder */}
-      <main className="relative flex-1 flex flex-col items-center justify-center p-4 overflow-hidden">
+      {/* MAIN VIEWPORT: Zoom-Adaptive Viewfinder */}
+      <main className="relative flex-1 flex flex-col items-center justify-center px-[var(--zoom-gutter-x)] py-[var(--zoom-gutter-y)]">
         {/* Camera Video Container with Running Neon Light Beam */}
-        <RunningNeonCard
-          variant="emerald"
-          enabled={runningNeonEnabled}
-          roundedClassName="rounded-3xl"
-          innerRoundedClassName="rounded-[22px]"
-          borderThickness="2px"
-          className="w-full max-w-xl aspect-square md:max-w-2xl shadow-2xl"
-          innerClassName="w-full h-full flex items-center justify-center bg-neutral-900/60"
+        <div
+          className="relative max-w-full aspect-square shrink-0"
+          style={{
+            width: 'var(--scanner-frame-size)',
+            height: 'var(--scanner-frame-size)',
+          }}
         >
-          {/* HTML5 QR Code Mount Target */}
-          <div
-            id="qr-reader-kiosk"
-            className="w-full h-full [&_video]:w-full [&_video]:h-full [&_video]:object-cover"
-          />
+          <RunningNeonCard
+            variant="emerald"
+            enabled={runningNeonEnabled}
+            roundedClassName="rounded-3xl"
+            innerRoundedClassName="rounded-[22px]"
+            borderThickness="2px"
+            className="w-full h-full shadow-2xl"
+            innerClassName="w-full h-full flex items-center justify-center bg-neutral-900/60"
+          >
+            {/* HTML5 QR Code Mount Target */}
+            <div
+              id="qr-reader-kiosk"
+              className="w-full h-full [&_video]:w-full [&_video]:h-full [&_video]:object-cover"
+            />
 
-          {/* Scanner Overlay Graphics: Targeting Brackets & Animated Laser */}
-          <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center p-8">
-            <div className="relative w-64 h-64 md:w-80 md:h-80 border-2 border-dashed border-emerald-500/30 rounded-2xl flex items-center justify-center transition-all duration-300">
-              {/* Corner brackets */}
-              <div className="absolute -top-1 -left-1 w-8 h-8 border-t-4 border-l-4 border-emerald-400 rounded-tl-lg" />
-              <div className="absolute -top-1 -right-1 w-8 h-8 border-t-4 border-r-4 border-emerald-400 rounded-tr-lg" />
-              <div className="absolute -bottom-1 -left-1 w-8 h-8 border-b-4 border-l-4 border-emerald-400 rounded-bl-lg" />
-              <div className="absolute -bottom-1 -right-1 w-8 h-8 border-b-4 border-r-4 border-emerald-400 rounded-br-lg" />
+            {/* Scanner Overlay Graphics: Proportionally Scaling Targeting Brackets & Laser */}
+            <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center p-4 sm:p-8">
+              <div className="relative w-[68%] h-[68%] border-2 border-dashed border-emerald-500/30 rounded-2xl flex items-center justify-center transition-all duration-300">
+                {/* Corner brackets */}
+                <div className="absolute -top-1 -left-1 w-6 h-6 sm:w-8 sm:h-8 border-t-4 border-l-4 border-emerald-400 rounded-tl-lg" />
+                <div className="absolute -top-1 -right-1 w-6 h-6 sm:w-8 sm:h-8 border-t-4 border-r-4 border-emerald-400 rounded-tr-lg" />
+                <div className="absolute -bottom-1 -left-1 w-6 h-6 sm:w-8 sm:h-8 border-b-4 border-l-4 border-emerald-400 rounded-bl-lg" />
+                <div className="absolute -bottom-1 -right-1 w-6 h-6 sm:w-8 sm:h-8 border-b-4 border-r-4 border-emerald-400 rounded-br-lg" />
 
-              {/* Animated Laser Bar */}
-              <div
-                className="absolute left-3 right-3 h-0.5 bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_12px_rgba(52,211,153,0.8)] animate-pulse"
-                style={{
-                  animation: 'scannerLaser 2.2s ease-in-out infinite alternate',
-                }}
-              />
+                {/* Animated Laser Bar */}
+                <div
+                  className="absolute left-3 right-3 h-0.5 bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_12px_rgba(52,211,153,0.8)] animate-pulse"
+                  style={{
+                    animation: 'scannerLaser 2.2s ease-in-out infinite alternate',
+                  }}
+                />
 
-              <div className="text-center px-4 py-2 rounded-lg bg-neutral-950/80 border border-neutral-800 text-xs font-mono text-neutral-300 tracking-wider">
-                Position Duty QR Code within Frame
+                <div className="text-center px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg bg-neutral-950/80 border border-neutral-800 text-[11px] sm:text-xs font-mono text-neutral-300 tracking-wider max-w-[90%]">
+                  Position Duty QR Code within Frame
+                </div>
               </div>
             </div>
-          </div>
 
           {/* Camera Error / Fallback State */}
           {(!cameraActive || cameraError) && !isInitializing && (
@@ -516,14 +525,15 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
             </div>
           )}
         </RunningNeonCard>
+        </div>
 
         {/* Viewfinder Bottom Controls */}
-        <div className="mt-4 flex items-center gap-3 z-10 flex-wrap justify-center">
+        <div className="mt-4 flex items-center gap-2.5 sm:gap-3 z-10 flex-wrap justify-center max-w-full">
           {availableCameras.length > 1 && (
             <select
               value={selectedCameraId}
               onChange={handleCameraChange}
-              className="bg-neutral-900 border border-neutral-800 text-neutral-300 text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-emerald-500 font-mono"
+              className="bg-neutral-900 border border-neutral-800 text-neutral-300 text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-emerald-500 font-mono max-w-[220px]"
             >
               <option value="">Default Camera</option>
               {availableCameras.map((cam) => (
@@ -538,7 +548,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
             type="button"
             onClick={handleToggleFacingMode}
             title="Flip Front / Rear Camera"
-            className="p-2 rounded-lg bg-neutral-900/90 border border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer"
+            className="p-2 rounded-lg bg-neutral-900/90 border border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer shrink-0"
           >
             <FlipHorizontal className="w-4 h-4" />
           </button>
@@ -547,7 +557,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
             type="button"
             onClick={() => setSoundEnabled(!soundEnabled)}
             title={soundEnabled ? 'Mute audio chime' : 'Enable audio chime'}
-            className="p-2 rounded-lg bg-neutral-900/90 border border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer"
+            className="p-2 rounded-lg bg-neutral-900/90 border border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer shrink-0"
           >
             {soundEnabled ? <Volume2 className="w-4 h-4 text-emerald-400" /> : <VolumeX className="w-4 h-4 text-neutral-500" />}
           </button>
@@ -557,7 +567,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
             type="button"
             onClick={() => setRunningNeonEnabled(!runningNeonEnabled)}
             title={runningNeonEnabled ? 'Disable perimeter running neon light beam' : 'Enable perimeter running neon light beam'}
-            className={`px-2.5 py-1.5 rounded-lg border text-xs font-mono transition-all cursor-pointer flex items-center gap-1.5 ${
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-mono transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               runningNeonEnabled
                 ? 'bg-emerald-950/80 border-emerald-400 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.4)]'
                 : 'bg-neutral-900/90 border-neutral-800 text-neutral-400 hover:text-neutral-200'
@@ -571,7 +581,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
             type="button"
             onClick={() => fileInputRef.current?.click()}
             title="Scan QR Code from saved badge image"
-            className="p-2 rounded-lg bg-neutral-900/90 border border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer"
+            className="p-2 rounded-lg bg-neutral-900/90 border border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer shrink-0"
           >
             <Upload className="w-4 h-4" />
           </button>
@@ -580,7 +590,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
             type="button"
             onClick={() => setShowTestDrawer(!showTestDrawer)}
             title="Open Instant Duty Logger & ID Entry"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900/90 border border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-neutral-200 text-xs font-mono transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900/90 border border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-neutral-200 text-xs font-mono transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-400" />
             <span>Instant Scan / ID</span>
@@ -588,27 +598,29 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
         </div>
       </main>
 
-      {/* FOOTER BAR: Kiosk operational status with hidden hotspot */}
-      <footer className="z-10 flex items-center justify-between px-6 py-3 border-t border-neutral-800/80 bg-neutral-950/90 text-xs font-mono text-neutral-500">
-        <div className="flex items-center gap-2">
-          <span>OSC Front Desk Kiosk</span>
-          <span>•</span>
-          <span>Hold QR steady to record attendance</span>
-        </div>
+      {/* FOOTER BAR: Aligned zoom-container kiosk status with hidden hotspot */}
+      <footer className="z-10 w-full border-t border-neutral-800/80 bg-neutral-950/90 text-xs font-mono text-neutral-500">
+        <div className="zoom-container py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span>OSC Front Desk Kiosk</span>
+            <span className="hidden sm:inline">•</span>
+            <span className="hidden sm:inline">Hold QR steady to record attendance</span>
+          </div>
 
-        {/* HIDDEN HOTSPOT ACCESS: Clicking the bottom-right status dot/indicator opens admin portal */}
-        <button
-          type="button"
-          onClick={onOpenAdmin}
-          title="System Status Indicator"
-          aria-label="Admin Portal Hotspot"
-          className="group flex items-center gap-2 text-neutral-500 hover:text-neutral-400 transition-colors cursor-pointer focus:outline-none"
-        >
-          <span className="w-2 h-2 rounded-full bg-emerald-500/80 group-hover:bg-emerald-400 group-hover:ring-2 group-hover:ring-emerald-500/30 transition-all" />
-          <span className="text-[11px] tracking-wide text-neutral-600 group-hover:text-neutral-400">
-            Station Online
-          </span>
-        </button>
+          {/* HIDDEN HOTSPOT ACCESS: Clicking the bottom-right status dot/indicator opens admin portal */}
+          <button
+            type="button"
+            onClick={onOpenAdmin}
+            title="System Status Indicator"
+            aria-label="Admin Portal Hotspot"
+            className="group flex items-center gap-2 text-neutral-500 hover:text-neutral-400 transition-colors cursor-pointer focus:outline-none ml-auto sm:ml-0"
+          >
+            <span className="w-2 h-2 rounded-full bg-emerald-500/80 group-hover:bg-emerald-400 group-hover:ring-2 group-hover:ring-emerald-500/30 transition-all" />
+            <span className="text-[11px] tracking-wide text-neutral-600 group-hover:text-neutral-400">
+              Station Online
+            </span>
+          </button>
+        </div>
       </footer>
 
       {/* ======================================================== */}
@@ -619,20 +631,20 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
       {activeAlert && activeAlert.scholar && (
         <div
           onClick={dismissAlert}
-          className={`fixed inset-0 z-50 flex flex-col items-center justify-center p-6 transition-all duration-300 cursor-pointer ${
+          className={`fixed inset-0 z-50 flex flex-col items-center justify-center p-4 sm:p-6 overflow-y-auto transition-all duration-300 cursor-pointer ${
             activeAlert.action === 'TIME IN'
-              ? 'bg-emerald-950/95 text-emerald-100 border-8 border-emerald-500'
-              : 'bg-teal-950/95 text-teal-100 border-8 border-teal-500'
+              ? 'bg-emerald-950/95 text-emerald-100 border-4 sm:border-8 border-emerald-500'
+              : 'bg-teal-950/95 text-teal-100 border-4 sm:border-8 border-teal-500'
           }`}
           style={{ animation: 'fadeInScale 0.25s cubic-bezier(0.16, 1, 0.3, 1)' }}
         >
           {/* Top Progress countdown */}
-          <div className="absolute top-6 right-6 flex items-center gap-2 text-xs font-mono opacity-80">
+          <div className="fixed top-4 right-4 sm:top-6 sm:right-6 flex items-center gap-2 text-xs font-mono opacity-80">
             <span>Resetting in {countdown}s</span>
             <div className="w-6 h-6 rounded-full border-2 border-white/40 border-t-white animate-spin" />
           </div>
 
-          <div className="max-w-2xl w-full flex flex-col items-center text-center space-y-6">
+          <div className="max-w-2xl w-full flex flex-col items-center text-center space-y-4 sm:space-y-6 my-auto py-4">
             {/* Scholar Profile Photo / Visual Icon */}
             {activeAlert.scholar.photoUrl ? (
               <div className="w-28 h-28 rounded-full overflow-hidden border-4 border-white/80 shadow-2xl shrink-0 bg-neutral-900">
@@ -800,24 +812,24 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
       {alertError && (
         <div
           onClick={dismissAlert}
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center p-6 bg-red-950/95 text-red-100 border-8 border-red-600 transition-all duration-300 cursor-pointer"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center p-4 sm:p-6 overflow-y-auto bg-red-950/95 text-red-100 border-4 sm:border-8 border-red-600 transition-all duration-300 cursor-pointer"
           style={{ animation: 'fadeInScale 0.25s cubic-bezier(0.16, 1, 0.3, 1)' }}
         >
-          <div className="max-w-lg w-full flex flex-col items-center text-center space-y-5">
-            <div className="w-20 h-20 rounded-full bg-red-900/60 border border-red-500/40 flex items-center justify-center shadow-xl">
-              <AlertTriangle className="w-12 h-12 text-red-400" />
+          <div className="max-w-lg w-full flex flex-col items-center text-center space-y-4 sm:space-y-5 my-auto py-4">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-red-900/60 border border-red-500/40 flex items-center justify-center shadow-xl">
+              <AlertTriangle className="w-9 h-9 sm:w-12 sm:h-12 text-red-400" />
             </div>
 
             <div className="space-y-1">
               <span className="inline-block px-4 py-1 rounded-full text-xs font-bold tracking-widest font-mono uppercase bg-red-900/80 text-red-200 border border-red-700">
                 SCAN VERIFICATION FAILED
               </span>
-              <h2 className="text-3xl md:text-4xl font-extrabold font-mono tracking-tight text-white">
+              <h2 className="text-2xl sm:text-3xl md:text-4xl font-extrabold font-mono tracking-tight text-white">
                 Invalid Scholar QR Code
               </h2>
             </div>
 
-            <p className="text-sm md:text-base text-red-200/90 font-mono bg-red-900/40 px-5 py-3 rounded-xl border border-red-800/80">
+            <p className="text-xs sm:text-sm md:text-base text-red-200/90 font-mono bg-red-900/40 px-4 sm:px-5 py-3 rounded-xl border border-red-800/80">
               {alertError}
             </p>
 
@@ -836,7 +848,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
       {/* TEST / INSTANT SCANNER & LIVE ACTIVITY DRAWER (Collapsible) */}
       {/* ======================================================== */}
       {showTestDrawer && (
-        <div className="fixed inset-y-0 right-0 z-40 w-full max-w-md bg-neutral-900/95 border-l border-neutral-800 shadow-2xl p-6 flex flex-col backdrop-blur-xl animate-in slide-in-from-right duration-200">
+        <div className="fixed inset-y-0 right-0 z-40 w-[min(100vw,28rem)] max-h-[100dvh] bg-neutral-900/95 border-l border-neutral-800 shadow-2xl p-4 sm:p-6 flex flex-col backdrop-blur-xl animate-in slide-in-from-right duration-200">
           <div className="flex items-center justify-between pb-4 border-b border-neutral-800">
             <div className="flex items-center gap-2">
               <Database className="w-4 h-4 text-emerald-400" />

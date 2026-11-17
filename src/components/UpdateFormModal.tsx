@@ -97,19 +97,19 @@ export const UpdateFormModal: React.FC<UpdateFormModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-150">
-      <div className="bg-neutral-900 neon-border-fuchsia rounded-3xl w-full max-w-xl overflow-hidden shadow-2xl flex flex-col my-8">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150">
+      <div className="bg-neutral-900 neon-border-fuchsia rounded-3xl w-full max-w-xl max-h-[92dvh] overflow-hidden shadow-2xl flex flex-col">
         {/* Header */}
-        <div className="p-6 border-b border-neutral-800 flex items-center justify-between bg-neutral-950/60">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+        <div className="p-5 sm:p-6 border-b border-neutral-800 flex items-center justify-between bg-neutral-950/60 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
               <Sparkles className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-white font-mono uppercase tracking-wide">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-white font-mono uppercase tracking-wide truncate">
                 {itemToEdit ? 'Edit System Update' : 'Publish Dynamic System Update'}
               </h2>
-              <p className="text-xs text-neutral-400 font-mono">
+              <p className="text-xs text-neutral-400 font-mono truncate">
                 Changes will be synced instantly across all stations &amp; admin portals
               </p>
             </div>
@@ -117,14 +117,14 @@ export const UpdateFormModal: React.FC<UpdateFormModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white transition-colors cursor-pointer"
+            className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs font-mono">
+        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 text-xs font-mono flex-1 min-h-0 overflow-y-auto">
           {error && (
             <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/40 text-red-200 flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />

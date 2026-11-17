@@ -58,19 +58,19 @@ export const DutyGoalModal: React.FC<DutyGoalModalProps> = ({ onClose, onGoalUpd
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm font-sans animate-in fade-in duration-200">
-      <div className="w-full max-w-lg bg-neutral-900 neon-border-amber rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm font-sans animate-in fade-in duration-200">
+      <div className="w-full max-w-lg max-h-[92dvh] bg-neutral-900 neon-border-amber rounded-2xl shadow-2xl overflow-hidden flex flex-col">
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-800 bg-neutral-950/70">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-neutral-800 bg-neutral-950/70 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 shrink-0">
               <Target className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="text-sm font-bold text-neutral-100 font-mono tracking-wide uppercase">
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-neutral-100 font-mono tracking-wide uppercase truncate">
                 Adjust Duty Goal &amp; Clearance Targets
               </h3>
-              <p className="text-xs text-neutral-400 font-mono">
+              <p className="text-xs text-neutral-400 font-mono truncate">
                 Admin configuration for required duty hours &amp; clearance
               </p>
             </div>
@@ -78,14 +78,14 @@ export const DutyGoalModal: React.FC<DutyGoalModalProps> = ({ onClose, onGoalUpd
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Modal Form */}
-        <form onSubmit={handleSave} className="p-6 space-y-5">
+        <form onSubmit={handleSave} className="p-5 sm:p-6 space-y-5 flex-1 min-h-0 overflow-y-auto">
           {successNotice ? (
             <div className="p-4 rounded-xl bg-emerald-950/80 border border-emerald-600/60 text-emerald-200 flex items-center gap-3 text-xs font-mono">
               <Check className="w-5 h-5 text-emerald-400 shrink-0" />
@@ -279,7 +279,7 @@ export const DutyGoalModal: React.FC<DutyGoalModalProps> = ({ onClose, onGoalUpd
           </div>
 
           {/* Actions */}
-          <div className="pt-2 border-t border-neutral-800 flex items-center justify-between">
+          <div className="pt-3 border-t border-neutral-800 flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => {
