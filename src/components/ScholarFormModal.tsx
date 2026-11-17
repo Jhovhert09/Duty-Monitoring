@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { X, UserPlus, Upload, Trash2, Camera, User, Check, Sparkles, ChevronDown, Target, Clock, ShieldCheck, EyeOff } from 'lucide-react';
+import { X, UserPlus, Upload, Trash2, Camera, User, Check, Sparkles, ChevronDown, Target, Clock, ShieldCheck, EyeOff, Archive, ArchiveRestore } from 'lucide-react';
 import { rosterService } from '../services/rosterService';
 import { settingsService } from '../services/settingsService';
 import { adminLogService } from '../services/adminLogService';
@@ -25,6 +25,11 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
   });
   const [confidential, setConfidential] = useState<boolean>(scholarToEdit?.confidential ?? false);
   const [confidentialReason, setConfidentialReason] = useState<string>(scholarToEdit?.confidentialReason || '');
+  const [accountStatus, setAccountStatus] = useState<'active' | 'archived' | 'hidden'>(() => {
+    if (scholarToEdit?.archived) return 'archived';
+    if (scholarToEdit?.hidden) return 'hidden';
+    return 'active';
+  });
   const [photoUrl, setPhotoUrl] = useState<string>(scholarToEdit?.photoUrl || '');
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -118,6 +123,8 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
       const finalGoalHours = Number(targetDutyHours) > 0 ? Number(targetDutyHours) : 50;
 
       if (scholarToEdit) {
+        const isArchived = accountStatus === 'archived';
+        const isHidden = accountStatus === 'hidden';
         await rosterService.updateScholar(scholarToEdit.id, {
           name: name.trim(),
           studentId: studentId.trim(),
@@ -128,9 +135,11 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
           confidential,
           confidentialReason: confidential ? (confidentialReason.trim() || 'Marked as confidential account by administrator') : undefined,
           confidentialAt: confidential ? (scholarToEdit.confidentialAt || new Date().toISOString()) : undefined,
-          active: scholarToEdit.archived ? false : (scholarToEdit.active ?? true),
-          archived: scholarToEdit.archived ?? false,
-          archivedAt: scholarToEdit.archivedAt,
+          active: !isArchived,
+          archived: isArchived,
+          archivedAt: isArchived ? (scholarToEdit.archivedAt || new Date().toISOString()) : '',
+          hidden: isHidden,
+          hiddenAt: isHidden ? (scholarToEdit.hiddenAt || new Date().toISOString()) : '',
         });
         adminLogService.recordLog(
           'SCHOLAR_UPDATED',
@@ -432,6 +441,58 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
               </div>
             )}
           </div>
+
+          {/* 8. ACCOUNT STATUS (ACTIVE / ARCHIVED / HIDDEN) */}
+          {scholarToEdit && (
+            <div className="p-3.5 rounded-xl bg-neutral-950/70 border border-neutral-800/80 space-y-2">
+              <label className="block text-xs font-mono font-medium text-neutral-300">
+                Account Status
+              </label>
+              <div className="grid grid-cols-3 gap-2 text-xs font-mono">
+                <button
+                  type="button"
+                  onClick={() => setAccountStatus('active')}
+                  className={`p-2 rounded-xl border flex flex-col items-center gap-1 transition-colors cursor-pointer ${
+                    accountStatus === 'active'
+                      ? 'bg-emerald-950/60 border-emerald-500 text-emerald-300 font-bold'
+                      : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                  <span>Active</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAccountStatus('archived')}
+                  className={`p-2 rounded-xl border flex flex-col items-center gap-1 transition-colors cursor-pointer ${
+                    accountStatus === 'archived'
+                      ? 'bg-amber-950/60 border-amber-500 text-amber-300 font-bold'
+                      : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  <Archive className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Archived</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAccountStatus('hidden')}
+                  className={`p-2 rounded-xl border flex flex-col items-center gap-1 transition-colors cursor-pointer ${
+                    accountStatus === 'hidden'
+                      ? 'bg-purple-950/60 border-purple-500 text-purple-300 font-bold'
+                      : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  <EyeOff className="w-3.5 h-3.5 text-purple-400" />
+                  <span>Hidden</span>
+                </button>
+              </div>
+              <p className="text-[11px] text-neutral-500 font-mono">
+                {accountStatus === 'active' && 'Active accounts can scan QR at attendance kiosks and record duty hours.'}
+                {accountStatus === 'archived' && 'Archived accounts cannot scan QR; QR code is deactivated until unarchived.'}
+                {accountStatus === 'hidden' && 'Hidden accounts are temporarily suppressed from standard roster views.'}
+              </p>
+            </div>
+          )}
 
           {/* Footer Actions */}
           <div className="pt-3 border-t border-neutral-800 flex items-center justify-end gap-2.5">

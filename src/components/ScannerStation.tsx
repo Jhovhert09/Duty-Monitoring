@@ -21,7 +21,13 @@ import {
 } from 'lucide-react';
 import { RunningNeonCard } from './RunningNeonCard';
 import { audioService } from '../services/audioService';
-import { attendanceService, formatDateDisplay, formatTimeDisplay } from '../services/attendanceService';
+import {
+  attendanceService,
+  formatDateDisplay,
+  formatTimeDisplay,
+  OFFICIAL_DUTY_START_MINUTES,
+  parseTimeToMinutes,
+} from '../services/attendanceService';
 import { rosterService } from '../services/rosterService';
 import { settingsService } from '../services/settingsService';
 import { maskStudentId } from '../utils/privacyHelper';
@@ -738,12 +744,36 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
               </div>
             </div>
 
+            {/* OFFICIAL 8:00 AM DUTY START NOTICE FOR EARLY TIME IN */}
+            {(() => {
+              const inMin = parseTimeToMinutes(activeAlert.timeIn || activeAlert.timeDisplay);
+              if (activeAlert.action === 'TIME IN' && inMin !== null && inMin < OFFICIAL_DUTY_START_MINUTES) {
+                return (
+                  <div className="text-[11px] font-mono text-cyan-200 bg-cyan-950/60 px-3.5 py-1.5 rounded-lg border border-cyan-400/40 shadow-sm">
+                    ✓ Early Clock-In Recorded • Duty hours start counting at 8:00 AM
+                  </div>
+                );
+              }
+              return null;
+            })()}
+
             {/* DURATION IF TIME OUT */}
             {activeAlert.action === 'TIME OUT' && activeAlert.durationDisplay && (
               <div className="space-y-1.5 flex flex-col items-center">
                 <div className="px-6 py-2.5 rounded-xl bg-white/20 border border-white/30 text-white font-mono text-base md:text-lg">
                   Rendered Duty Duration: <span className="font-bold text-teal-200">{activeAlert.durationDisplay}</span>
                 </div>
+                {(() => {
+                  const inMin = parseTimeToMinutes(activeAlert.timeIn);
+                  if (inMin !== null && inMin < OFFICIAL_DUTY_START_MINUTES) {
+                    return (
+                      <div className="text-[11px] font-mono text-cyan-200 bg-cyan-950/60 px-3 py-1 rounded-lg border border-cyan-400/30 shadow-sm">
+                        ✓ Official 8:00 AM duty start applied (counted from 8:00 AM to Time Out)
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
                 {activeAlert.lunchDeductedMinutes && activeAlert.lunchDeductedMinutes > 0 ? (
                   <div className="text-[11px] font-mono text-emerald-200 bg-emerald-950/60 px-3 py-1 rounded-lg border border-emerald-500/30 shadow-sm">
                     ✓ 12:00 PM – 1:00 PM lunch break ({activeAlert.lunchDeductedMinutes}m) excluded from duty hours

@@ -14,6 +14,9 @@ import { settingsService } from './settingsService';
 const COLLECTION_NAME = 'attendance_logs';
 const LOCAL_STORAGE_KEY = 'osc_duty_attendance_logs_cache_v2';
 
+export const OFFICIAL_DUTY_START_MINUTES = 480; // 08:00 AM official duty start
+export const OFFICIAL_DUTY_START_DISPLAY = '08:00:00 AM';
+
 export function getTodayDateString(): string {
   const now = new Date();
   const year = now.getFullYear();
@@ -92,8 +95,8 @@ export function parseTimeToMinutes(timeStr: string | null | undefined): number |
 }
 
 /**
- * Calculates overlapping minutes between the shift interval and the
- * daily lunch break window (12:00 PM to 1:00 PM / 720m to 780m).
+ * Calculates overlapping minutes between the effective shift interval (clamped to 8:00 AM start)
+ * and the daily lunch break window (12:00 PM to 1:00 PM / 720m to 780m).
  * Excludes 12:00 PM to 1:00 PM lunch break from total duty hours.
  */
 export function calculateLunchOverlapMinutes(
@@ -113,8 +116,10 @@ export function calculateLunchOverlapMinutes(
   const policyStart = parseTimeToMinutes(policy.startTime) ?? 720;
   const policyEnd = parseTimeToMinutes(policy.endTime) ?? 780;
 
-  if (startMin !== null && endMin !== null && endMin > startMin) {
-    const overlap = Math.max(0, Math.min(endMin, policyEnd) - Math.max(startMin, policyStart));
+  if (startMin !== null && endMin !== null) {
+    const effectiveStartMin = Math.max(startMin, OFFICIAL_DUTY_START_MINUTES);
+    if (endMin <= effectiveStartMin) return 0;
+    const overlap = Math.max(0, Math.min(endMin, policyEnd) - Math.max(effectiveStartMin, policyStart));
     return Math.round(overlap);
   }
 
@@ -132,7 +137,9 @@ export function calculateLunchOverlapMinutes(
   }
 
   if (eMin > sMin) {
-    const overlap = Math.max(0, Math.min(eMin, policyEnd) - Math.max(sMin, policyStart));
+    const effectiveStartMin = Math.max(sMin, OFFICIAL_DUTY_START_MINUTES);
+    if (eMin <= effectiveStartMin) return 0;
+    const overlap = Math.max(0, Math.min(eMin, policyEnd) - Math.max(effectiveStartMin, policyStart));
     return Math.round(overlap);
   }
 
@@ -141,7 +148,8 @@ export function calculateLunchOverlapMinutes(
 
 /**
  * Calculates duty duration in minutes and human-readable string.
- * Automatically excludes configured lunch break from total duty hours if policy is active.
+ * Official start of duty is 8:00 AM (480m): any Time In earlier than 8:00 AM counts duration
+ * starting from 8:00 AM up to Time Out. Automatically excludes configured lunch break if active.
  */
 export function calculateDutyDuration(
   startInput: string | Date,
@@ -153,6 +161,7 @@ export function calculateDutyDuration(
   display: string;
   grossMinutes: number;
   lunchDeductedMinutes: number;
+  anchoredToOfficialStart: boolean;
 } {
   const policy = settingsService.getLunchPolicy();
   const policyActive = policy.enabled !== false;
@@ -166,10 +175,20 @@ export function calculateDutyDuration(
   const endMin = parseTimeToMinutes(outStr);
 
   // If wall-clock minute-of-day can be directly parsed, compute using wall-clock time
-  if (startMin !== null && endMin !== null && endMin > startMin) {
-    const grossMinutes = Math.round(endMin - startMin);
+  if (startMin !== null && endMin !== null) {
+    if (endMin <= startMin) {
+      return { minutes: 0, display: '0m', grossMinutes: 0, lunchDeductedMinutes: 0, anchoredToOfficialStart: false };
+    }
+
+    const anchoredToOfficialStart = startMin < OFFICIAL_DUTY_START_MINUTES;
+    const effectiveStartMin = Math.max(startMin, OFFICIAL_DUTY_START_MINUTES);
+    if (endMin <= effectiveStartMin) {
+      return { minutes: 0, display: '0m', grossMinutes: 0, lunchDeductedMinutes: 0, anchoredToOfficialStart };
+    }
+
+    const grossMinutes = Math.round(endMin - effectiveStartMin);
     const lunchDeductedMinutes = policyActive
-      ? Math.round(Math.max(0, Math.min(endMin, policyEnd) - Math.max(startMin, policyStart)))
+      ? Math.round(Math.max(0, Math.min(endMin, policyEnd) - Math.max(effectiveStartMin, policyStart)))
       : 0;
     const netMinutes = Math.max(0, grossMinutes - lunchDeductedMinutes);
     const hours = Math.floor(netMinutes / 60);
@@ -181,6 +200,7 @@ export function calculateDutyDuration(
       display,
       grossMinutes,
       lunchDeductedMinutes,
+      anchoredToOfficialStart,
     };
   }
 
@@ -189,17 +209,26 @@ export function calculateDutyDuration(
   const end = endInput instanceof Date ? endInput : new Date(endInput);
 
   if (isNaN(start.getTime()) || isNaN(end.getTime()) || end.getTime() <= start.getTime()) {
-    return { minutes: 0, display: '0m', grossMinutes: 0, lunchDeductedMinutes: 0 };
+    return { minutes: 0, display: '0m', grossMinutes: 0, lunchDeductedMinutes: 0, anchoredToOfficialStart: false };
   }
 
-  const grossMs = Math.max(0, end.getTime() - start.getTime());
+  // Enforce 8:00 AM official duty start floor on the shift start date
+  const officialStart = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 8, 0, 0, 0);
+  const anchoredToOfficialStart = start.getTime() < officialStart.getTime();
+  const effectiveStartMs = anchoredToOfficialStart ? officialStart.getTime() : start.getTime();
+
+  if (end.getTime() <= effectiveStartMs) {
+    return { minutes: 0, display: '0m', grossMinutes: 0, lunchDeductedMinutes: 0, anchoredToOfficialStart };
+  }
+
+  const grossMs = Math.max(0, end.getTime() - effectiveStartMs);
   const grossMinutes = Math.round(grossMs / (1000 * 60));
 
   if (grossMinutes <= 0) {
-    return { minutes: 0, display: '0m', grossMinutes: 0, lunchDeductedMinutes: 0 };
+    return { minutes: 0, display: '0m', grossMinutes: 0, lunchDeductedMinutes: 0, anchoredToOfficialStart };
   }
 
-  const lunchDeductedMinutes = calculateLunchOverlapMinutes(start, end, inTimeDisplay, outTimeDisplay);
+  const lunchDeductedMinutes = calculateLunchOverlapMinutes(new Date(effectiveStartMs), end, inTimeDisplay, outTimeDisplay);
   const netMinutes = Math.max(0, grossMinutes - lunchDeductedMinutes);
   const hours = Math.floor(netMinutes / 60);
   const mins = netMinutes % 60;
@@ -210,6 +239,7 @@ export function calculateDutyDuration(
     display,
     grossMinutes,
     lunchDeductedMinutes,
+    anchoredToOfficialStart,
   };
 }
 
@@ -371,12 +401,10 @@ class AttendanceService {
             if (!inDisp || inDisp === outDisp || inDisp === '—') {
               const outD = parseTimeToDate(resolvedLog.date, outDisp);
               if (outD) {
-                const hour = outD.getHours();
-                const startHour = hour >= 13 ? 13 : 8;
-                const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), startHour, 0, 0);
+                const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), 8, 0, 0);
                 inDisp = formatTimeDisplay(inD);
               } else {
-                inDisp = '08:00:00 AM';
+                inDisp = OFFICIAL_DUTY_START_DISPLAY;
               }
             }
 
@@ -431,12 +459,10 @@ class AttendanceService {
         if (!inDisp || inDisp === outDisp || inDisp === '—') {
           const outD = parseTimeToDate(log.date, outDisp);
           if (outD) {
-            const hour = outD.getHours();
-            const startHour = hour >= 13 ? 13 : 8;
-            const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), startHour, 0, 0);
+            const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), 8, 0, 0);
             inDisp = formatTimeDisplay(inD);
           } else {
-            inDisp = '08:00:00 AM';
+            inDisp = OFFICIAL_DUTY_START_DISPLAY;
           }
         }
 
@@ -802,16 +828,18 @@ class AttendanceService {
           lunchDeductedMinutes = calc.lunchDeductedMinutes;
           resolvedTimeIn = inDisp;
         } else {
-          // If no previous TIME IN, infer shift start from afternoon (13:00) or morning (08:00)
-          const hour = combinedDateTime.getHours();
-          const startHour = hour >= 13 ? 13 : 8;
-          const inDate = new Date(combinedDateTime.getFullYear(), combinedDateTime.getMonth(), combinedDateTime.getDate(), startHour, 0, 0);
+          // If no previous TIME IN, start of duty is officially 08:00 AM
+          const inDate = new Date(combinedDateTime.getFullYear(), combinedDateTime.getMonth(), combinedDateTime.getDate(), 8, 0, 0);
+          resolvedTimeIn = formatTimeDisplay(inDate);
           if (combinedDateTime.getTime() > inDate.getTime()) {
-            resolvedTimeIn = formatTimeDisplay(inDate);
             const calc = calculateDutyDuration(resolvedTimeIn, timeDisplay, resolvedTimeIn, timeDisplay);
             durationMinutes = calc.minutes;
             durationDisplay = calc.display;
             lunchDeductedMinutes = calc.lunchDeductedMinutes;
+          } else {
+            durationMinutes = 0;
+            durationDisplay = '0m';
+            lunchDeductedMinutes = 0;
           }
         }
       }
@@ -1398,15 +1426,13 @@ class AttendanceService {
         if (prevIn) {
           timeIn = prevIn.timeIn || prevIn.timeDisplay;
         } else {
-          // If manual or standalone TIME OUT, infer start from shift (13:00 afternoon or 08:00 morning)
+          // If manual or standalone TIME OUT, official start of duty is 08:00 AM
           const outD = parseTimeToDate(log.date, timeOut);
           if (outD) {
-            const hour = outD.getHours();
-            const startHour = hour >= 13 ? 13 : 8;
-            const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), startHour, 0, 0);
+            const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), 8, 0, 0);
             timeIn = formatTimeDisplay(inD);
           } else {
-            timeIn = '08:00:00 AM';
+            timeIn = OFFICIAL_DUTY_START_DISPLAY;
           }
         }
       }
@@ -1439,13 +1465,11 @@ class AttendanceService {
       }
     }
 
-    // If manual entry has equal timeIn & timeOut (e.g. 03:30:00 PM)
+    // If manual entry has equal timeIn & timeOut (e.g. 03:30:00 PM), anchor start to 08:00 AM
     if (timeIn && timeOut && timeIn === timeOut && (log.method === 'MANUAL_ENTRY' || log.notes?.toLowerCase().includes('manual'))) {
       const outD = parseTimeToDate(log.date, timeOut);
       if (outD) {
-        const hour = outD.getHours();
-        const startHour = hour >= 13 ? 13 : 8;
-        const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), startHour, 0, 0);
+        const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), 8, 0, 0);
         timeIn = formatTimeDisplay(inD);
       }
     }
@@ -1481,6 +1505,9 @@ class AttendanceService {
     const weekAgo = weekAgoObj.toISOString().split('T')[0];
 
     return all.filter((log) => {
+      // Exclude archived duty hours unless filter explicitly requests including them
+      if (!filter.includeArchived && log.isArchived) return false;
+
       // Date filter
       if (filter.date === 'today' && log.date !== today) return false;
       if (filter.date === 'yesterday' && log.date !== yesterday) return false;
@@ -1653,9 +1680,7 @@ class AttendanceService {
             if (timeIn === timeOut) {
               const outD = parseTimeToDate(log.date, timeOut);
               if (outD) {
-                const hour = outD.getHours();
-                const startHour = hour >= 13 ? 13 : 8;
-                const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), startHour, 0, 0);
+                const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), 8, 0, 0);
                 timeIn = formatTimeDisplay(inD);
               }
             }

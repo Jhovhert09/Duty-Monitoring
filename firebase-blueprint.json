@@ -59,6 +59,33 @@
           "description": "Encoded QR string payload for physical ID scan",
           "maxLength": 512
         },
+        "affiliationType": {
+          "type": "string",
+          "enum": ["Scholar", "Volunteer", "Both"],
+          "description": "Scholar classification role"
+        },
+        "targetDutyHours": {
+          "type": "number",
+          "description": "Target duty hours goal for semester clearance"
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Whether scholar account is archived and duty access deactivated"
+        },
+        "archivedAt": {
+          "type": "string",
+          "description": "ISO timestamp when scholar account was archived",
+          "maxLength": 64
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Whether scholar is temporarily hidden from duty views"
+        },
+        "hiddenAt": {
+          "type": "string",
+          "description": "ISO timestamp when scholar was hidden",
+          "maxLength": 64
+        },
         "confidential": {
           "type": "boolean",
           "description": "Whether scholar account is designated as confidential with masked PII"
@@ -67,6 +94,11 @@
           "type": "string",
           "description": "Administrative notes for confidentiality designation",
           "maxLength": 256
+        },
+        "confidentialAt": {
+          "type": "string",
+          "description": "ISO timestamp when marked confidential",
+          "maxLength": 64
         },
         "createdAt": {
           "type": "string",

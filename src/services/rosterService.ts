@@ -418,7 +418,7 @@ class RosterService {
 
     try {
       const cleaned = cleanObjectForFirestore(updatedScholar);
-      await updateDoc(doc(db, COLLECTION_NAME, id), cleaned);
+      await setDoc(doc(db, COLLECTION_NAME, id), cleaned, { merge: true });
     } catch (error) {
       console.warn('Firestore updateScholar write notice:', error);
     }
@@ -440,7 +440,7 @@ class RosterService {
     await this.updateScholar(id, {
       archived: false,
       active: true,
-      archivedAt: undefined,
+      archivedAt: '',
     });
   }
 
@@ -458,7 +458,7 @@ class RosterService {
     if (!existing) throw new Error('Scholar not found');
     await this.updateScholar(id, {
       hidden: false,
-      hiddenAt: undefined,
+      hiddenAt: '',
     });
   }
 

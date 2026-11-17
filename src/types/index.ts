@@ -83,6 +83,7 @@ export interface AttendanceFilter {
   affiliation?: 'all' | AffiliationType;
   action: 'all' | 'TIME IN' | 'TIME OUT';
   searchQuery: string;
+  includeArchived?: boolean; // When true, includes archived/reset duty hours in filtered results
 }
 
 export interface ScholarDutySession {
@@ -245,6 +246,8 @@ export type AdminActionType =
   | 'SCHOLAR_CREATED'
   | 'SCHOLAR_UPDATED'
   | 'SCHOLAR_DELETED'
+  | 'SCHOLAR_ARCHIVED'
+  | 'SCHOLAR_UNARCHIVED'
   | 'SCHOLAR_CONFIDENTIAL_TOGGLED'
   | 'SCHOLAR_VISIBILITY_TOGGLED'
   | 'ATTENDANCE_LOG_MANUAL_ENTRY'

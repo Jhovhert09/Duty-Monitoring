@@ -55,7 +55,7 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
         }
         return calculateDutyDuration(timeIn, timeOut, timeIn, timeOut);
       } else if (entryMode === 'TIME_OUT') {
-        const fallbackIn = singleTime > '13:00' ? '13:00' : '08:00';
+        const fallbackIn = '08:00';
         const effectiveInTime = timeIn || (existingTimeInToday?.timeDisplay ? existingTimeInToday.timeDisplay : fallbackIn);
         if (!effectiveInTime || !singleTime || !date) return null;
 
@@ -103,8 +103,13 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
 
     try {
       if (entryMode === 'SHIFT') {
-        if (!calculatedDuration || calculatedDuration.minutes <= 0) {
+        const start = parseTimeToDate(date, timeIn);
+        const end = parseTimeToDate(date, timeOut);
+        if (!start || !end || end.getTime() <= start.getTime()) {
           throw new Error('Please ensure Clock Out time is later than Clock In time.');
+        }
+        if (!calculatedDuration || calculatedDuration.minutes <= 0) {
+          throw new Error('Official duty starts at 08:00 AM. Clock Out time must be after 08:00 AM to credit duty duration.');
         }
 
         await attendanceService.addManualShift({
@@ -115,7 +120,7 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
           notes: notes.trim() || 'Manual shift entry (auto-calculated duration)',
         });
       } else if (entryMode === 'TIME_OUT') {
-        const fallbackIn = singleTime > '13:00' ? '13:00' : '08:00';
+        const fallbackIn = '08:00';
         const effectiveInTime = timeIn || (existingTimeInToday ? existingTimeInToday.timeDisplay : fallbackIn);
 
         // Always create a complete shift record so duration is never blank
@@ -179,7 +184,7 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
                 Manual Attendance Entry
               </h3>
               <p className="text-[11px] text-neutral-400 font-mono">
-                Automatically calculates rendered duty duration &amp; excludes 12PM–1PM lunch
+                Official duty starts 8:00 AM • Auto-calculates duration &amp; excludes 12PM–1PM lunch
               </p>
             </div>
           </div>
@@ -433,8 +438,14 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
 
               {calculatedDuration ? (
                 <div className="mt-2 space-y-1 text-xs font-mono text-neutral-300">
+                  {calculatedDuration.anchoredToOfficialStart && (
+                    <div className="flex items-center justify-between text-[11px] text-cyan-300 bg-cyan-950/30 px-2 py-0.5 rounded border border-cyan-800/40">
+                      <span>✓ Official 8:00 AM Duty Start:</span>
+                      <span className="font-bold">Counted from 08:00 AM</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between text-[11px] text-neutral-400">
-                    <span>Gross Recorded Time:</span>
+                    <span>Gross Counted Time:</span>
                     <span className="text-neutral-200">{Math.floor(calculatedDuration.grossMinutes / 60)}h {calculatedDuration.grossMinutes % 60}m</span>
                   </div>
                   {calculatedDuration.lunchDeductedMinutes > 0 ? (

@@ -64,8 +64,14 @@ export const EditLogModal: React.FC<EditLogModalProps> = ({ log, onClose, onUpda
     e.preventDefault();
     setError(null);
 
-    if (!calculatedDuration || calculatedDuration.minutes <= 0) {
+    const inDate = parseTimeToDate(date, timeIn);
+    const outDate = parseTimeToDate(date, timeOut);
+    if (!inDate || !outDate || outDate.getTime() <= inDate.getTime()) {
       setError('Clock Out time must be later than Clock In time to calculate duration.');
+      return;
+    }
+    if (!calculatedDuration || calculatedDuration.minutes <= 0) {
+      setError('Official duty starts at 08:00 AM. Clock Out time must be after 08:00 AM to credit duty duration.');
       return;
     }
 
@@ -242,8 +248,14 @@ export const EditLogModal: React.FC<EditLogModalProps> = ({ log, onClose, onUpda
 
             {calculatedDuration ? (
               <div className="mt-2 space-y-1 text-xs font-mono text-neutral-300">
+                {calculatedDuration.anchoredToOfficialStart && (
+                  <div className="flex items-center justify-between text-[11px] text-cyan-300 bg-cyan-950/30 px-2 py-0.5 rounded border border-cyan-800/40">
+                    <span>✓ Official 8:00 AM Duty Start:</span>
+                    <span className="font-bold">Counted from 08:00 AM</span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between text-[11px] text-neutral-400">
-                  <span>Gross Recorded Time:</span>
+                  <span>Gross Counted Time:</span>
                   <span className="text-neutral-200">{Math.floor(calculatedDuration.grossMinutes / 60)}h {calculatedDuration.grossMinutes % 60}m</span>
                 </div>
                 {calculatedDuration.lunchDeductedMinutes > 0 ? (

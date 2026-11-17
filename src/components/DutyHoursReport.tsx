@@ -27,6 +27,7 @@ import {
   Zap,
   Archive,
   RefreshCw,
+  ClipboardList,
 } from 'lucide-react';
 import { RunningNeonCard } from './RunningNeonCard';
 import { attendanceService, formatDateDisplay } from '../services/attendanceService';
@@ -38,6 +39,7 @@ import { DutyGoalModal } from './DutyGoalModal';
 import { VisualAnalyticsReport } from './VisualAnalyticsReport';
 import { ResetArchivedHoursModal } from './ResetArchivedHoursModal';
 import { ArchivedHoursRepositoryModal } from './ArchivedHoursRepositoryModal';
+import { DTRTestTemplateModal } from './DTRTestTemplateModal';
 
 interface DutyHoursReportProps {
   scholars: Scholar[];
@@ -62,6 +64,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
   const [showGoalModal, setShowGoalModal] = useState<boolean>(false);
   const [showArchiveResetModal, setShowArchiveResetModal] = useState<boolean>(false);
   const [showArchivedRepositoryModal, setShowArchivedRepositoryModal] = useState<boolean>(false);
+  const [showDTRTemplateModal, setShowDTRTemplateModal] = useState<boolean>(false);
   const [targetScholarForReset, setTargetScholarForReset] = useState<string | null>(null);
   const [includeArchivedHours, setIncludeArchivedHours] = useState<boolean>(false);
   const [selectedScholarSummary, setSelectedScholarSummary] = useState<ScholarDutySummary | null>(null);
@@ -257,6 +260,17 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           >
             <FileText className="w-3.5 h-3.5" />
             Export Official Report (PDF)
+          </button>
+
+          {/* Export Daily Time Record (DTR) Test Template */}
+          <button
+            type="button"
+            onClick={() => setShowDTRTemplateModal(true)}
+            className="px-3.5 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+            title="Configure and export a Daily Time Record (DTR) test template in PDF or CSV format"
+          >
+            <ClipboardList className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Export DTR Test Template</span>
           </button>
 
           {/* 1-Click Export All Shift Breakdowns as Individual per-name PDFs in ZIP */}
@@ -574,11 +588,11 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
         </div>
       </div>
 
-      {/* Lunch Break Policy Notice Banner */}
+      {/* Duty & Lunch Break Policy Notice Banner */}
       <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-neutral-900/80 border border-neutral-800 text-xs font-mono text-neutral-400 print:hidden">
         <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
         <span>
-          <strong className="text-neutral-200">Lunch Break Policy:</strong> Duty hours rendered between 12:00 PM and 1:00 PM are served as lunch break and automatically uncounted in total daily duty hours.
+          <strong className="text-neutral-200">Duty Schedule Policy:</strong> Official start of duty is <strong className="text-cyan-300">8:00 AM</strong> (early clock-ins count from 8:00 AM until Time Out), and <strong className="text-neutral-200">12:00 PM – 1:00 PM</strong> is excluded as lunch break.
         </span>
       </div>
 
@@ -1112,6 +1126,16 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
             setTargetScholarForReset(scholarId || null);
             setShowArchiveResetModal(true);
           }}
+        />
+      )}
+
+      {/* ======================================================== */}
+      {/* EXPORT DTR TEST TEMPLATE MODAL                           */}
+      {/* ======================================================== */}
+      {showDTRTemplateModal && (
+        <DTRTestTemplateModal
+          scholars={scholars}
+          onClose={() => setShowDTRTemplateModal(false)}
         />
       )}
     </div>

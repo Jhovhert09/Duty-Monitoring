@@ -53,6 +53,7 @@ import {
   RotateCcw,
   FlipHorizontal,
   Zap,
+  ClipboardList,
 } from 'lucide-react';
 import { RunningNeonCard } from './RunningNeonCard';
 import { generateQRDataUrl } from '../utils/qrGenerator';
@@ -80,6 +81,7 @@ import { SystemUpdatesView } from './SystemUpdatesView';
 import { VisualAnalyticsReport } from './VisualAnalyticsReport';
 import { ResetArchivedHoursModal } from './ResetArchivedHoursModal';
 import { ArchivedHoursRepositoryModal } from './ArchivedHoursRepositoryModal';
+import { DTRTestTemplateModal } from './DTRTestTemplateModal';
 
 interface AdminPortalProps {
   onBackToScanner: () => void;
@@ -138,6 +140,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const [showSystemSettingsModal, setShowSystemSettingsModal] = useState<boolean>(false);
   const [showArchiveResetModal, setShowArchiveResetModal] = useState<boolean>(false);
   const [showArchivedRepositoryModal, setShowArchivedRepositoryModal] = useState<boolean>(false);
+  const [showDTRTemplateModal, setShowDTRTemplateModal] = useState<boolean>(false);
   const [targetScholarForReset, setTargetScholarForReset] = useState<string | null>(null);
   const [currentDutyGoal, setCurrentDutyGoal] = useState<number>(() => {
     return settingsService.getSettings().defaultGoalHours || 50;
@@ -163,6 +166,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const [neonRunningEnabled, setNeonRunningEnabled] = useState<boolean>(true);
   const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
   const [confirmUnarchiveId, setConfirmUnarchiveId] = useState<string | null>(null);
+  const [scholarToArchiveModal, setScholarToArchiveModal] = useState<Scholar | null>(null);
+  const [scholarToUnarchiveModal, setScholarToUnarchiveModal] = useState<Scholar | null>(null);
   const [confirmHideId, setConfirmHideId] = useState<string | null>(null);
   const [confirmUnhideId, setConfirmUnhideId] = useState<string | null>(null);
   const [rosterActionNotice, setRosterActionNotice] = useState<string | null>(null);
@@ -385,6 +390,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
     try {
       await rosterService.archiveScholar(id);
       setConfirmArchiveId(null);
+      setScholarToArchiveModal(null);
+      await adminLogService.recordLog(
+        'SCHOLAR_ARCHIVED',
+        `Archived Account: ${name}`,
+        `Scholar account for "${name}" (ID: ${id}) was ARCHIVED. Attendance QR scanning privileges are now deactivated while historical logs remain preserved.`,
+        'WARNING'
+      );
       setRosterActionNotice(`Account for "${name}" has been ARCHIVED. QR attendance access is now deactivated.`);
       setTimeout(() => setRosterActionNotice(null), 4500);
     } catch (err) {
@@ -396,6 +408,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
     try {
       await rosterService.unarchiveScholar(id);
       setConfirmUnarchiveId(null);
+      setScholarToUnarchiveModal(null);
+      await adminLogService.recordLog(
+        'SCHOLAR_UNARCHIVED',
+        `Unarchived Account: ${name}`,
+        `Scholar account for "${name}" (ID: ${id}) was UNARCHIVED. Attendance QR scanning privileges and active duty status are restored.`,
+        'SUCCESS'
+      );
       setRosterActionNotice(`Account for "${name}" is UNARCHIVED. QR attendance access is restored.`);
       setTimeout(() => setRosterActionNotice(null), 4500);
     } catch (err) {
@@ -462,13 +481,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
     attendanceService.downloadCSV(logs);
   };
 
-  // Total duty hours map per scholar for quick profile cards display
+  // Total duty hours map per scholar for quick profile cards display (strictly active non-archived duty hours)
   const scholarHoursMap = React.useMemo(() => {
     const map: Record<string, string> = {};
     const allLogs = attendanceService.getLogs();
     scholars.forEach((scholar) => {
       const totalMinutes = allLogs
-        .filter((l) => l.scholarId === scholar.id)
+        .filter((l) => l.scholarId === scholar.id && !l.isArchived)
         .reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
       const hours = Math.floor(totalMinutes / 60);
       const mins = totalMinutes % 60;
@@ -874,6 +893,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
               >
                 <FileText className="w-3.5 h-3.5" />
                 Export Attendance &amp; Student Report (PDF)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowDTRTemplateModal(true)}
+                className="px-3.5 py-1.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+                title="Export a Daily Time Record (DTR) Test Template (PDF or CSV)"
+              >
+                <ClipboardList className="w-3.5 h-3.5 text-cyan-400" />
+                DTR Test Template
               </button>
 
               <button
@@ -1520,10 +1549,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
               if (rosterSortBy === 'hours-desc') {
                 const allLogs = attendanceService.getLogs();
                 const aMins = allLogs
-                  .filter((l) => l.scholarId === a.id)
+                  .filter((l) => l.scholarId === a.id && !l.isArchived)
                   .reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
                 const bMins = allLogs
-                  .filter((l) => l.scholarId === b.id)
+                  .filter((l) => l.scholarId === b.id && !l.isArchived)
                   .reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
                 return bMins - aMins;
               }
@@ -2102,7 +2131,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                     const targetHours = scholar.targetDutyHours || currentDutyGoal;
                     const allScholarLogs = attendanceService
                       .getLogs()
-                      .filter((l) => l.scholarId === scholar.id);
+                      .filter((l) => l.scholarId === scholar.id && !l.isArchived);
                     const totalMins = allScholarLogs.reduce(
                       (acc, curr) => acc + (curr.durationMinutes || 0),
                       0
@@ -2407,6 +2436,33 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                   <Edit2 className="w-3.5 h-3.5" />
                                 </button>
 
+                                {/* Quick Archive / Unarchive Account */}
+                                {scholar.archived ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setScholarToUnarchiveModal(scholar);
+                                    }}
+                                    title="Unarchive Scholar Account"
+                                    className="p-1.5 rounded-lg text-amber-400 hover:text-amber-300 hover:bg-neutral-800 transition-colors cursor-pointer"
+                                  >
+                                    <ArchiveRestore className="w-3.5 h-3.5" />
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setScholarToArchiveModal(scholar);
+                                    }}
+                                    title="Archive Scholar Account"
+                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 transition-colors cursor-pointer"
+                                  >
+                                    <Archive className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -2637,76 +2693,30 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                               <div className="flex items-center gap-1">
                                 {/* Archive / Unarchive */}
                                 {scholar.archived ? (
-                                  confirmUnarchiveId === scholar.id ? (
-                                    <div className="flex items-center gap-1">
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleUnarchiveScholar(scholar.id, scholar.name);
-                                        }}
-                                        className="px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-semibold cursor-pointer"
-                                      >
-                                        Confirm
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setConfirmUnarchiveId(null);
-                                        }}
-                                        className="px-1.5 py-1 rounded bg-neutral-800 text-neutral-400 text-[10px]"
-                                      >
-                                        X
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setConfirmUnarchiveId(scholar.id);
-                                      }}
-                                      title="Unarchive"
-                                      className="p-1.5 rounded-lg text-emerald-400 hover:bg-neutral-800 cursor-pointer"
-                                    >
-                                      <ArchiveRestore className="w-3.5 h-3.5" />
-                                    </button>
-                                  )
-                                ) : confirmArchiveId === scholar.id ? (
-                                  <div className="flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleArchiveScholar(scholar.id, scholar.name);
-                                      }}
-                                      className="px-2 py-1 rounded bg-amber-600 text-neutral-950 font-bold text-[10px] cursor-pointer"
-                                    >
-                                      Archive
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setConfirmArchiveId(null);
-                                      }}
-                                      className="px-1.5 py-1 rounded bg-neutral-800 text-neutral-400 text-[10px]"
-                                    >
-                                      X
-                                    </button>
-                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setScholarToUnarchiveModal(scholar);
+                                    }}
+                                    title="Unarchive Scholar Account"
+                                    className="p-1.5 rounded-lg text-amber-400 hover:text-amber-300 hover:bg-neutral-800 cursor-pointer flex items-center gap-1 text-[11px]"
+                                  >
+                                    <ArchiveRestore className="w-3.5 h-3.5" />
+                                    <span>Unarchive</span>
+                                  </button>
                                 ) : (
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      setConfirmArchiveId(scholar.id);
+                                      setScholarToArchiveModal(scholar);
                                     }}
-                                    title="Archive Scholar"
-                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 cursor-pointer"
+                                    title="Archive Scholar Account"
+                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 cursor-pointer flex items-center gap-1 text-[11px]"
                                   >
                                     <Archive className="w-3.5 h-3.5" />
+                                    <span>Archive</span>
                                   </button>
                                 )}
 
@@ -3097,12 +3107,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                 </button>
                               )}
 
-                              {/* Archive / Unarchive */}
+                              {/* Archive / Unarchive Account */}
                               {scholar.archived ? (
                                 <button
                                   type="button"
-                                  onClick={() => handleUnarchiveScholar(scholar.id, scholar.name)}
-                                  title="Unarchive Scholar"
+                                  onClick={() => setScholarToUnarchiveModal(scholar)}
+                                  title="Unarchive Scholar Account"
                                   className="p-1.5 rounded-lg text-amber-400 hover:text-amber-300 hover:bg-neutral-800 cursor-pointer"
                                 >
                                   <ArchiveRestore className="w-3.5 h-3.5" />
@@ -3110,8 +3120,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                               ) : (
                                 <button
                                   type="button"
-                                  onClick={() => setConfirmArchiveId(scholar.id)}
-                                  title="Archive Scholar"
+                                  onClick={() => setScholarToArchiveModal(scholar)}
+                                  title="Archive Scholar Account (Deactivate QR scanning)"
                                   className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 cursor-pointer"
                                 >
                                   <Archive className="w-3.5 h-3.5" />
@@ -3126,9 +3136,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                   setShowArchiveResetModal(true);
                                 }}
                                 title={`Archive or reset duty hours for ${scholar.name} to restart on a new duty hours cycle`}
-                                className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 cursor-pointer"
+                                className="p-1.5 rounded-lg text-neutral-400 hover:text-emerald-400 hover:bg-neutral-800 cursor-pointer"
                               >
-                                <Archive className="w-3.5 h-3.5" />
+                                <RotateCcw className="w-3.5 h-3.5" />
                               </button>
 
                               {/* Edit */}
@@ -3256,6 +3266,154 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
         />
       )}
 
+            {/* Account Archive Confirmation Modal */}
+      {scholarToArchiveModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
+          <RunningNeonCard
+            variant="purple"
+            roundedClassName="rounded-3xl"
+            innerRoundedClassName="rounded-[22px]"
+            borderThickness="2px"
+            className="w-full max-w-md shadow-2xl"
+            innerClassName="p-6 flex flex-col bg-neutral-900/95"
+          >
+            <div className="flex items-center gap-3 pb-3 border-b border-neutral-800">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
+                <Archive className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-neutral-100 font-sans">
+                  Archive Scholar Account
+                </h3>
+                <p className="text-xs text-neutral-400 font-mono">
+                  Deactivate duty QR attendance access
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 p-3.5 rounded-xl bg-neutral-950/80 border border-neutral-800 space-y-2 text-xs font-mono">
+              <div className="flex items-center justify-between text-neutral-300">
+                <span className="text-neutral-500">Scholar Name:</span>
+                <span className="font-bold text-neutral-100 font-sans text-sm">
+                  {scholarToArchiveModal.name}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-neutral-300">
+                <span className="text-neutral-500">Student ID:</span>
+                <span className="text-neutral-200">{scholarToArchiveModal.studentId}</span>
+              </div>
+              <div className="flex items-center justify-between text-neutral-300">
+                <span className="text-neutral-500">Role / Program:</span>
+                <span className="text-emerald-400 font-semibold">
+                  {scholarToArchiveModal.affiliationType || 'Scholar'} • {scholarToArchiveModal.program || 'OSC Duty'}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-3.5 p-3 rounded-xl bg-amber-950/30 border border-amber-800/50 text-[11px] font-mono text-amber-300/90 space-y-1.5">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-semibold text-amber-300">Effects of Account Archiving:</p>
+                  <p>• Duty kiosk QR scanning will be <strong>rejected immediately</strong>.</p>
+                  <p>• All past shift logs and duty records remain <strong>safely preserved</strong>.</p>
+                  <p>• You can unarchive this account at any time to resume duty.</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 pt-3 border-t border-neutral-800 flex items-center justify-end gap-2.5 font-mono text-xs">
+              <button
+                type="button"
+                onClick={() => setScholarToArchiveModal(null)}
+                className="px-4 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleArchiveScholar(scholarToArchiveModal.id, scholarToArchiveModal.name)}
+                className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-neutral-950 font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-lg shadow-amber-900/30"
+              >
+                <Archive className="w-4 h-4" />
+                <span>Confirm Archive Account</span>
+              </button>
+            </div>
+          </RunningNeonCard>
+        </div>
+      )}
+
+      {/* Account Unarchive Confirmation Modal */}
+      {scholarToUnarchiveModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
+          <RunningNeonCard
+            variant="purple"
+            roundedClassName="rounded-3xl"
+            innerRoundedClassName="rounded-[22px]"
+            borderThickness="2px"
+            className="w-full max-w-md shadow-2xl"
+            innerClassName="p-6 flex flex-col bg-neutral-900/95"
+          >
+            <div className="flex items-center gap-3 pb-3 border-b border-neutral-800">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
+                <ArchiveRestore className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-neutral-100 font-sans">
+                  Unarchive Scholar Account
+                </h3>
+                <p className="text-xs text-neutral-400 font-mono">
+                  Restore active duty kiosk attendance privileges
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 p-3.5 rounded-xl bg-neutral-950/80 border border-neutral-800 space-y-2 text-xs font-mono">
+              <div className="flex items-center justify-between text-neutral-300">
+                <span className="text-neutral-500">Scholar Name:</span>
+                <span className="font-bold text-neutral-100 font-sans text-sm">
+                  {scholarToUnarchiveModal.name}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-neutral-300">
+                <span className="text-neutral-500">Student ID:</span>
+                <span className="text-neutral-200">{scholarToUnarchiveModal.studentId}</span>
+              </div>
+              <div className="flex items-center justify-between text-neutral-300">
+                <span className="text-neutral-500">Role / Program:</span>
+                <span className="text-emerald-400 font-semibold">
+                  {scholarToUnarchiveModal.affiliationType || 'Scholar'} • {scholarToUnarchiveModal.program || 'OSC Duty'}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-3.5 p-3 rounded-xl bg-emerald-950/30 border border-emerald-800/50 text-[11px] font-mono text-emerald-300/90 space-y-1">
+              <p className="font-semibold text-emerald-300">Restoration Notice:</p>
+              <p>• QR Code scanning at attendance kiosks will be <strong>reactivated immediately</strong>.</p>
+              <p>• Account status will be marked as <strong>ACTIVE</strong> in all duty roster views.</p>
+            </div>
+
+            <div className="mt-5 pt-3 border-t border-neutral-800 flex items-center justify-end gap-2.5 font-mono text-xs">
+              <button
+                type="button"
+                onClick={() => setScholarToUnarchiveModal(null)}
+                className="px-4 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleUnarchiveScholar(scholarToUnarchiveModal.id, scholarToUnarchiveModal.name)}
+                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-lg shadow-emerald-900/30"
+              >
+                <Check className="w-4 h-4" />
+                <span>Restore & Unarchive</span>
+              </button>
+            </div>
+          </RunningNeonCard>
+        </div>
+      )}
+
       {/* Archive or Reset Duty Hours Modal */}
       {showArchiveResetModal && (
         <ResetArchivedHoursModal
@@ -3290,6 +3448,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
           onOpenArchiveModal={(scholarId) => {
             setTargetScholarForReset(scholarId || null);
             setShowArchiveResetModal(true);
+          }}
+        />
+      )}
+
+      {/* Daily Time Record (DTR) Test Template Export Modal */}
+      {showDTRTemplateModal && (
+        <DTRTestTemplateModal
+          scholars={scholars}
+          onClose={() => setShowDTRTemplateModal(false)}
+          onExportSuccess={(msg) => {
+            setRosterActionNotice(msg);
+            setTimeout(() => setRosterActionNotice(null), 4000);
           }}
         />
       )}
