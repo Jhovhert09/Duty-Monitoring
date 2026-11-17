@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { X, Clock, Plus, CheckCircle2, AlertCircle, Sun, Sunset, Briefcase, Calendar } from 'lucide-react';
 import { attendanceService, calculateDutyDuration, getTodayDateString, parseTimeToDate } from '../services/attendanceService';
 import { adminLogService } from '../services/adminLogService';
+import { settingsService } from '../services/settingsService';
 import { DutyAction, Scholar } from '../types';
 
 interface ManualLogModalProps {
@@ -29,10 +30,21 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const availableSemesters = settingsService.getSemesters();
+  const defaultGlobalSemester = settingsService.getSettings().semesterTitle || 'AY 2026-2027 1st Semester';
+
   // Selected scholar lookup
   const selectedScholar = useMemo(() => {
     return scholars.find((s) => s.id === scholarId) || scholars[0];
   }, [scholars, scholarId]);
+
+  const [semester, setSemester] = useState<string>(
+    selectedScholar?.dutySemester || defaultGlobalSemester
+  );
+
+  useEffect(() => {
+    setSemester(selectedScholar?.dutySemester || defaultGlobalSemester);
+  }, [selectedScholar?.id, selectedScholar?.dutySemester, defaultGlobalSemester]);
 
   // If entryMode is TIME_OUT, try to find existing TIME IN for this scholar on the selected date
   const existingTimeInToday = useMemo(() => {
@@ -117,6 +129,7 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
           date,
           timeIn,
           timeOut,
+          semester: semester.trim() || undefined,
           notes: notes.trim() || 'Manual shift entry (auto-calculated duration)',
         });
       } else if (entryMode === 'TIME_OUT') {
@@ -129,6 +142,7 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
           date,
           timeIn: effectiveInTime,
           timeOut: singleTime,
+          semester: semester.trim() || undefined,
           notes: notes.trim() || 'Manual Clock Out entry (auto-calculated duration)',
         });
       } else {
@@ -139,6 +153,7 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
             date,
             timeIn: singleTime,
             timeOut,
+            semester: semester.trim() || undefined,
             notes: notes.trim() || 'Manual shift entry (auto-calculated duration)',
           });
         } else {
@@ -148,16 +163,17 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
             action: 'TIME IN',
             date,
             time: singleTime,
+            semester: semester.trim() || undefined,
             notes: notes.trim() || 'Manual Clock In entry',
           });
         }
       }
 
-      const selectedScholar = scholars.find((s) => s.id === scholarId);
+      const targetScholar = scholars.find((s) => s.id === scholarId);
       adminLogService.recordLog(
         'ATTENDANCE_LOG_MANUAL_ENTRY',
         'Manual Attendance Log Recorded',
-        `Admin logged ${entryMode} on ${date} for ${selectedScholar?.name || 'Scholar'} (${selectedScholar?.studentId || scholarId}).`,
+        `Admin logged ${entryMode} on ${date} (${semester.trim() || defaultGlobalSemester}) for ${targetScholar?.name || 'Scholar'} (${targetScholar?.studentId || scholarId}).`,
         'SUCCESS'
       );
 
@@ -271,19 +287,41 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
             </div>
           </div>
 
-          {/* Duty Date */}
-          <div>
-            <label className="block text-xs font-mono font-medium text-neutral-300 mb-1.5 flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-neutral-400" />
-              <span>Duty Date *</span>
-            </label>
-            <input
-              type="date"
-              required
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500 font-mono"
-            />
+          {/* Duty Date & Shift Semester */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-mono font-medium text-neutral-300 mb-1.5 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-neutral-400" />
+                <span>Duty Date *</span>
+              </label>
+              <input
+                type="date"
+                required
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500 font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-mono font-medium text-cyan-300 mb-1.5 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Shift Semester</span>
+              </label>
+              <input
+                type="text"
+                list="manual-log-semesters-list"
+                value={semester}
+                onChange={(e) => setSemester(e.target.value)}
+                placeholder="e.g. AY 2026-2027 1st Semester"
+                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-xs text-neutral-200 focus:outline-none focus:border-cyan-500 font-mono"
+              />
+              <datalist id="manual-log-semesters-list">
+                {availableSemesters.map((sem) => (
+                  <option key={sem} value={sem} />
+                ))}
+              </datalist>
+            </div>
           </div>
 
           {/* Quick Presets (For Full Shift mode) */}

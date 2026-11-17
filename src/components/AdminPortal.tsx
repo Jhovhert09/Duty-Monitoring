@@ -54,6 +54,7 @@ import {
   FlipHorizontal,
   Zap,
   ClipboardList,
+  Calendar,
 } from 'lucide-react';
 import { RunningNeonCard } from './RunningNeonCard';
 import { generateQRDataUrl } from '../utils/qrGenerator';
@@ -79,7 +80,7 @@ import { ScholarQRModal } from './ScholarQRModal';
 import { SystemSettingsModal } from './SystemSettingsModal';
 import { SystemUpdatesView } from './SystemUpdatesView';
 import { VisualAnalyticsReport } from './VisualAnalyticsReport';
-import { ResetArchivedHoursModal } from './ResetArchivedHoursModal';
+import { ResetArchivedHoursModal, ResetArchiveModalAction } from './ResetArchivedHoursModal';
 import { ArchivedHoursRepositoryModal } from './ArchivedHoursRepositoryModal';
 import { DTRTestTemplateModal } from './DTRTestTemplateModal';
 
@@ -142,6 +143,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const [showArchivedRepositoryModal, setShowArchivedRepositoryModal] = useState<boolean>(false);
   const [showDTRTemplateModal, setShowDTRTemplateModal] = useState<boolean>(false);
   const [targetScholarForReset, setTargetScholarForReset] = useState<string | null>(null);
+  const [resetModalInitialAction, setResetModalInitialAction] = useState<ResetArchiveModalAction>('archive');
   const [currentDutyGoal, setCurrentDutyGoal] = useState<number>(() => {
     return settingsService.getSettings().defaultGoalHours || 50;
   });
@@ -835,18 +837,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
             <span>Goal: {currentDutyGoal}h</span>
           </button>
 
-          {/* Archive / Reset Duty Hours Button */}
+          {/* Archive / Reset Duty Hours & Semester Button */}
           <button
             type="button"
             onClick={() => {
               setTargetScholarForReset(null);
+              setResetModalInitialAction('archive');
               setShowArchiveResetModal(true);
             }}
             className="px-3.5 py-1.5 rounded-xl bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
-            title="Archive or reset existing duty hours to start a fresh duty hours cycle for all scholars or an individual student"
+            title="Archive or reset existing duty hours and set a new shift semester for all scholars or an individual student"
           >
             <Archive className="w-3.5 h-3.5 text-amber-400" />
-            <span>Archive / Reset Hours</span>
+            <span>Archive / Reset / Semester</span>
           </button>
 
           {/* View Archived Hours Repository Button */}
@@ -1734,6 +1737,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   <button
                     type="button"
                     onClick={() => {
+                      setTargetScholarForReset(null);
+                      setResetModalInitialAction('semester');
+                      setShowArchiveResetModal(true);
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                    title="Assign shift semester for all scholars or an individual student"
+                  >
+                    <Calendar className="w-3.5 h-3.5 text-cyan-400" />
+                    Set Shift Semester
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
                       setScholarToEdit(null);
                       setShowScholarForm(true);
                     }}
@@ -2129,9 +2146,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                       (cardFlipEnabled && hoveredCardId === scholar.id) ||
                       pinnedFlippedCardId === scholar.id;
                     const targetHours = scholar.targetDutyHours || currentDutyGoal;
-                    const allScholarLogs = attendanceService
+                    const scholarAllLogs = attendanceService
                       .getLogs()
-                      .filter((l) => l.scholarId === scholar.id && !l.isArchived);
+                      .filter((l) => l.scholarId === scholar.id);
+                    const allScholarLogs = scholarAllLogs.filter((l) => !l.isArchived);
+                    const hasArchivedLogs = scholarAllLogs.some((l) => !!l.isArchived);
+                    const scholarSemester =
+                      scholar.dutySemester ||
+                      settingsService.getSettings().semesterTitle ||
+                      'AY 2026-2027 1st Semester';
                     const totalMins = allScholarLogs.reduce(
                       (acc, curr) => acc + (curr.durationMinutes || 0),
                       0
@@ -2145,7 +2168,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                     return (
                       <div
                         key={scholar.id}
-                        className="[perspective:1200px] h-[415px] w-full"
+                        className="[perspective:1200px] h-[440px] w-full"
                         onMouseEnter={() => {
                           if (cardFlipEnabled) setHoveredCardId(scholar.id);
                         }}
@@ -2372,18 +2395,79 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                     style={{ width: `${percent}%` }}
                                   />
                                 </div>
+                                <div className="mt-2 pt-1.5 border-t border-neutral-800/70 flex items-center justify-between gap-2">
+                                  <span className="text-[10px] text-neutral-400 flex items-center gap-1 truncate">
+                                    <Calendar className="w-3 h-3 text-cyan-400 shrink-0" />
+                                    <span className="text-cyan-300 font-semibold truncate">{scholarSemester}</span>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setTargetScholarForReset(scholar.id);
+                                      setResetModalInitialAction('semester');
+                                      setShowArchiveResetModal(true);
+                                    }}
+                                    className="text-[10px] text-cyan-400 hover:text-white underline font-semibold shrink-0 cursor-pointer"
+                                    title="Change or assign a new shift semester for this student"
+                                  >
+                                    Set Sem
+                                  </button>
+                                </div>
                               </div>
 
-                              {/* Touch/Mouse Hover Flip Cue Banner */}
-                              <div className="mt-3 flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-neutral-950/50 border border-neutral-800/60 text-[11px] font-mono">
-                                <span className="flex items-center gap-1.5 text-emerald-400/90 font-medium">
-                                  <FlipHorizontal className="w-3.5 h-3.5 animate-pulse text-emerald-400" />
-                                  Mouse touch to 3D flip
-                                </span>
-                                <span className="text-[10px] text-neutral-500">
-                                  Dossier &amp; QR on reverse
-                                </span>
-                              </div>
+                              {/* Accomplished / Archived Semester Rollover Banner OR Touch Flip Cue */}
+                              {percent >= 100 ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setTargetScholarForReset(scholar.id);
+                                    setResetModalInitialAction('archive');
+                                    setShowArchiveResetModal(true);
+                                  }}
+                                  className="mt-3 w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/50 text-[11px] font-mono text-emerald-200 transition-colors cursor-pointer"
+                                  title="Goal accomplished! Archive hours and set another new semester for the next shift."
+                                >
+                                  <span className="flex items-center gap-1.5 font-semibold">
+                                    <CheckCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                    <span>Shift Accomplished</span>
+                                  </span>
+                                  <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">
+                                    Archive &amp; New Sem →
+                                  </span>
+                                </button>
+                              ) : totalMins === 0 && hasArchivedLogs ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setTargetScholarForReset(scholar.id);
+                                    setResetModalInitialAction('semester');
+                                    setShowArchiveResetModal(true);
+                                  }}
+                                  className="mt-3 w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-cyan-950/50 hover:bg-cyan-900/60 border border-cyan-500/50 text-[11px] font-mono text-cyan-200 transition-colors cursor-pointer"
+                                  title="Previous shift was archived. Click to assign a new shift semester."
+                                >
+                                  <span className="flex items-center gap-1.5 font-semibold">
+                                    <Archive className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                                    <span>Shift Archived</span>
+                                  </span>
+                                  <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-bold">
+                                    Set New Semester →
+                                  </span>
+                                </button>
+                              ) : (
+                                <div className="mt-3 flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-neutral-950/50 border border-neutral-800/60 text-[11px] font-mono">
+                                  <span className="flex items-center gap-1.5 text-emerald-400/90 font-medium">
+                                    <FlipHorizontal className="w-3.5 h-3.5 animate-pulse text-emerald-400" />
+                                    Mouse touch to 3D flip
+                                  </span>
+                                  <span className="text-[10px] text-neutral-500">
+                                    Dossier &amp; QR on reverse
+                                  </span>
+                                </div>
+                              )}
                             </div>
 
                             {/* Actions Bar on Front */}
@@ -2641,6 +2725,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                   </span>
                                 </div>
                                 <div className="flex items-center justify-between text-neutral-400">
+                                  <span>Shift Semester:</span>
+                                  <span className="text-cyan-300 font-semibold truncate max-w-[165px]">
+                                    {scholarSemester}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between text-neutral-400">
                                   <span>Email:</span>
                                   <span className="text-neutral-300 truncate max-w-[150px]">
                                     {scholar.email
@@ -2822,12 +2912,28 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                   </button>
                                 )}
 
+                                {/* Set New Shift Semester */}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setTargetScholarForReset(scholar.id);
+                                    setResetModalInitialAction('semester');
+                                    setShowArchiveResetModal(true);
+                                  }}
+                                  title={`Assign or rollover shift semester for ${scholar.name}`}
+                                  className="p-1.5 rounded-lg text-neutral-400 hover:text-cyan-400 hover:bg-neutral-800 cursor-pointer"
+                                >
+                                  <Calendar className="w-3.5 h-3.5" />
+                                </button>
+
                                 {/* Archive or Reset Scholar Duty Hours */}
                                 <button
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setTargetScholarForReset(scholar.id);
+                                    setResetModalInitialAction('archive');
                                     setShowArchiveResetModal(true);
                                   }}
                                   title={`Archive or reset duty hours for ${scholar.name} to restart on a new duty hours cycle`}
@@ -3017,9 +3123,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                             </span>
                           </td>
 
-                          {/* Program */}
+                          {/* Program & Active Shift Semester */}
                           <td className="py-3 px-4 text-neutral-300 text-xs">
-                            {scholar.program || 'OSC Duty'}
+                            <div>{scholar.program || 'OSC Duty'}</div>
+                            <div className="text-[10px] font-mono text-cyan-300 mt-0.5 flex items-center gap-1">
+                              <Calendar className="w-3 h-3 text-cyan-400 shrink-0" />
+                              <span>
+                                {scholar.dutySemester ||
+                                  settingsService.getSettings().semesterTitle ||
+                                  'AY 2026-2027 1st Semester'}
+                              </span>
+                            </div>
                           </td>
 
                           {/* Accrued Duty Hours */}
@@ -3128,11 +3242,26 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                 </button>
                               )}
 
+                              {/* Set New Shift Semester */}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTargetScholarForReset(scholar.id);
+                                  setResetModalInitialAction('semester');
+                                  setShowArchiveResetModal(true);
+                                }}
+                                title={`Set or rollover shift semester for ${scholar.name}`}
+                                className="p-1.5 rounded-lg text-neutral-400 hover:text-cyan-400 hover:bg-neutral-800 cursor-pointer"
+                              >
+                                <Calendar className="w-3.5 h-3.5" />
+                              </button>
+
                               {/* Archive or Reset Scholar Duty Hours */}
                               <button
                                 type="button"
                                 onClick={() => {
                                   setTargetScholarForReset(scholar.id);
+                                  setResetModalInitialAction('archive');
                                   setShowArchiveResetModal(true);
                                 }}
                                 title={`Archive or reset duty hours for ${scholar.name} to restart on a new duty hours cycle`}
@@ -3414,21 +3543,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
         </div>
       )}
 
-      {/* Archive or Reset Duty Hours Modal */}
+      {/* Archive or Reset Duty Hours & Semester Modal */}
       {showArchiveResetModal && (
         <ResetArchivedHoursModal
           scholars={scholars}
           initialScholarId={targetScholarForReset}
+          initialAction={resetModalInitialAction}
           onClose={() => {
             setShowArchiveResetModal(false);
             setTargetScholarForReset(null);
+            setResetModalInitialAction('archive');
           }}
           onSuccess={() => {
             setLogs(attendanceService.filterLogs(filter));
-            setRosterActionNotice('Duty hours successfully updated!');
+            setRosterActionNotice('Duty hours and shift semester settings updated!');
             setTimeout(() => setRosterActionNotice(null), 4000);
           }}
-          onViewArchivedRepository={(scholarId) => {
+          onViewArchivedRepository={() => {
             setShowArchiveResetModal(false);
             setShowArchivedRepositoryModal(true);
           }}
@@ -3447,6 +3578,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
           }}
           onOpenArchiveModal={(scholarId) => {
             setTargetScholarForReset(scholarId || null);
+            setResetModalInitialAction('archive');
+            setShowArchiveResetModal(true);
+          }}
+          onSetNewSemester={(scholarId) => {
+            setTargetScholarForReset(scholarId || null);
+            setResetModalInitialAction('semester');
             setShowArchiveResetModal(true);
           }}
         />

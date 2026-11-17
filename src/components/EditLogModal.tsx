@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { X, Clock, CheckCircle2, AlertCircle, Sun, Sunset, Briefcase, Calendar, Save } from 'lucide-react';
 import { attendanceService, calculateDutyDuration, parseTimeToDate } from '../services/attendanceService';
+import { rosterService } from '../services/rosterService';
+import { settingsService } from '../services/settingsService';
 import { AttendanceLog } from '../types';
 
 interface EditLogModalProps {
@@ -32,6 +34,14 @@ export const EditLogModal: React.FC<EditLogModalProps> = ({ log, onClose, onUpda
     const rawOut = timeDetails.timeOut || log.timeOut || (log.action === 'TIME OUT' ? log.timeDisplay : undefined);
     return to24Hour(rawOut, '17:00');
   });
+  const availableSemesters = settingsService.getSemesters();
+  const [semester, setSemester] = useState(
+    () =>
+      log.semester ||
+      rosterService.getScholarById(log.scholarId)?.dutySemester ||
+      settingsService.getSettings().semesterTitle ||
+      'AY 2026-2027 1st Semester'
+  );
   const [notes, setNotes] = useState(log.notes || '');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -82,6 +92,7 @@ export const EditLogModal: React.FC<EditLogModalProps> = ({ log, onClose, onUpda
         date,
         timeIn,
         timeOut,
+        semester: semester.trim() || undefined,
         durationMinutes: calculatedDuration.minutes,
         durationDisplay: calculatedDuration.display,
         lunchDeductedMinutes: calculatedDuration.lunchDeductedMinutes,
@@ -187,19 +198,41 @@ export const EditLogModal: React.FC<EditLogModalProps> = ({ log, onClose, onUpda
             </div>
           </div>
 
-          {/* Date */}
-          <div>
-            <label className="block text-xs font-mono font-medium text-neutral-300 mb-1.5 flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-neutral-400" />
-              <span>Duty Date *</span>
-            </label>
-            <input
-              type="date"
-              required
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500 font-mono"
-            />
+          {/* Date & Shift Semester */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-mono font-medium text-neutral-300 mb-1.5 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-neutral-400" />
+                <span>Duty Date *</span>
+              </label>
+              <input
+                type="date"
+                required
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500 font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-mono font-medium text-cyan-300 mb-1.5 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Shift Semester</span>
+              </label>
+              <input
+                type="text"
+                list="edit-log-semesters-list"
+                value={semester}
+                onChange={(e) => setSemester(e.target.value)}
+                placeholder="e.g. AY 2026-2027 1st Semester"
+                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-xs text-neutral-200 focus:outline-none focus:border-cyan-500 font-mono"
+              />
+              <datalist id="edit-log-semesters-list">
+                {availableSemesters.map((sem) => (
+                  <option key={sem} value={sem} />
+                ))}
+              </datalist>
+            </div>
           </div>
 
           {/* Times */}

@@ -30,6 +30,7 @@ interface ArchivedHoursRepositoryModalProps {
   onClose: () => void;
   onRestoreSuccess?: () => void;
   onOpenArchiveModal?: (scholarId?: string) => void;
+  onSetNewSemester?: (scholarId?: string) => void;
 }
 
 export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModalProps> = ({
@@ -37,6 +38,7 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
   onClose,
   onRestoreSuccess,
   onOpenArchiveModal,
+  onSetNewSemester,
 }) => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedScholarId, setSelectedScholarId] = useState<string | null>(null);
@@ -311,6 +313,9 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
                 <tbody className="divide-y divide-neutral-800/60">
                   {filteredSummaries.map((summary, idx) => {
                     const isSelected = selectedScholarId === summary.scholarId;
+                    const scholarObj = scholars.find((sc) => sc.id === summary.scholarId);
+                    const currentScholarSem = scholarObj?.dutySemester;
+                    const latestArchivedSem = summary.batches[0]?.semester;
                     return (
                       <tr
                         key={summary.scholarId}
@@ -348,9 +353,16 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
                                   </span>
                                 )}
                               </div>
-                              <span className="text-[10px] text-neutral-500 font-mono">
-                                ID: {summary.scholarId}
-                              </span>
+                              <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                                <span className="text-[10px] text-neutral-500 font-mono">
+                                  ID: {summary.scholarId}
+                                </span>
+                                {(latestArchivedSem || currentScholarSem) && (
+                                  <span className="px-1.5 py-0.2 rounded text-[9px] font-mono bg-cyan-950/60 text-cyan-300 border border-cyan-700/50">
+                                    {latestArchivedSem ? `Archived: ${latestArchivedSem}` : `Active: ${currentScholarSem}`}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
                         </td>
@@ -423,6 +435,22 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
                               <FileText className="w-3.5 h-3.5" />
                             </button>
 
+                            {/* Assign New Shift Semester */}
+                            {onSetNewSemester && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onClose();
+                                  onSetNewSemester(summary.scholarId);
+                                }}
+                                title="Assign a new shift semester for this student after archiving"
+                                className="px-2.5 py-1.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                              >
+                                <Calendar className="w-3 h-3" />
+                                <span>New Sem</span>
+                              </button>
+                            )}
+
                             {/* Restore back to active duty */}
                             <button
                               type="button"
@@ -485,7 +513,7 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   {/* Batch Selector if multiple rollover batches exist */}
                   {selectedSummary.batches.length > 1 && (
                     <select
@@ -496,10 +524,24 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
                       <option value="all">All Batches Combined ({selectedSummary.allSessions.length} shifts)</option>
                       {selectedSummary.batches.map((b, i) => (
                         <option key={b.batchId} value={b.batchId}>
-                          Batch {i + 1}: {b.archivedReason} ({b.startDate} to {b.lastDate})
+                          Batch {i + 1}{b.semester ? ` (${b.semester})` : ''}: {b.archivedReason} ({b.startDate} to {b.lastDate})
                         </option>
                       ))}
                     </select>
+                  )}
+
+                  {onSetNewSemester && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onSetNewSemester(selectedSummary.scholarId);
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Calendar className="w-3.5 h-3.5" />
+                      <span>Set New Semester</span>
+                    </button>
                   )}
 
                   <button
@@ -540,9 +582,14 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
                       className="p-3 rounded-xl bg-neutral-900/90 border border-neutral-800 flex items-center justify-between text-xs font-mono"
                     >
                       <div className="space-y-0.5">
-                        <div className="font-semibold text-neutral-200 flex items-center gap-2">
+                        <div className="font-semibold text-neutral-200 flex items-center gap-2 flex-wrap">
                           <Calendar className="w-3.5 h-3.5 text-amber-400" />
                           <span>{session.date}</span>
+                          {session.semester && (
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-mono bg-cyan-950/60 text-cyan-300 border border-cyan-700/50">
+                              {session.semester}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-neutral-400 flex items-center gap-2 flex-wrap">
                           <span>In: <strong className="text-emerald-400">{session.timeIn}</strong></span>

@@ -21,6 +21,7 @@ export interface Scholar {
   phone?: string;
   assignedShift?: string;
   unit?: string;
+  dutySemester?: string; // Current assigned shift semester (e.g. "AY 2026-2027 1st Semester")
   active: boolean;
   archived?: boolean;
   archivedAt?: string;
@@ -49,6 +50,7 @@ export interface AttendanceLog {
   timeIn?: string; // Time they timed in (e.g., "08:14:22 AM")
   timeOut?: string; // Time they timed out (e.g., "12:00:15 PM")
   assignedShift?: string;
+  semester?: string; // Shift semester associated with this attendance record
   durationMinutes?: number; // duration if action is TIME OUT (excludes 12PM-1PM lunch break)
   durationDisplay?: string; // e.g., "3h 45m"
   lunchDeductedMinutes?: number; // minutes deducted for 12PM-1PM lunch break
@@ -95,6 +97,7 @@ export interface ScholarDutySession {
   durationDisplay: string;
   lunchDeductedMinutes?: number;
   method: string;
+  semester?: string;
   notes?: string;
 }
 
@@ -121,6 +124,7 @@ export interface ScholarArchivedBatch {
   batchId: string;
   archivedAt: string;
   archivedReason: string;
+  semester?: string;
   startDate: string; // First duty date in this archived batch
   lastDate: string;  // Most recent duty date in this archived batch
   shiftsCount: number;
@@ -198,6 +202,7 @@ export interface DutyGoalSettings {
   availablePrograms?: string[];
   availableShifts?: string[];
   availableUnits?: string[];
+  availableSemesters?: string[];
   updatedAt: string;
   updatedBy: string;
 }
@@ -258,7 +263,8 @@ export type AdminActionType =
   | 'SECURITY_LOCKOUT_TRIGGERED'
   | 'DUTY_HOURS_ARCHIVED'
   | 'DUTY_HOURS_RESET'
-  | 'DUTY_HOURS_RESTORED';
+  | 'DUTY_HOURS_RESTORED'
+  | 'SCHOLAR_SEMESTER_UPDATED';
 
 export interface AdminLogDevice {
   deviceType: 'Desktop' | 'Laptop' | 'Tablet' | 'Mobile';

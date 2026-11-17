@@ -50,6 +50,11 @@
           "description": "OSC operational unit or division",
           "maxLength": 128
         },
+        "dutySemester": {
+          "type": "string",
+          "description": "Assigned shift semester for the scholar e.g. AY 2026-2027 1st Semester",
+          "maxLength": 128
+        },
         "active": {
           "type": "boolean",
           "description": "Whether scholar is authorized and actively scheduled for duty"
@@ -171,6 +176,11 @@
         "assignedShift": {
           "type": "string",
           "description": "Shift schedule of the scholar",
+          "maxLength": 128
+        },
+        "semester": {
+          "type": "string",
+          "description": "Shift semester associated with this attendance log",
           "maxLength": 128
         },
         "durationMinutes": {

@@ -5,6 +5,7 @@ import {
   onSnapshot,
   setDoc,
   updateDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import { cleanObjectForFirestore, db } from '../firebase';
 import { Scholar } from '../types';
@@ -470,6 +471,50 @@ class RosterService {
       confidentialReason: confidential ? (reason || 'Marked as confidential account by administrator') : undefined,
       confidentialAt: confidential ? new Date().toISOString() : undefined,
     });
+  }
+
+  public async updateScholarSemester(id: string, dutySemester: string): Promise<void> {
+    const trimmed = dutySemester.trim();
+    if (!trimmed) throw new Error('Semester cannot be empty');
+    await this.updateScholar(id, { dutySemester: trimmed });
+  }
+
+  public async updateAllScholarsSemester(dutySemester: string): Promise<number> {
+    const trimmed = dutySemester.trim();
+    if (!trimmed) throw new Error('Semester cannot be empty');
+    const nowIso = new Date().toISOString();
+
+    const updatedIds: string[] = [];
+    this.scholars = this.scholars.map((s) => {
+      updatedIds.push(s.id);
+      return {
+        ...s,
+        dutySemester: trimmed,
+        updatedAt: nowIso,
+      };
+    });
+
+    this.persistLocal();
+    this.notifyListeners();
+
+    try {
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < updatedIds.length; i += CHUNK_SIZE) {
+        const chunk = updatedIds.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        chunk.forEach((id) => {
+          const sDoc = this.scholars.find((s) => s.id === id);
+          if (sDoc) {
+            batch.set(doc(db, COLLECTION_NAME, id), cleanObjectForFirestore(sDoc), { merge: true });
+          }
+        });
+        await batch.commit();
+      }
+    } catch (error) {
+      console.warn('Firestore bulk updateAllScholarsSemester notice:', error);
+    }
+
+    return updatedIds.length;
   }
 
   public async deleteScholar(id: string): Promise<void> {

@@ -680,6 +680,10 @@ class AttendanceService {
       timeOut = undefined;
 
       const logId = `LOG-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+      const activeSemester =
+        scholar.dutySemester?.trim() ||
+        settingsService.getSettings().semesterTitle ||
+        'AY 2026-2027 1st Semester';
 
       resultingLog = {
         id: logId,
@@ -696,6 +700,7 @@ class AttendanceService {
         timeIn,
         timeOut: undefined,
         assignedShift: scholar.assignedShift || scholar.program || 'OSC Duty Scholar',
+        semester: activeSemester,
         durationMinutes: 0,
         durationDisplay: '',
         lunchDeductedMinutes: 0,
@@ -779,6 +784,7 @@ class AttendanceService {
     durationMinutes?: number;
     durationDisplay?: string;
     lunchDeductedMinutes?: number;
+    semester?: string;
     notes?: string;
   }): Promise<AttendanceLog> {
     const scholar = rosterService.getScholarById(entry.scholarId);
@@ -857,6 +863,11 @@ class AttendanceService {
     }
 
     const logId = `LOG-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    const resolvedSemester =
+      entry.semester?.trim() ||
+      scholar.dutySemester?.trim() ||
+      settingsService.getSettings().semesterTitle ||
+      'AY 2026-2027 1st Semester';
     const newLog: AttendanceLog = {
       id: logId,
       scholarId: scholar.id,
@@ -872,6 +883,7 @@ class AttendanceService {
       timeIn: resolvedTimeIn,
       timeOut: resolvedTimeOut,
       assignedShift: scholar.assignedShift || scholar.program || 'OSC Duty Scholar',
+      semester: resolvedSemester,
       durationMinutes,
       durationDisplay,
       lunchDeductedMinutes,
@@ -903,6 +915,7 @@ class AttendanceService {
     date: string;
     timeIn: string; // HH:mm or formatted
     timeOut: string; // HH:mm or formatted
+    semester?: string;
     notes?: string;
   }): Promise<{ inLog: AttendanceLog; outLog: AttendanceLog }> {
     const scholar = rosterService.getScholarById(entry.scholarId);
@@ -922,6 +935,11 @@ class AttendanceService {
     const inDisplay = formatTimeDisplay(inDate);
     const outDisplay = formatTimeDisplay(outDate);
     const calc = calculateDutyDuration(inDisplay, outDisplay, inDisplay, outDisplay);
+    const resolvedSemester =
+      entry.semester?.trim() ||
+      scholar.dutySemester?.trim() ||
+      settingsService.getSettings().semesterTitle ||
+      'AY 2026-2027 1st Semester';
 
     // Look for an existing open TIME IN record for this scholar on the same date to avoid creating duplicate rows
     const existingInLog = this.logs.find(
@@ -944,6 +962,7 @@ class AttendanceService {
         timeDisplay: outDisplay,
         timeIn: inDisplay,
         timeOut: outDisplay,
+        semester: entry.semester?.trim() || existingInLog.semester || resolvedSemester,
         durationMinutes: calc.minutes,
         durationDisplay: calc.display,
         lunchDeductedMinutes: calc.lunchDeductedMinutes,
@@ -970,6 +989,7 @@ class AttendanceService {
         timeIn: inDisplay,
         timeOut: outDisplay,
         assignedShift: scholar.assignedShift || scholar.program || 'OSC Duty Scholar',
+        semester: resolvedSemester,
         durationMinutes: calc.minutes,
         durationDisplay: calc.display,
         lunchDeductedMinutes: calc.lunchDeductedMinutes,
@@ -1055,10 +1075,12 @@ class AttendanceService {
     scholarId?: string; // If provided, archives only this scholar's duty hours; otherwise all scholars
     reason?: string;
     batchTitle?: string;
+    completedSemester?: string;
   }): Promise<{ archivedCount: number; batchId: string }> {
     const batchId = `ARCHIVE_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const nowIso = new Date().toISOString();
     const reason = options.reason || 'Term/Semester Rollover - Restart on New Duty Hours';
+    const fallbackGlobalSemester = settingsService.getSettings().semesterTitle || 'AY 2026-2027 1st Semester';
 
     let count = 0;
     const targetIds: string[] = [];
@@ -1068,8 +1090,15 @@ class AttendanceService {
       if (matchesScholar && !log.isArchived) {
         count++;
         targetIds.push(log.id);
+        const scholar = rosterService.getScholarById(log.scholarId);
+        const resolvedSem =
+          log.semester ||
+          options.completedSemester?.trim() ||
+          scholar?.dutySemester?.trim() ||
+          fallbackGlobalSemester;
         return {
           ...log,
+          semester: resolvedSem,
           isArchived: true,
           archivedAt: nowIso,
           archivedReason: reason,
@@ -1287,6 +1316,7 @@ class AttendanceService {
         const bLast = bDates.length > 0 ? bDates[bDates.length - 1] : '—';
         const archivedAt = bLogs[0]?.archivedAt || bLogs[0]?.timestamp || new Date().toISOString();
         const archivedReason = bLogs[0]?.archivedReason || 'Semester Rollover';
+        const batchSemester = bLogs.find((l) => l.semester)?.semester;
 
         let batchMinutes = 0;
         const batchSessions: ScholarDutySession[] = [];
@@ -1333,6 +1363,7 @@ class AttendanceService {
               durationDisplay: durationDisplay || `${Math.floor(duration / 60)}h ${duration % 60}m`,
               lunchDeductedMinutes: lunchDeducted,
               method: log.method,
+              semester: log.semester || batchSemester,
               notes: log.notes,
             };
 
@@ -1350,6 +1381,7 @@ class AttendanceService {
           batchId,
           archivedAt,
           archivedReason,
+          semester: batchSemester,
           startDate: bStart,
           lastDate: bLast,
           shiftsCount: batchSessions.length,

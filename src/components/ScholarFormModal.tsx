@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { X, UserPlus, Upload, Trash2, Camera, User, Check, Sparkles, ChevronDown, Target, Clock, ShieldCheck, EyeOff, Archive, ArchiveRestore } from 'lucide-react';
+import { X, UserPlus, Upload, Trash2, Camera, User, Check, Sparkles, ChevronDown, Target, Clock, ShieldCheck, EyeOff, Archive, ArchiveRestore, Calendar, ArrowRight } from 'lucide-react';
 import { rosterService } from '../services/rosterService';
-import { settingsService } from '../services/settingsService';
+import { settingsService, suggestNextSemester } from '../services/settingsService';
 import { adminLogService } from '../services/adminLogService';
 import { Scholar, AffiliationType } from '../types';
 
@@ -13,10 +13,15 @@ interface ScholarFormModalProps {
 
 export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdit, onClose, onSaved }) => {
   const dynamicPrograms = settingsService.getPrograms();
+  const dynamicSemesters = settingsService.getSemesters();
+  const defaultSystemSemester = settingsService.getSettings().semesterTitle || 'AY 2026-2027 1st Semester';
   const [name, setName] = useState(scholarToEdit?.name || '');
   const [studentId, setStudentId] = useState(scholarToEdit?.studentId || '');
   const [program, setProgram] = useState(scholarToEdit?.program || '');
   const [affiliationType, setAffiliationType] = useState<AffiliationType>(scholarToEdit?.affiliationType || 'Scholar');
+  const [dutySemester, setDutySemester] = useState<string>(
+    scholarToEdit?.dutySemester || defaultSystemSemester
+  );
   const [targetDutyHours, setTargetDutyHours] = useState<number>(() => {
     if (scholarToEdit?.targetDutyHours && scholarToEdit.targetDutyHours > 0) {
       return scholarToEdit.targetDutyHours;
@@ -122,6 +127,8 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
     try {
       const finalGoalHours = Number(targetDutyHours) > 0 ? Number(targetDutyHours) : 50;
 
+      const finalSemester = dutySemester.trim() || defaultSystemSemester;
+
       if (scholarToEdit) {
         const isArchived = accountStatus === 'archived';
         const isHidden = accountStatus === 'hidden';
@@ -130,6 +137,7 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
           studentId: studentId.trim(),
           program: program.trim(),
           affiliationType,
+          dutySemester: finalSemester,
           targetDutyHours: finalGoalHours,
           photoUrl: photoUrl || undefined,
           confidential,
@@ -144,7 +152,7 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
         adminLogService.recordLog(
           'SCHOLAR_UPDATED',
           'Scholar Profile Updated',
-          `Modified profile details for scholar "${name.trim()}" (Student ID: ${studentId.trim()}).`,
+          `Modified profile details for scholar "${name.trim()}" (Student ID: ${studentId.trim()}, Semester: ${finalSemester}).`,
           'SUCCESS'
         );
       } else {
@@ -153,6 +161,7 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
           studentId: studentId.trim(),
           program: program.trim(),
           affiliationType,
+          dutySemester: finalSemester,
           targetDutyHours: finalGoalHours,
           photoUrl: photoUrl || undefined,
           confidential,
@@ -164,7 +173,7 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
         adminLogService.recordLog(
           'SCHOLAR_CREATED',
           'New Scholar Registered',
-          `Enrolled new duty scholar "${name.trim()}" (Student ID: ${studentId.trim()}, Program: ${program.trim()}).`,
+          `Enrolled new duty scholar "${name.trim()}" (Student ID: ${studentId.trim()}, Program: ${program.trim()}, Semester: ${finalSemester}).`,
           'SUCCESS'
         );
       }
@@ -176,10 +185,10 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-      <div className="w-full max-w-md bg-neutral-900 neon-border-emerald rounded-2xl shadow-2xl overflow-hidden flex flex-col font-sans">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm">
+      <div className="w-full max-w-md max-h-[92vh] bg-neutral-900 neon-border-emerald rounded-2xl shadow-2xl overflow-hidden flex flex-col font-sans">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-800 bg-neutral-950/70">
+        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-neutral-800 bg-neutral-950/70 shrink-0">
           <div className="flex items-center gap-2.5">
             <UserPlus className="w-4 h-4 text-emerald-400" />
             <h3 className="text-sm font-bold text-neutral-100 font-mono tracking-wide uppercase">
@@ -195,8 +204,9 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
           </button>
         </div>
 
-        {/* Form Body - Exactly Full Name, ID Number, Program, Upload Profile */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
+        {/* Form Body */}
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
           {error && (
             <div className="p-3 rounded-lg bg-red-950/50 border border-red-800 text-xs text-red-300 font-mono">
               {error}
@@ -402,6 +412,61 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
             </p>
           </div>
 
+          {/* 6B. DUTY SHIFT SEMESTER */}
+          <div className="p-3.5 rounded-xl bg-neutral-950/70 border border-neutral-800/80 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-mono font-semibold text-neutral-200 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Duty Shift Semester *</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setDutySemester(suggestNextSemester(dutySemester))}
+                className="text-[10px] font-mono text-cyan-300 hover:text-white bg-cyan-950/60 hover:bg-cyan-700/60 border border-cyan-700/60 px-2 py-0.5 rounded-md flex items-center gap-1 transition-colors cursor-pointer"
+                title="Advance to the next academic semester"
+              >
+                <span>Next Semester</span>
+                <ArrowRight className="w-2.5 h-2.5" />
+              </button>
+            </div>
+
+            <input
+              type="text"
+              required
+              list="duty-semesters-list"
+              value={dutySemester}
+              onChange={(e) => setDutySemester(e.target.value)}
+              placeholder="e.g. AY 2026-2027 1st Semester"
+              className="w-full bg-neutral-900 border border-neutral-700 rounded-xl px-3.5 py-2 text-xs text-neutral-100 font-mono focus:outline-none focus:border-cyan-500"
+            />
+            <datalist id="duty-semesters-list">
+              {dynamicSemesters.map((sem) => (
+                <option key={sem} value={sem} />
+              ))}
+            </datalist>
+
+            <div className="flex flex-wrap gap-1.5">
+              {dynamicSemesters.slice(0, 4).map((sem) => (
+                <button
+                  key={sem}
+                  type="button"
+                  onClick={() => setDutySemester(sem)}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-mono transition-colors cursor-pointer ${
+                    dutySemester === sem
+                      ? 'bg-cyan-600 text-white font-bold'
+                      : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-300'
+                  }`}
+                >
+                  {sem.replace(/^AY\s+/i, '')}
+                </button>
+              ))}
+            </div>
+
+            <p className="text-[11px] text-neutral-500 font-mono">
+              Assigns which semester this student&apos;s duty shifts count toward. Tagged automatically on all attendance logs.
+            </p>
+          </div>
+
           {/* 7. CONFIDENTIALITY & PRIVACY PROTECTION */}
           <div className="p-3.5 rounded-xl bg-neutral-950/70 border border-neutral-800/80 space-y-2.5">
             <div className="flex items-center justify-between">
@@ -494,8 +559,10 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
             </div>
           )}
 
+          </div>
+
           {/* Footer Actions */}
-          <div className="pt-3 border-t border-neutral-800 flex items-center justify-end gap-2.5">
+          <div className="px-5 sm:px-6 py-4 border-t border-neutral-800 bg-neutral-950/70 flex items-center justify-end gap-2.5 shrink-0">
             <button
               type="button"
               onClick={onClose}

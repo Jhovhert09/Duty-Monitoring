@@ -63,6 +63,44 @@ export const DEFAULT_UNITS: string[] = [
   'Duty Operations Desk',
 ];
 
+export const DEFAULT_SEMESTERS: string[] = [
+  'AY 2026-2027 1st Semester',
+  'AY 2026-2027 2nd Semester',
+  'AY 2026-2027 Summer Term',
+  'AY 2027-2028 1st Semester',
+  'AY 2027-2028 2nd Semester',
+  'AY 2027-2028 Summer Term',
+];
+
+/**
+ * Intelligently suggests the next academic shift semester given the current semester string.
+ * Examples:
+ * - "AY 2026-2027 1st Semester" -> "AY 2026-2027 2nd Semester"
+ * - "AY 2026-2027 2nd Semester" -> "AY 2026-2027 Summer Term"
+ * - "AY 2026-2027 Summer Term"  -> "AY 2027-2028 1st Semester"
+ */
+export function suggestNextSemester(current?: string): string {
+  const base = (current || 'AY 2026-2027 1st Semester').trim();
+  const ayMatch = base.match(/(\d{4})\s*-\s*(\d{4})/);
+  const startYear = ayMatch ? parseInt(ayMatch[1], 10) : 2026;
+  const endYear = ayMatch ? parseInt(ayMatch[2], 10) : startYear + 1;
+
+  if (/1st\s*sem/i.test(base) || /first\s*sem/i.test(base)) {
+    return `AY ${startYear}-${endYear} 2nd Semester`;
+  }
+  if (/2nd\s*sem/i.test(base) || /second\s*sem/i.test(base)) {
+    return `AY ${startYear}-${endYear} Summer Term`;
+  }
+  if (/summer|midyear/i.test(base)) {
+    return `AY ${startYear + 1}-${endYear + 1} 1st Semester`;
+  }
+  if (/3rd\s*term|third\s*term/i.test(base)) {
+    return `AY ${startYear + 1}-${endYear + 1} 1st Term`;
+  }
+
+  return `AY ${startYear}-${endYear} 2nd Semester`;
+}
+
 export const DEFAULT_DUTY_SETTINGS: DutyGoalSettings = {
   defaultGoalHours: 50,
   scholarGoalHours: 50,
@@ -75,6 +113,7 @@ export const DEFAULT_DUTY_SETTINGS: DutyGoalSettings = {
   availablePrograms: DEFAULT_PROGRAMS,
   availableShifts: DEFAULT_SHIFTS,
   availableUnits: DEFAULT_UNITS,
+  availableSemesters: DEFAULT_SEMESTERS,
   updatedAt: new Date().toISOString(),
   updatedBy: 'System Default',
 };
@@ -171,6 +210,7 @@ class SettingsService {
       availablePrograms: this.settings.availablePrograms || DEFAULT_PROGRAMS,
       availableShifts: this.settings.availableShifts || DEFAULT_SHIFTS,
       availableUnits: this.settings.availableUnits || DEFAULT_UNITS,
+      availableSemesters: this.settings.availableSemesters || DEFAULT_SEMESTERS,
     };
   }
 
@@ -211,6 +251,18 @@ class SettingsService {
     return this.settings.availableUnits && this.settings.availableUnits.length > 0
       ? this.settings.availableUnits
       : DEFAULT_UNITS;
+  }
+
+  public getSemesters(): string[] {
+    const merged = new Set<string>();
+    if (this.settings.semesterTitle?.trim()) {
+      merged.add(this.settings.semesterTitle.trim());
+    }
+    (this.settings.availableSemesters || []).forEach((s) => {
+      if (s?.trim()) merged.add(s.trim());
+    });
+    DEFAULT_SEMESTERS.forEach((s) => merged.add(s));
+    return Array.from(merged);
   }
 
   public getGoalForAffiliation(affiliation?: AffiliationType, scholarCustomGoal?: number): number {
