@@ -7,6 +7,59 @@ import { rosterService } from './rosterService';
 import { settingsService } from './settingsService';
 import { maskStudentId } from '../utils/privacyHelper';
 
+const PU_LOGO_PATH = '/assets/aistudio/PU-Logo_SVG__49fd4bde.png';
+
+interface LoadedLogoAsset {
+  dataUrl: string;
+  width: number;
+  height: number;
+  aspectRatio: number;
+}
+
+let cachedPuLogoPromise: Promise<LoadedLogoAsset | null> | null = null;
+
+function loadOriginalPuLogo(): Promise<LoadedLogoAsset | null> {
+  if (cachedPuLogoPromise) return cachedPuLogoPromise;
+  cachedPuLogoPromise = new Promise((resolve) => {
+    if (typeof window === 'undefined' || typeof Image === 'undefined') {
+      resolve(null);
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const natW = img.naturalWidth || 7016;
+        const natH = img.naturalHeight || 4961;
+        const aspectRatio = natW / natH;
+        const targetW = Math.min(natW, 1400);
+        const targetH = Math.round(targetW / aspectRatio);
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.clearRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        const dataUrl = canvas.toDataURL('image/png');
+        resolve({ dataUrl, width: targetW, height: targetH, aspectRatio });
+      } catch (err) {
+        console.warn('Failed to process PU logo image:', err);
+        resolve(null);
+      }
+    };
+    img.onerror = () => {
+      cachedPuLogoPromise = null;
+      resolve(null);
+    };
+    img.src = PU_LOGO_PATH;
+  });
+  return cachedPuLogoPromise;
+}
+
 export type DTRTemplateMode = 'sample' | 'blank' | 'scholar_logs';
 
 export interface DTRTemplateOptions {
@@ -1711,13 +1764,14 @@ export const pdfReportService = {
    * Generates and downloads a Daily Time Record (DTR) Test Template PDF (Portrait A4).
    * Supports Blank Printable Form, Sample Test Data, or Live Scholar Log Preview.
    */
-  generateDTRTestTemplatePDF(options: DTRTemplateOptions): void {
+  async generateDTRTestTemplatePDF(options: DTRTemplateOptions): Promise<void> {
     const data = buildDTRTemplateData(options);
     const includeWatermark = options.includeTestWatermark !== false;
     const includeLunch = options.includeLunchColumn !== false;
     const signatories = settingsService.getSignatories();
     const orgConfig = settingsService.getOrgConfig();
     const settings = settingsService.getSettings();
+    const logoAsset = await loadOriginalPuLogo();
 
     const doc = new jsPDF({
       orientation: 'portrait',
@@ -1738,25 +1792,33 @@ export const pdfReportService = {
     doc.setDrawColor(205, 220, 215);
     doc.rect(12, 8, pageWidth - 24, 21, 'FD');
 
+    let headerTextX = 15;
+    if (logoAsset) {
+      const logoH = 16.5;
+      const logoW = logoH * logoAsset.aspectRatio;
+      doc.addImage(logoAsset.dataUrl, 'PNG', 14.5, 10.25, logoW, logoH, 'PU_HEADER_LOGO', 'FAST');
+      headerTextX = 14.5 + logoW + 3.5;
+    }
+
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
     doc.setTextColor(16, 120, 85);
     doc.text(
       `${(orgConfig.officeName || 'OFFICE OF STRATEGIC COMMUNICATIONS').toUpperCase()} (${orgConfig.officeCode || 'OSC'})`,
-      15,
+      headerTextX,
       13.5
     );
 
     doc.setFontSize(13.5);
     doc.setTextColor(22, 32, 38);
-    doc.text('DAILY TIME RECORD (DTR)', 15, 19.5);
+    doc.text('DAILY TIME RECORD (DTR)', headerTextX, 19.5);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(90, 105, 115);
     doc.text(
       `${settings.semesterTitle || 'Current Academic Term'}  |  Policy: 12:00 PM – 1:00 PM Lunch Break Excluded`,
-      15,
+      headerTextX,
       25
     );
 
@@ -1997,19 +2059,30 @@ export const pdfReportService = {
     doc.text(signatories.officeLeadTitle || 'OFFICE LEAD APPROVAL', rightX, sigLineY + 7.5);
 
     // -------------------------------------------------------------
-    // 5. WATERMARK (SUBTLE DIAGONAL IF ENABLED) & PAGE FOOTER
+    // 5. ORIGINAL PU LOGO OVERLAY, WATERMARK & PAGE FOOTER
     // -------------------------------------------------------------
     const totalPages = doc.getNumberOfPages();
     for (let i = 1; i <= totalPages; i++) {
       doc.setPage(i);
 
+      if (logoAsset) {
+        const overlayW = 120;
+        const overlayH = overlayW / logoAsset.aspectRatio;
+        const overlayX = (pageWidth - overlayW) / 2;
+        const overlayY = (pageHeight - overlayH) / 2;
+        doc.saveGraphicsState();
+        doc.setGState(new (doc as any).GState({ opacity: 0.09 }));
+        doc.addImage(logoAsset.dataUrl, 'PNG', overlayX, overlayY, overlayW, overlayH, 'PU_OVERLAY_LOGO', 'FAST');
+        doc.restoreGraphicsState();
+      }
+
       if (includeWatermark) {
         doc.saveGraphicsState();
-        doc.setGState(new (doc as any).GState({ opacity: 0.08 }));
+        doc.setGState(new (doc as any).GState({ opacity: 0.07 }));
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(44);
+        doc.setFontSize(38);
         doc.setTextColor(217, 119, 6);
-        doc.text('TEST TEMPLATE', pageWidth / 2, pageHeight / 2 + 10, {
+        doc.text('TEST TEMPLATE', pageWidth / 2, pageHeight * 0.74, {
           align: 'center',
           angle: 35,
         });

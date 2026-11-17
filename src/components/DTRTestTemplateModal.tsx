@@ -52,6 +52,7 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
 
   const [includeTestWatermark, setIncludeTestWatermark] = useState<boolean>(true);
   const [includeLunchColumn, setIncludeLunchColumn] = useState<boolean>(true);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   const selectedScholar = useMemo(() => {
@@ -88,17 +89,23 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
 
   const previewData = useMemo(() => buildDTRTemplateData(templateOptions), [templateOptions]);
 
-  const handleExportPDF = () => {
-    pdfReportService.generateDTRTestTemplatePDF(templateOptions);
-    const msg = `Exported Daily Time Record (DTR) Test Template PDF (${previewData.monthLabel}, ${mode.replace('_', ' ')})`;
-    adminLogService.recordLog(
-      'REPORT_EXPORTED',
-      'Exported DTR Test Template (PDF)',
-      `${msg} for "${previewData.scholarName}".`,
-      'SUCCESS'
-    );
-    setExportNotice(msg);
-    if (onExportSuccess) onExportSuccess(msg);
+  const handleExportPDF = async () => {
+    if (isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      await pdfReportService.generateDTRTestTemplatePDF(templateOptions);
+      const msg = `Exported Daily Time Record (DTR) Test Template PDF (${previewData.monthLabel}, ${mode.replace('_', ' ')})`;
+      adminLogService.recordLog(
+        'REPORT_EXPORTED',
+        'Exported DTR Test Template (PDF)',
+        `${msg} for "${previewData.scholarName}".`,
+        'SUCCESS'
+      );
+      setExportNotice(msg);
+      if (onExportSuccess) onExportSuccess(msg);
+    } finally {
+      setIsExportingPdf(false);
+    }
   };
 
   const handleExportCSV = () => {
@@ -475,10 +482,11 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
             <button
               type="button"
               onClick={handleExportPDF}
-              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-2 transition-all cursor-pointer shadow-lg shadow-emerald-950/60"
+              disabled={isExportingPdf}
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-2 transition-all cursor-pointer shadow-lg shadow-emerald-950/60 disabled:opacity-60"
             >
               <FileText className="w-4 h-4" />
-              <span>Export DTR Test Template (PDF)</span>
+              <span>{isExportingPdf ? 'Exporting PDF...' : 'Export DTR Test Template (PDF)'}</span>
             </button>
           </div>
         </div>
