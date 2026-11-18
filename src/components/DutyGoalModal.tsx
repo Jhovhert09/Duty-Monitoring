@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Target, X, Check, Clock, Award, ShieldAlert, Sparkles, RefreshCw } from 'lucide-react';
 import { settingsService } from '../services/settingsService';
 import { DutyGoalSettings } from '../types';
+import { AcademicYearSemesterInput } from './AcademicYearSemesterInput';
 
 interface DutyGoalModalProps {
   onClose: () => void;
@@ -16,6 +17,7 @@ export const DutyGoalModal: React.FC<DutyGoalModalProps> = ({ onClose, onGoalUpd
   const [defaultGoal, setDefaultGoal] = useState<number>(currentSettings.defaultGoalHours || 50);
   const [scholarGoal, setScholarGoal] = useState<number>(currentSettings.scholarGoalHours || 50);
   const [volunteerGoal, setVolunteerGoal] = useState<number>(currentSettings.volunteerGoalHours || 30);
+  const [internGoal, setInternGoal] = useState<number>(currentSettings.internGoalHours || 50);
   const [bothGoal, setBothGoal] = useState<number>(currentSettings.bothGoalHours || 60);
   const [semesterTitle, setSemesterTitle] = useState<string>(
     currentSettings.semesterTitle || 'AY 2026-2027 1st Semester'
@@ -34,15 +36,20 @@ export const DutyGoalModal: React.FC<DutyGoalModalProps> = ({ onClose, onGoalUpd
     setIsSaving(true);
 
     try {
+      const trimmedSem = semesterTitle.trim();
       const updated: Partial<DutyGoalSettings> = {
         defaultGoalHours: Math.max(1, defaultGoal),
         scholarGoalHours: Math.max(1, scholarGoal),
         volunteerGoalHours: Math.max(1, volunteerGoal),
+        internGoalHours: Math.max(1, internGoal),
         bothGoalHours: Math.max(1, bothGoal),
-        semesterTitle: semesterTitle.trim() || undefined,
+        semesterTitle: trimmedSem || undefined,
       };
 
       await settingsService.updateSettings(updated, 'Admin');
+      if (trimmedSem) {
+        await settingsService.registerSemesterOption(trimmedSem, 'Admin');
+      }
       if (onGoalUpdated) {
         onGoalUpdated(Math.max(1, defaultGoal));
       }
@@ -195,7 +202,7 @@ export const DutyGoalModal: React.FC<DutyGoalModalProps> = ({ onClose, onGoalUpd
             </div>
 
             {useCategoryOverrides && (
-              <div className="grid grid-cols-3 gap-2.5 pt-1">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
                 {/* Scholar */}
                 <div className="p-2.5 rounded-lg bg-neutral-900 border border-neutral-800 space-y-1">
                   <div className="flex items-center gap-1 text-[10px] font-mono font-semibold text-emerald-400">
@@ -234,6 +241,25 @@ export const DutyGoalModal: React.FC<DutyGoalModalProps> = ({ onClose, onGoalUpd
                   </div>
                 </div>
 
+                {/* Intern */}
+                <div className="p-2.5 rounded-lg bg-neutral-900 border border-neutral-800 space-y-1">
+                  <div className="flex items-center gap-1 text-[10px] font-mono font-semibold text-amber-400">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                    Intern
+                  </div>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      min="1"
+                      max="500"
+                      value={internGoal}
+                      onChange={(e) => setInternGoal(Math.max(1, parseInt(e.target.value) || 1))}
+                      className="w-full bg-neutral-950 border border-neutral-800 rounded px-2 py-1 text-xs font-mono text-neutral-100"
+                    />
+                    <span className="absolute right-2 top-1 text-[10px] text-neutral-500 font-mono">h</span>
+                  </div>
+                </div>
+
                 {/* Both */}
                 <div className="p-2.5 rounded-lg bg-neutral-900 border border-neutral-800 space-y-1">
                   <div className="flex items-center gap-1 text-[10px] font-mono font-semibold text-purple-400">
@@ -256,17 +282,18 @@ export const DutyGoalModal: React.FC<DutyGoalModalProps> = ({ onClose, onGoalUpd
             )}
           </div>
 
-          {/* 3. SEMESTER OR TERM LABEL */}
-          <div>
-            <label className="block text-xs font-mono font-medium text-neutral-300 mb-1">
-              Academic Term / Semester Reference
+          {/* 3. ACADEMIC YEAR & SEMESTER OR TERM LABEL */}
+          <div className="p-4 rounded-xl bg-neutral-950/60 border border-neutral-800/80 space-y-2">
+            <label className="block text-xs font-mono font-bold text-neutral-200">
+              Academic Year &amp; Semester Reference
             </label>
-            <input
-              type="text"
+            <AcademicYearSemesterInput
               value={semesterTitle}
-              onChange={(e) => setSemesterTitle(e.target.value)}
-              placeholder="e.g. AY 2026-2027 1st Semester"
-              className="w-full bg-neutral-950 border border-neutral-800 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-xs font-mono text-neutral-200 focus:outline-none"
+              onChange={setSemesterTitle}
+              availableSemesters={settingsService.getSemesters()}
+              accent="emerald"
+              showNextButton
+              showQuickPresets={false}
             />
           </div>
 
@@ -286,6 +313,7 @@ export const DutyGoalModal: React.FC<DutyGoalModalProps> = ({ onClose, onGoalUpd
                 setDefaultGoal(50);
                 setScholarGoal(50);
                 setVolunteerGoal(30);
+                setInternGoal(50);
                 setBothGoal(60);
               }}
               className="text-xs font-mono text-neutral-400 hover:text-neutral-200 cursor-pointer flex items-center gap-1"

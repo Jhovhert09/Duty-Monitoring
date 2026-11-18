@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import JSZip from 'jszip';
-import { AttendanceLog, DailyScholarDutyTotal, Scholar, ScholarDutySummary } from '../types';
+import { AffiliationType, AttendanceLog, DailyScholarDutyTotal, ExportMetadata, Scholar, ScholarDutySummary } from '../types';
 import { attendanceService, calculateDutyDuration, formatTimeDisplay, parseTimeToDate, parseTimeToMinutes } from './attendanceService';
 import { rosterService } from './rosterService';
 import { settingsService } from './settingsService';
@@ -69,6 +69,7 @@ export interface DTRTemplateOptions {
   placeholderName?: string;
   placeholderStudentId?: string;
   placeholderProgram?: string;
+  placeholderAffiliation?: AffiliationType;
   placeholderUnit?: string;
   placeholderShift?: string;
   placeholderGoalHours?: number;
@@ -144,9 +145,10 @@ export function buildDTRTemplateData(options: DTRTemplateOptions): DTRTemplateDa
   const studentId = scholar
     ? (scholar.confidential ? maskStudentId(scholar.studentId, true) : scholar.studentId)
     : (options.placeholderStudentId?.trim() || '2026-00001');
-  const affiliation = scholar
-    ? (scholar.affiliationType === 'Both' ? 'Scholar & Volunteer' : scholar.affiliationType || 'Scholar')
-    : 'Scholar';
+  const rawAffiliation: AffiliationType = scholar
+    ? (scholar.affiliationType || 'Scholar')
+    : (options.placeholderAffiliation || 'Scholar');
+  const affiliation = rawAffiliation === 'Both' ? 'Scholar & Volunteer' : rawAffiliation;
   const program = scholar
     ? (scholar.program || 'OSC Duty Scholar')
     : (options.placeholderProgram?.trim() || 'BS Development Communication');
@@ -325,6 +327,618 @@ export function buildDTRTemplateData(options: DTRTemplateOptions): DTRTemplateDa
   };
 }
 
+/**
+ * Converts a ScholarDutySummary's recorded sessions (across one or more months)
+ * into monthly DTRTemplateData sheets matching the official Test DTR Form No. 48 layout.
+ */
+function buildDTRTemplateDatasetsFromSummary(
+  summary: ScholarDutySummary,
+  systemTargetGoalHours = 50
+): { datasets: DTRTemplateData[]; semesterTitle?: string } {
+  const settings = settingsService.getSettings();
+  const rosterScholar = rosterService.getScholars().find((s) => s.id === summary.scholarId) || null;
+  const allLogs = attendanceService.getLogs();
+
+  const scholarName = summary.name + (summary.confidential ? '  [CONFIDENTIAL]' : '');
+  const studentId = summary.confidential
+    ? maskStudentId(summary.studentId, true)
+    : summary.studentId;
+  const affiliation =
+    summary.affiliationType === 'Both'
+      ? 'Scholar & Volunteer'
+      : summary.affiliationType || 'Scholar';
+  const program = summary.program || 'OSC Duty Scholar';
+  const unit = rosterScholar?.unit || 'Media Production & Operations';
+  const assignedShift = rosterScholar?.assignedShift || 'Morning / Afternoon Flexible';
+  const targetGoalHours = summary.targetDutyHours || settings.defaultGoalHours || systemTargetGoalHours;
+
+  const sessions = summary.sessions || [];
+  const monthSet = new Set<string>();
+  const semesterCounts = new Map<string, number>();
+
+  sessions.forEach((s) => {
+    if (s.date && /^\d{4}-\d{2}/.test(s.date)) {
+      monthSet.add(s.date.slice(0, 7));
+    }
+    if (s.semester) {
+      semesterCounts.set(s.semester, (semesterCounts.get(s.semester) || 0) + 1);
+    }
+  });
+
+  if (monthSet.size === 0) {
+    const now = new Date();
+    const fallbackYM = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    monthSet.add(fallbackYM);
+  }
+
+  let derivedSemester = rosterScholar?.dutySemester || settings.semesterTitle || 'Current Academic Term';
+  if (semesterCounts.size > 0) {
+    derivedSemester = Array.from(semesterCounts.entries()).sort((a, b) => b[1] - a[1])[0][0];
+  }
+
+  const sortedMonths = Array.from(monthSet).sort((a, b) => a.localeCompare(b));
+
+  const datasets: DTRTemplateData[] = sortedMonths.map((ym) => {
+    const [yrStr, moStr] = ym.split('-');
+    const year = parseInt(yrStr, 10);
+    const monthIndex = parseInt(moStr, 10) - 1;
+    const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+    const monthLabel = new Date(year, monthIndex, 1).toLocaleDateString('en-US', {
+      month: 'long',
+      year: 'numeric',
+    });
+
+    const sessionsByDate = new Map<string, typeof sessions>();
+    sessions
+      .filter((s) => s.date && s.date.startsWith(ym))
+      .forEach((s) => {
+        const list = sessionsByDate.get(s.date) || [];
+        list.push(s);
+        sessionsByDate.set(s.date, list);
+      });
+
+    const rows: DTRDayRow[] = [];
+    let totalRenderedDays = 0;
+    let totalLunchMinutes = 0;
+    let totalNetMinutes = 0;
+
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dateObj = new Date(year, monthIndex, day);
+      const dayOfWeek = dateObj.getDay();
+      const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+      const weekday = dateObj.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase();
+      const dateStr = `${ym}-${String(day).padStart(2, '0')}`;
+
+      const daySessions = sessionsByDate.get(dateStr) || [];
+      let amIn = '';
+      let amOut = '';
+      let pmIn = '';
+      let pmOut = '';
+      let lunchDeductedMins = 0;
+      let netMinutes = 0;
+      let netDisplay = '';
+      let remarks = '';
+
+      if (daySessions.length === 0) {
+        remarks = isWeekend ? weekday : '';
+      } else {
+        const amIns: string[] = [];
+        const amOuts: string[] = [];
+        const pmIns: string[] = [];
+        const pmOuts: string[] = [];
+        const notesSet = new Set<string>();
+        let hasActiveDuty = false;
+
+        daySessions.forEach((s) => {
+          let resolvedIn = s.timeIn;
+          let resolvedOut = s.timeOut;
+          let durationMins = s.durationMinutes || 0;
+          let lunchMins = s.lunchDeductedMinutes || 0;
+
+          if (s.logId) {
+            const matchedLog = allLogs.find((l) => l.id === s.logId);
+            if (matchedLog) {
+              const details = attendanceService.getLogTimeDetails(matchedLog);
+              if (details.timeIn && details.timeIn !== '—') resolvedIn = details.timeIn;
+              if (details.timeOut && details.timeOut !== '—') resolvedOut = details.timeOut;
+              if (details.durationMinutes > 0) durationMins = details.durationMinutes;
+              lunchMins = details.lunchDeductedMinutes;
+            }
+          }
+
+          // Official duty start is 8:00 AM if missing or identical to Time Out
+          if (!resolvedIn || resolvedIn === '—') {
+            const outD = parseTimeToDate(s.date, resolvedOut || '');
+            if (outD && durationMins > 0) {
+              const startMs = new Date(outD.getTime() - (durationMins + lunchMins) * 60 * 1000);
+              resolvedIn = formatTimeDisplay(startMs);
+            } else if (outD) {
+              const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), 8, 0, 0);
+              resolvedIn = formatTimeDisplay(inD);
+            } else {
+              resolvedIn = '08:00:00 AM';
+            }
+          }
+
+          if (resolvedIn && resolvedOut && resolvedIn === resolvedOut) {
+            const outD = parseTimeToDate(s.date, resolvedOut);
+            if (outD) {
+              const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), 8, 0, 0);
+              resolvedIn = formatTimeDisplay(inD);
+            }
+          }
+
+          if (resolvedIn && resolvedOut && resolvedIn !== '—' && resolvedOut !== '—' && resolvedIn !== resolvedOut) {
+            const calc = calculateDutyDuration(resolvedIn, resolvedOut, resolvedIn, resolvedOut);
+            if (calc.minutes > 0) {
+              durationMins = calc.minutes;
+              lunchMins = calc.lunchDeductedMinutes;
+            }
+          } else if (!resolvedOut || resolvedOut === '—') {
+            hasActiveDuty = true;
+          }
+
+          const inMins = parseTimeToMinutes(resolvedIn);
+          const outMins = parseTimeToMinutes(resolvedOut || '');
+
+          if (resolvedIn && resolvedIn !== '—') {
+            if (inMins !== null && inMins < 750) {
+              amIns.push(formatShortTime(resolvedIn));
+              if (outMins !== null && outMins <= 780 && resolvedOut && resolvedOut !== '—') {
+                amOuts.push(formatShortTime(resolvedOut));
+              } else if (outMins !== null && outMins > 780 && resolvedOut && resolvedOut !== '—') {
+                amOuts.push('12:00 PM');
+                pmIns.push('01:00 PM');
+                pmOuts.push(formatShortTime(resolvedOut));
+              }
+            } else {
+              pmIns.push(formatShortTime(resolvedIn));
+              if (resolvedOut && resolvedOut !== '—') {
+                pmOuts.push(formatShortTime(resolvedOut));
+              }
+            }
+          }
+
+          lunchDeductedMins += lunchMins;
+          netMinutes += durationMins;
+          if (s.notes) notesSet.add(s.notes);
+        });
+
+        amIn = amIns[0] || '';
+        amOut = amOuts[amOuts.length - 1] || '';
+        pmIn = pmIns[0] || '';
+        pmOut = pmOuts[pmOuts.length - 1] || '';
+        netDisplay =
+          netMinutes > 0
+            ? formatDurationCompact(netMinutes)
+            : hasActiveDuty
+            ? 'On Duty'
+            : '';
+        remarks =
+          notesSet.size > 0
+            ? Array.from(notesSet).join('; ')
+            : `${daySessions.length} shift(s)`;
+      }
+
+      if (netMinutes > 0) {
+        totalRenderedDays++;
+        totalLunchMinutes += lunchDeductedMins;
+        totalNetMinutes += netMinutes;
+      }
+
+      rows.push({
+        day,
+        dateStr,
+        weekday,
+        isWeekend,
+        amIn,
+        amOut,
+        pmIn,
+        pmOut,
+        lunchDeductedMins,
+        netMinutes,
+        netDisplay,
+        remarks,
+      });
+    }
+
+    const totalH = Math.floor(totalNetMinutes / 60);
+    const totalM = totalNetMinutes % 60;
+
+    return {
+      monthLabel,
+      yearMonth: ym,
+      daysInMonth,
+      scholarName,
+      studentId,
+      affiliation,
+      program,
+      unit,
+      assignedShift,
+      targetGoalHours,
+      rows,
+      totalRenderedDays,
+      totalLunchMinutes,
+      totalNetMinutes,
+      totalNetHoursDisplay: `${totalH}h ${totalM}m`,
+      mode: 'scholar_logs',
+    };
+  });
+
+  return { datasets, semesterTitle: derivedSemester };
+}
+
+/**
+ * Shared Portrait A4 Daily Time Record (DTR) PDF Renderer used for both
+ * Test DTR Templates and Official Student Exported DTRs for complete consistency.
+ */
+async function renderUnifiedDTRDocument(
+  datasets: DTRTemplateData[],
+  opts: {
+    includeWatermark: boolean;
+    includeLunch: boolean;
+    semesterTitle?: string;
+    cumulativeSummaryDisplay?: string;
+    exportMeta?: ExportMetadata;
+  }
+): Promise<jsPDF> {
+  const { includeWatermark, includeLunch, semesterTitle, cumulativeSummaryDisplay, exportMeta } = opts;
+  const signatories = settingsService.getSignatories();
+  const orgConfig = settingsService.getOrgConfig();
+  const settings = settingsService.getSettings();
+  const logoAsset = await loadOriginalPuLogo();
+
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const activeTermText = semesterTitle || settings.semesterTitle || 'Current Academic Term';
+  const issuingOffice = exportMeta?.office?.trim() || orgConfig.officeName || 'Office of Strategic Communications';
+
+  datasets.forEach((data, idx) => {
+    if (idx > 0) {
+      doc.addPage();
+    }
+
+    // -------------------------------------------------------------
+    // 1. TOP INSTITUTIONAL BANNER & FORM HEADER
+    // -------------------------------------------------------------
+    doc.setFillColor(16, 120, 85);
+    doc.rect(0, 0, pageWidth, 4.5, 'F');
+
+    doc.setFillColor(246, 250, 249);
+    doc.setDrawColor(205, 220, 215);
+    doc.rect(12, 8, pageWidth - 24, 21, 'FD');
+
+    let headerTextX = 15;
+    if (logoAsset) {
+      const logoH = 16.5;
+      const logoW = logoH * logoAsset.aspectRatio;
+      doc.addImage(logoAsset.dataUrl, 'PNG', 14.5, 10.25, logoW, logoH, 'PU_HEADER_LOGO', 'FAST');
+      headerTextX = 14.5 + logoW + 3.5;
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(16, 120, 85);
+    doc.text(
+      `${issuingOffice.toUpperCase()}${orgConfig.officeCode ? ` (${orgConfig.officeCode})` : ''}`,
+      headerTextX,
+      13.5
+    );
+
+    const roleLabel = (data.affiliation || 'Scholar').trim().toUpperCase();
+    const dtrHeaderTitle = `DAILY TIME RECORD (DTR) - ${roleLabel}`;
+    doc.setFontSize(dtrHeaderTitle.length > 38 ? 10 : 12);
+    doc.setTextColor(22, 32, 38);
+    doc.text(dtrHeaderTitle, headerTextX, 19.5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(90, 105, 115);
+    doc.text(
+      `${activeTermText}  |  Policy: 12:00 PM – 1:00 PM Lunch Break Excluded`,
+      headerTextX,
+      25
+    );
+
+    // Top-right badge (only shown for Test Template watermark mode)
+    if (includeWatermark) {
+      doc.setFillColor(217, 119, 6); // Amber badge
+      doc.roundedRect(pageWidth - 52, 11, 37, 6.5, 1.5, 1.5, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(255, 255, 255);
+      doc.text('TEST TEMPLATE', pageWidth - 46.5, 15.5);
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(55, 70, 80);
+    doc.text(
+      `Month: ${data.monthLabel.toUpperCase()}`,
+      pageWidth - 15,
+      includeWatermark ? 23.5 : 19.5,
+      { align: 'right' }
+    );
+
+    // -------------------------------------------------------------
+    // 2. SCHOLAR / PERSONNEL DETAILS GRID
+    // -------------------------------------------------------------
+    const infoY = 31.5;
+    doc.setFillColor(250, 252, 252);
+    doc.setDrawColor(215, 224, 224);
+    doc.roundedRect(12, infoY, pageWidth - 24, 17, 1.5, 1.5, 'FD');
+
+    doc.setFontSize(7.5);
+    // Left Column
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(95, 110, 120);
+    doc.text('NAME:', 15, infoY + 5.2);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(20, 30, 38);
+    doc.text(data.scholarName, 31, infoY + 5.2);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(95, 110, 120);
+    doc.text('ID NO.:', 15, infoY + 10.2);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(35, 45, 55);
+    doc.text(data.studentId, 31, infoY + 10.2);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(95, 110, 120);
+    doc.text('PROGRAM:', 15, infoY + 15);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(35, 45, 55);
+    doc.text(data.program, 33, infoY + 15);
+
+    // Right Column
+    const rightColX = 112;
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(95, 110, 120);
+    doc.text('ROLE / TYPE:', rightColX, infoY + 5.2);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(16, 110, 80);
+    doc.text(data.affiliation, rightColX + 23, infoY + 5.2);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(95, 110, 120);
+    doc.text('TARGET GOAL:', rightColX, infoY + 10.2);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(35, 45, 55);
+    doc.text(`${data.targetGoalHours} Hours / Cycle`, rightColX + 25, infoY + 10.2);
+
+    // -------------------------------------------------------------
+    // 3. 31-DAY DTR SCHEDULE TABLE (COMPACT TO FIT SINGLE PORTRAIT A4)
+    // -------------------------------------------------------------
+    const columns = includeLunch
+      ? [
+          { header: 'Day', dataKey: 'day' },
+          { header: 'Wkday', dataKey: 'weekday' },
+          { header: 'A.M. Arrival', dataKey: 'amIn' },
+          { header: 'A.M. Departure', dataKey: 'amOut' },
+          { header: 'P.M. Arrival', dataKey: 'pmIn' },
+          { header: 'P.M. Departure', dataKey: 'pmOut' },
+          { header: 'Lunch', dataKey: 'lunch' },
+          { header: 'Net Hours', dataKey: 'net' },
+          { header: 'Remarks / Initials', dataKey: 'remarks' },
+        ]
+      : [
+          { header: 'Day', dataKey: 'day' },
+          { header: 'Wkday', dataKey: 'weekday' },
+          { header: 'A.M. Arrival', dataKey: 'amIn' },
+          { header: 'A.M. Departure', dataKey: 'amOut' },
+          { header: 'P.M. Arrival', dataKey: 'pmIn' },
+          { header: 'P.M. Departure', dataKey: 'pmOut' },
+          { header: 'Net Hours', dataKey: 'net' },
+          { header: 'Remarks / Initials', dataKey: 'remarks' },
+        ];
+
+    const bodyRows = data.rows.map((r) => ({
+      day: String(r.day).padStart(2, '0'),
+      weekday: r.weekday,
+      amIn: r.amIn,
+      amOut: r.amOut,
+      pmIn: r.pmIn,
+      pmOut: r.pmOut,
+      lunch: r.lunchDeductedMins > 0 ? `${r.lunchDeductedMins}m` : '',
+      net: r.netDisplay,
+      remarks: r.remarks,
+    }));
+
+    const colStyles: Record<string, any> = includeLunch
+      ? {
+          day: { halign: 'center', cellWidth: 10, fontStyle: 'bold' },
+          weekday: { halign: 'center', cellWidth: 13 },
+          amIn: { halign: 'center', cellWidth: 22 },
+          amOut: { halign: 'center', cellWidth: 23 },
+          pmIn: { halign: 'center', cellWidth: 22 },
+          pmOut: { halign: 'center', cellWidth: 23 },
+          lunch: { halign: 'center', cellWidth: 14, textColor: [180, 95, 20] },
+          net: { halign: 'center', cellWidth: 21, fontStyle: 'bold', textColor: [16, 110, 80] },
+          remarks: { cellWidth: 38 },
+        }
+      : {
+          day: { halign: 'center', cellWidth: 11, fontStyle: 'bold' },
+          weekday: { halign: 'center', cellWidth: 14 },
+          amIn: { halign: 'center', cellWidth: 24 },
+          amOut: { halign: 'center', cellWidth: 25 },
+          pmIn: { halign: 'center', cellWidth: 24 },
+          pmOut: { halign: 'center', cellWidth: 25 },
+          net: { halign: 'center', cellWidth: 23, fontStyle: 'bold', textColor: [16, 110, 80] },
+          remarks: { cellWidth: 40 },
+        };
+
+    autoTable(doc, {
+      startY: 51,
+      columns,
+      body: bodyRows,
+      theme: 'grid',
+      styles: {
+        font: 'helvetica',
+        fontSize: 6.8,
+        cellPadding: 1.15,
+        minCellHeight: 4.9,
+        textColor: [30, 40, 48],
+        lineColor: [205, 214, 218],
+        lineWidth: 0.15,
+        valign: 'middle',
+      },
+      headStyles: {
+        fillColor: [16, 85, 60],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 6.8,
+        halign: 'center',
+        cellPadding: 1.5,
+      },
+      columnStyles: colStyles,
+      didParseCell: (hookData) => {
+        if (hookData.section === 'body') {
+          const rowInfo = data.rows[hookData.row.index];
+          if (rowInfo?.isWeekend) {
+            hookData.cell.styles.fillColor = [242, 245, 247];
+            if (hookData.column.dataKey === 'remarks' || hookData.column.dataKey === 'weekday') {
+              hookData.cell.styles.textColor = [120, 130, 140];
+              hookData.cell.styles.fontStyle = 'italic';
+            }
+          }
+        }
+      },
+      margin: { left: 12, right: 12, bottom: 48 },
+    });
+
+    // -------------------------------------------------------------
+    // 4. TOTALS SUMMARY BAR & ATTESTATION / SIGNATURES
+    // -------------------------------------------------------------
+    const finalY = (doc as any).lastAutoTable?.finalY || 222;
+    let footerStartY = finalY + 3;
+    if (footerStartY > pageHeight - 50) {
+      doc.addPage();
+      footerStartY = 18;
+    }
+
+    // Totals summary bar
+    doc.setFillColor(240, 247, 244);
+    doc.setDrawColor(170, 210, 195);
+    doc.roundedRect(12, footerStartY, pageWidth - 24, 9, 1.2, 1.2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(16, 90, 62);
+    const totalDaysText = data.mode === 'blank' ? '___ Days' : `${data.totalRenderedDays} Days`;
+    const lunchTotalText =
+      data.mode === 'blank'
+        ? '___ mins'
+        : `${Math.floor(data.totalLunchMinutes / 60)}h ${data.totalLunchMinutes % 60}m`;
+
+    const netHoursLabel =
+      datasets.length > 1 && cumulativeSummaryDisplay
+        ? `MONTH: ${data.totalNetHoursDisplay}  |  ALL: ${cumulativeSummaryDisplay}`
+        : `TOTAL NET DUTY HOURS: ${data.totalNetHoursDisplay}`;
+
+    doc.text(`TOTAL ACTIVE DUTY DAYS: ${totalDaysText}`, 16, footerStartY + 5.7);
+    doc.text(`LUNCH EXCLUDED: ${lunchTotalText}`, 78, footerStartY + 5.7);
+    doc.text(netHoursLabel, pageWidth - 16, footerStartY + 5.7, { align: 'right' });
+
+    // Certification clause
+    const certY = footerStartY + 14;
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(6.8);
+    doc.setTextColor(85, 98, 108);
+    doc.text(
+      'I CERTIFY on my honor that the above is a true and correct report of the hours of duty performed, record of which was made daily at the time of arrival and departure from the office.',
+      pageWidth / 2,
+      certY,
+      { align: 'center', maxWidth: pageWidth - 28 }
+    );
+
+    // Two signature columns: Scholar & Office Lead
+    const sigLineY = certY + 14;
+    const colW = 68;
+
+    // 1. Scholar / Preparer
+    doc.setDrawColor(160, 172, 180);
+    doc.line(14, sigLineY, 14 + colW, sigLineY);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(35, 45, 52);
+    doc.text(data.scholarName.slice(0, 34), 14, sigLineY + 4);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(100, 112, 122);
+    doc.text(signatories.preparerLabel || 'PREPARED BY (STUDENT)', 14, sigLineY + 7.5);
+
+    // 2. Office Lead
+    const rightX = pageWidth - 14 - colW;
+    doc.line(rightX, sigLineY, rightX + colW, sigLineY);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(35, 45, 52);
+    doc.text(signatories.officeLeadName || 'Kristoffer John Panem', rightX, sigLineY + 4);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(100, 112, 122);
+    doc.text(signatories.officeLeadTitle || 'OFFICE LEAD APPROVAL', rightX, sigLineY + 7.5);
+  });
+
+  // -------------------------------------------------------------
+  // 5. ORIGINAL PU LOGO OVERLAY, OPTIONAL WATERMARK & PAGE FOOTER
+  // -------------------------------------------------------------
+  const totalPages = doc.getNumberOfPages();
+  for (let i = 1; i <= totalPages; i++) {
+    doc.setPage(i);
+
+    if (logoAsset) {
+      const overlayW = 120;
+      const overlayH = overlayW / logoAsset.aspectRatio;
+      const overlayX = (pageWidth - overlayW) / 2;
+      const overlayY = (pageHeight - overlayH) / 2;
+      doc.saveGraphicsState();
+      doc.setGState(new (doc as any).GState({ opacity: 0.09 }));
+      doc.addImage(logoAsset.dataUrl, 'PNG', overlayX, overlayY, overlayW, overlayH, 'PU_OVERLAY_LOGO', 'FAST');
+      doc.restoreGraphicsState();
+    }
+
+    if (includeWatermark) {
+      doc.saveGraphicsState();
+      doc.setGState(new (doc as any).GState({ opacity: 0.07 }));
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(38);
+      doc.setTextColor(217, 119, 6);
+      doc.text('TEST TEMPLATE', pageWidth / 2, pageHeight * 0.74, {
+        align: 'center',
+        angle: 35,
+      });
+      doc.restoreGraphicsState();
+    }
+
+    doc.setDrawColor(220, 226, 230);
+    doc.line(12, pageHeight - 9, pageWidth - 12, pageHeight - 9);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(115, 125, 135);
+    if (exportMeta) {
+      doc.text(
+        `Exported By: ${exportMeta.exportedBy}  |  ${exportMeta.office}  |  Time Exported: ${exportMeta.exportedAt}`,
+        12,
+        pageHeight - 5,
+        { maxWidth: pageWidth - 44 }
+      );
+    }
+    doc.setTextColor(130, 140, 148);
+    doc.text(`Page ${i} of ${totalPages}`, pageWidth - 12, pageHeight - 5, { align: 'right' });
+  }
+
+  return doc;
+}
+
+
 export const pdfReportService = {
   /**
    * Generates and downloads an Executive Duty Hours Summary & Clearance Accomplishment Report in PDF format
@@ -332,7 +946,8 @@ export const pdfReportService = {
   generateDutyHoursSummaryPDF(
     summaries: ScholarDutySummary[],
     period: string,
-    systemTargetGoalHours = 50
+    systemTargetGoalHours = 50,
+    exportMeta?: ExportMetadata
   ) {
     // Landscape A4 for ample width: 297mm x 210mm
     const doc = new jsPDF({
@@ -685,11 +1300,10 @@ export const pdfReportService = {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7);
       doc.setTextColor(130, 140, 145);
-      doc.text(
-        'Office of Strategic Communications (OSC) • Duty Scholars Management System • Official Accomplishment Report (12PM–1PM Lunch Excluded)',
-        14,
-        pageHeight - 6
-      );
+      const exportFooterSuffix = exportMeta
+        ? `Exported By: ${exportMeta.exportedBy} (${exportMeta.office}) at ${exportMeta.exportedAt}`
+        : 'Office of Strategic Communications (OSC) • Official Accomplishment Report (12PM–1PM Lunch Excluded)';
+      doc.text(exportFooterSuffix, 14, pageHeight - 6);
       doc.text(
         `Page ${i} of ${totalPages}`,
         pageWidth - 26,
@@ -715,7 +1329,8 @@ export const pdfReportService = {
     logs: AttendanceLog[],
     filterScopeText = 'All Records',
     scholarsList?: Scholar[],
-    systemTargetGoalHours = 50
+    systemTargetGoalHours = 50,
+    exportMeta?: ExportMetadata
   ) {
     const doc = new jsPDF({
       orientation: 'landscape',
@@ -1358,11 +1973,10 @@ export const pdfReportService = {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7);
       doc.setTextColor(130, 140, 145);
-      doc.text(
-        'Office of Strategic Communications (OSC) • Duty Attendance Records & Student Accomplishment Audit (12PM–1PM Lunch Excluded)',
-        14,
-        pageHeight - 4.5
-      );
+      const exportFooterLine = exportMeta
+        ? `Exported By: ${exportMeta.exportedBy} (${exportMeta.office}) at ${exportMeta.exportedAt}`
+        : 'Office of Strategic Communications (OSC) • Duty Attendance Records & Student Accomplishment Audit (12PM–1PM Lunch Excluded)';
+      doc.text(exportFooterLine, 14, pageHeight - 4.5);
       doc.text(`Page ${i} of ${totalPages}`, pageWidth - 26, pageHeight - 4.5);
     }
 
@@ -1371,345 +1985,63 @@ export const pdfReportService = {
   },
 
   /**
-   * Builds an Individual Scholar Duty Certificate & Hours Transcript in PDF format
+   * Builds an Individual Scholar Daily Time Record (DTR Form No. 48) in PDF format,
+   * using the unified DTR design shared with the Test DTR Template.
    */
-  buildScholarIndividualReportPDFDoc(
+  async buildScholarIndividualReportPDFDoc(
     summary: ScholarDutySummary,
-    period = 'Current Semester',
-    systemTargetGoalHours = 50
-  ): jsPDF {
-    // Portrait A4 for individual scholar accomplishment transcript
-    const doc = new jsPDF({
-      orientation: 'portrait',
-      unit: 'mm',
-      format: 'a4',
-    });
-
-    const pageWidth = doc.internal.pageSize.getWidth();
-    const pageHeight = doc.internal.pageSize.getHeight();
-    const generatedAt = new Date().toLocaleString('en-US', {
-      dateStyle: 'full',
-      timeStyle: 'medium',
-    });
-
-    const goal = summary.targetDutyHours || systemTargetGoalHours;
-    const isMet = summary.totalMinutes >= goal * 60;
-    const pct = Math.min(100, Math.round((summary.totalMinutes / (goal * 60)) * 100));
-
-    // Top banner
-    doc.setFillColor(16, 120, 85);
-    doc.rect(0, 0, pageWidth, 6, 'F');
-
-    // Header box
-    doc.setFillColor(248, 250, 250);
-    doc.rect(14, 12, pageWidth - 28, 28, 'F');
-    doc.setDrawColor(210, 220, 220);
-    doc.rect(14, 12, pageWidth - 28, 28, 'S');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.setTextColor(16, 120, 85);
-    doc.text('OFFICE OF STRATEGIC COMMUNICATIONS (OSC)', 18, 18);
-
-    doc.setFontSize(13);
-    doc.setTextColor(24, 34, 40);
-    doc.text('DUTY SCHOLAR ACCOMPLISHMENT & CLEARANCE TRANSCRIPT', 18, 25);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(95, 110, 120);
-    doc.text(
-      `Evaluation Period: ${period.replace('-', ' ').toUpperCase()}  |  Document ID: OSC-TR-${summary.studentId}-${Date.now().toString().slice(-4)}`,
-      18,
-      31
-    );
-    doc.text(`Official Policy Verification: 12:00 PM – 1:00 PM Lunch Break strictly deducted • Generated: ${generatedAt}`, 18, 36);
-
-    // Profile Card Box
-    const profY = 44;
-    doc.setFillColor(245, 248, 248);
-    doc.setDrawColor(200, 215, 215);
-    doc.roundedRect(14, profY, pageWidth - 28, 34, 2, 2, 'FD');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(14);
-    doc.setTextColor(20, 35, 45);
-    const displayName = summary.name + (summary.confidential ? '  [CONFIDENTIAL]' : '');
-    doc.text(displayName, 20, profY + 8);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
-    doc.setTextColor(70, 85, 95);
-    const displayStudentId = summary.confidential ? maskStudentId(summary.studentId, true) : summary.studentId;
-    doc.text(`Student ID Number: ${displayStudentId}`, 20, profY + 15);
-    doc.text(`Academic Program: ${summary.program || 'OSC Duty Scholar'}`, 20, profY + 21);
-    doc.text(
-      `Classification: ${summary.affiliationType === 'Both' ? 'Scholar & Volunteer' : summary.affiliationType || 'Scholar'}`,
-      20,
-      profY + 27
+    _period = 'Current Semester',
+    systemTargetGoalHours = 50,
+    exportMeta?: ExportMetadata
+  ): Promise<jsPDF> {
+    const { datasets, semesterTitle } = buildDTRTemplateDatasetsFromSummary(
+      summary,
+      systemTargetGoalHours
     );
 
-    // Clearance Status Badge on the right of profile card
-    const badgeX = pageWidth - 66;
-    const badgeColor = isMet ? [16, 125, 75] : [200, 110, 20];
-    doc.setFillColor(badgeColor[0], badgeColor[1], badgeColor[2]);
-    doc.roundedRect(badgeX, profY + 6, 46, 22, 2, 2, 'F');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(255, 255, 255);
-    doc.text(isMet ? 'DUTY GOAL CLEARED' : 'DUTY IN PROGRESS', badgeX + 4, profY + 12);
-
-    doc.setFontSize(12);
-    doc.text(`${summary.totalHoursDisplay} / ${goal}h`, badgeX + 4, profY + 19);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.text(`${pct}% Requirement Fulfilled`, badgeX + 4, profY + 25);
-
-    // 4 Metric cards
-    const cardY = 82;
-    const cardW = (pageWidth - 28 - 9) / 4;
-    const cardH = 15;
-
-    const lunchH = Math.floor((summary.totalLunchDeductedMinutes || 0) / 60);
-    const lunchM = (summary.totalLunchDeductedMinutes || 0) % 60;
-    const lunchDisp = (summary.totalLunchDeductedMinutes || 0) > 0 ? `${lunchH}h ${lunchM}m` : '0m';
-
-    const cards = [
-      { label: 'NET RENDERED HOURS', val: summary.totalHoursDisplay },
-      { label: 'REQUIRED GOAL', val: `${goal} Hours` },
-      { label: 'COMPLETED SHIFTS', val: `${summary.completedShiftsCount} Sessions` },
-      { label: 'LUNCH EXCLUDED (12-1PM)', val: lunchDisp },
-    ];
-
-    cards.forEach((c, i) => {
-      const cx = 14 + i * (cardW + 3);
-      doc.setFillColor(250, 252, 252);
-      doc.setDrawColor(220, 228, 230);
-      doc.roundedRect(cx, cardY, cardW, cardH, 1.5, 1.5, 'FD');
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6.5);
-      doc.setTextColor(110, 120, 130);
-      doc.text(c.label, cx + 3, cardY + 5);
-
-      doc.setFontSize(10);
-      doc.setTextColor(16, 110, 80);
-      doc.text(c.val, cx + 3, cardY + 11.5);
+    return renderUnifiedDTRDocument(datasets, {
+      includeWatermark: false,
+      includeLunch: true,
+      semesterTitle,
+      cumulativeSummaryDisplay: summary.totalHoursDisplay,
+      exportMeta,
     });
-
-    // Session History Table
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.setTextColor(24, 34, 40);
-    doc.text('RECORDED DUTY SESSIONS BREAKDOWN (EXCL. 12:00 PM – 1:00 PM LUNCH BREAK)', 14, 104);
-
-    const sessionColumns = [
-      { header: '#', dataKey: 'index' },
-      { header: 'Duty Date', dataKey: 'date' },
-      { header: 'Time In', dataKey: 'timeIn' },
-      { header: 'Time Out', dataKey: 'timeOut' },
-      { header: 'Net Duration', dataKey: 'duration' },
-      { header: 'Lunch Deducted', dataKey: 'lunch' },
-      { header: 'Verification', dataKey: 'method' },
-      { header: 'Notes / Station', dataKey: 'notes' },
-    ];
-
-    const sessionRows = (summary.sessions || []).map((s, idx) => {
-      let resolvedIn = s.timeIn;
-      let resolvedOut = s.timeOut;
-      let resolvedDuration = s.durationDisplay;
-      let lunchMinutes = s.lunchDeductedMinutes || 0;
-
-      // Always retrieve best known details from the log itself
-      if (s.logId) {
-        const log = attendanceService.getLogs().find((l) => l.id === s.logId);
-        if (log) {
-          const times = attendanceService.getLogTimeDetails(log);
-          if (times.timeIn && times.timeIn !== '—') resolvedIn = times.timeIn;
-          if (times.timeOut && times.timeOut !== '—') resolvedOut = times.timeOut;
-          if (times.durationDisplay) resolvedDuration = times.durationDisplay;
-          lunchMinutes = times.lunchDeductedMinutes;
-        }
-      }
-
-      // Ensure timeIn is never empty or '—' (official duty start is 8:00 AM)
-      if (!resolvedIn || resolvedIn === '—') {
-        const outD = parseTimeToDate(s.date, resolvedOut || '');
-        if (outD && s.durationMinutes && s.durationMinutes > 0) {
-          const startMs = new Date(outD.getTime() - (s.durationMinutes + lunchMinutes) * 60 * 1000);
-          resolvedIn = formatTimeDisplay(startMs);
-        } else if (outD) {
-          const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), 8, 0, 0);
-          resolvedIn = formatTimeDisplay(inD);
-        } else {
-          resolvedIn = '08:00:00 AM';
-        }
-      }
-
-      // If resolvedIn and resolvedOut are identical (e.g. 03:30:00 PM), default start to 8:00 AM
-      if (resolvedIn && resolvedOut && resolvedIn === resolvedOut) {
-        const outD = parseTimeToDate(s.date, resolvedOut);
-        if (outD) {
-          const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), 8, 0, 0);
-          resolvedIn = formatTimeDisplay(inD);
-        }
-      }
-
-      // Strictly calculate net duration and lunch exclusion from resolvedIn and resolvedOut
-      if (resolvedIn && resolvedOut && resolvedIn !== '—' && resolvedOut !== '—' && resolvedIn !== resolvedOut) {
-        const calc = calculateDutyDuration(resolvedIn, resolvedOut, resolvedIn, resolvedOut);
-        if (calc.minutes > 0) {
-          resolvedDuration = calc.display;
-          lunchMinutes = calc.lunchDeductedMinutes;
-        }
-      }
-
-      return {
-        index: (idx + 1).toString(),
-        date: s.date,
-        timeIn: resolvedIn || '08:00:00 AM',
-        timeOut: resolvedOut || '—',
-        duration: resolvedDuration || '—',
-        lunch: lunchMinutes > 0 ? `${lunchMinutes}m excluded` : '0m (no overlap)',
-        method: s.method === 'QR_SCAN' ? 'QR Station Scan' : 'Manual Entry',
-        notes: s.notes || 'Normal front desk shift',
-      };
-    });
-
-    autoTable(doc, {
-      startY: 108,
-      columns: sessionColumns,
-      body: sessionRows.length > 0 ? sessionRows : [
-        { index: '—', date: 'No shift records found', timeIn: '—', timeOut: '—', duration: '0m', lunch: '0m', method: '—', notes: 'No attendance logs recorded in selected period.' }
-      ],
-      theme: 'grid',
-      styles: {
-        font: 'helvetica',
-        fontSize: 8,
-        cellPadding: 2.2,
-        textColor: [35, 45, 50],
-        lineColor: [225, 230, 232],
-        lineWidth: 0.15,
-        valign: 'middle',
-      },
-      headStyles: {
-        fillColor: [16, 85, 60],
-        textColor: [255, 255, 255],
-        fontStyle: 'bold',
-        fontSize: 8,
-        halign: 'left',
-      },
-      columnStyles: {
-        index: { halign: 'center', cellWidth: 8 },
-        date: { cellWidth: 24 },
-        timeIn: { halign: 'center', cellWidth: 24, fontStyle: 'bold', textColor: [16, 120, 70] },
-        timeOut: { halign: 'center', cellWidth: 24, fontStyle: 'bold', textColor: [20, 105, 140] },
-        duration: { halign: 'center', fontStyle: 'bold', cellWidth: 26, textColor: [16, 110, 80] },
-        lunch: { halign: 'center', cellWidth: 24 },
-        method: { cellWidth: 24 },
-        notes: { cellWidth: 32 },
-      },
-      alternateRowStyles: {
-        fillColor: [250, 252, 252],
-      },
-      margin: { left: 14, right: 14, bottom: 35 },
-    });
-
-    // Formal Certification and Signatures at Bottom
-    const finalY = (doc as any).lastAutoTable?.finalY || 180;
-    if (finalY > pageHeight - 45) {
-      doc.addPage();
-    }
-    const sigY = finalY > pageHeight - 45 ? 30 : Math.max(finalY + 12, pageHeight - 42);
-
-    // Attestation Text
-    doc.setFont('helvetica', 'italic');
-    doc.setFontSize(7.5);
-    doc.setTextColor(90, 105, 115);
-    doc.text(
-      'This official document certifies that the duty hours and session logs recorded above have been validated by the Office of Strategic Communications attendance station.',
-      pageWidth / 2,
-      sigY,
-      { align: 'center' }
-    );
-
-    const signatories = settingsService.getSignatories();
-    const orgConfig = settingsService.getOrgConfig();
-
-    // Signature lines
-    const sigColW = 68;
-    doc.setDrawColor(180, 190, 195);
-    doc.line(16, sigY + 16, 16 + sigColW, sigY + 16);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.setTextColor(40, 50, 60);
-    doc.text(summary.name, 16, sigY + 20);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(100, 115, 125);
-    doc.text(signatories.preparerLabel || 'PREPARED BY (STUDENT)', 16, sigY + 24);
-
-    const rightSigX = pageWidth - 16 - sigColW;
-    doc.line(rightSigX, sigY + 16, rightSigX + sigColW, sigY + 16);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.setTextColor(40, 50, 60);
-    doc.text(signatories.officeLeadName || 'Kristoffer John Panem', rightSigX, sigY + 20);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
-    doc.setTextColor(80, 95, 105);
-    doc.text(signatories.officeLeadTitle || 'OFFICE LEAD CLEARANCE APPROVAL', rightSigX, sigY + 24);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7);
-    doc.setTextColor(100, 115, 125);
-    doc.text(signatories.officeDepartmentName || orgConfig.officeName || 'Office of Strategic Communications', rightSigX, sigY + 28);
-
-    // Footers
-    const totalPages = doc.getNumberOfPages();
-    for (let i = 1; i <= totalPages; i++) {
-      doc.setPage(i);
-      doc.setDrawColor(220, 225, 228);
-      doc.line(14, pageHeight - 10, pageWidth - 14, pageHeight - 10);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7);
-      doc.setTextColor(130, 140, 145);
-      doc.text('Office of Strategic Communications (OSC) • Official Duty Accomplishment Record (12PM–1PM Lunch Excluded)', 14, pageHeight - 6);
-      doc.text(`Page ${i} of ${totalPages}`, pageWidth - 26, pageHeight - 6);
-    }
-
-    return doc;
   },
 
   /**
-   * Generates and downloads an Individual Scholar Duty Certificate & Hours Transcript in PDF format
+   * Generates and downloads an Individual Scholar Daily Time Record (DTR) in PDF format
    */
-  generateScholarIndividualReportPDF(
+  async generateScholarIndividualReportPDF(
     summary: ScholarDutySummary,
     period = 'Current Semester',
-    systemTargetGoalHours = 50
-  ) {
-    const doc = this.buildScholarIndividualReportPDFDoc(summary, period, systemTargetGoalHours);
+    systemTargetGoalHours = 50,
+    exportMeta?: ExportMetadata
+  ): Promise<void> {
+    const doc = await this.buildScholarIndividualReportPDFDoc(
+      summary,
+      period,
+      systemTargetGoalHours,
+      exportMeta
+    );
     const cleanName = summary.name.replace(/[^a-zA-Z0-9_\- ]/g, '').replace(/\s+/g, '_');
-    doc.save(`OSC_Duty_Transcript_${summary.studentId}_${cleanName}.pdf`);
+    doc.save(`OSC_DTR_${summary.studentId}_${cleanName}.pdf`);
   },
 
   /**
-   * Exports all scholar individual shift breakdown transcripts in one click as a single ZIP file,
-   * maintaining individual per-name filenames: OSC_Duty_Transcript_[StudentID]_[Name].pdf
+   * Exports all scholar individual DTRs in one click as a single ZIP file,
+   * maintaining individual per-name filenames: OSC_DTR_[StudentID]_[Name].pdf
    */
   async exportAllShiftBreakdownReportsZIP(
     summaries: ScholarDutySummary[],
     period = 'Current Semester',
     systemTargetGoalHours = 50,
-    onProgress?: (current: number, total: number, name: string) => void
+    onProgress?: (current: number, total: number, name: string) => void,
+    exportMeta?: ExportMetadata
   ): Promise<void> {
     if (!summaries || summaries.length === 0) return;
 
     const zip = new JSZip();
-    const folder = zip.folder('OSC_Scholar_Shift_Breakdowns');
+    const folder = zip.folder('OSC_Scholar_DTR_Reports');
 
     for (let i = 0; i < summaries.length; i++) {
       const summary = summaries[i];
@@ -1718,13 +2050,18 @@ export const pdfReportService = {
       }
 
       try {
-        const doc = this.buildScholarIndividualReportPDFDoc(summary, period, systemTargetGoalHours);
+        const doc = await this.buildScholarIndividualReportPDFDoc(
+          summary,
+          period,
+          systemTargetGoalHours,
+          exportMeta
+        );
         const arrayBuffer = doc.output('arraybuffer');
         const cleanName = summary.name.replace(/[^a-zA-Z0-9_\- ]/g, '').replace(/\s+/g, '_');
-        const filename = `OSC_Duty_Transcript_${summary.studentId}_${cleanName}.pdf`;
+        const filename = `OSC_DTR_${summary.studentId}_${cleanName}.pdf`;
         folder?.file(filename, arrayBuffer);
       } catch (err) {
-        console.error(`Failed to generate individual shift breakdown PDF for ${summary.name}:`, err);
+        console.error(`Failed to generate individual DTR PDF for ${summary.name}:`, err);
       }
     }
 
@@ -1733,7 +2070,7 @@ export const pdfReportService = {
     const link = document.createElement('a');
     link.href = url;
     const todayDate = new Date().toISOString().split('T')[0];
-    link.download = `OSC_All_Shift_Breakdown_Reports_${todayDate}.zip`;
+    link.download = `OSC_All_Scholar_DTRs_${todayDate}.zip`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1741,20 +2078,21 @@ export const pdfReportService = {
   },
 
   /**
-   * Sequentially downloads individual PDF files per scholar directly to the browser Downloads folder
+   * Sequentially downloads individual DTR PDF files per scholar directly to the browser Downloads folder
    */
   async downloadAllShiftBreakdownReportsSequentially(
     summaries: ScholarDutySummary[],
     period = 'Current Semester',
     systemTargetGoalHours = 50,
-    onProgress?: (current: number, total: number, name: string) => void
+    onProgress?: (current: number, total: number, name: string) => void,
+    exportMeta?: ExportMetadata
   ): Promise<void> {
     for (let i = 0; i < summaries.length; i++) {
       const summary = summaries[i];
       if (onProgress) {
         onProgress(i + 1, summaries.length, summary.name);
       }
-      this.generateScholarIndividualReportPDF(summary, period, systemTargetGoalHours);
+      await this.generateScholarIndividualReportPDF(summary, period, systemTargetGoalHours, exportMeta);
       // Brief pause to allow the browser download manager to process without pop-up blocking
       await new Promise((r) => setTimeout(r, 350));
     }
@@ -1764,343 +2102,19 @@ export const pdfReportService = {
    * Generates and downloads a Daily Time Record (DTR) Test Template PDF (Portrait A4).
    * Supports Blank Printable Form, Sample Test Data, or Live Scholar Log Preview.
    */
-  async generateDTRTestTemplatePDF(options: DTRTemplateOptions): Promise<void> {
+  async generateDTRTestTemplatePDF(
+    options: DTRTemplateOptions,
+    exportMeta?: ExportMetadata
+  ): Promise<void> {
     const data = buildDTRTemplateData(options);
     const includeWatermark = options.includeTestWatermark !== false;
     const includeLunch = options.includeLunchColumn !== false;
-    const signatories = settingsService.getSignatories();
-    const orgConfig = settingsService.getOrgConfig();
-    const settings = settingsService.getSettings();
-    const logoAsset = await loadOriginalPuLogo();
 
-    const doc = new jsPDF({
-      orientation: 'portrait',
-      unit: 'mm',
-      format: 'a4',
+    const doc = await renderUnifiedDTRDocument([data], {
+      includeWatermark,
+      includeLunch,
+      exportMeta,
     });
-
-    const pageWidth = doc.internal.pageSize.getWidth();
-    const pageHeight = doc.internal.pageSize.getHeight();
-
-    // -------------------------------------------------------------
-    // 1. TOP INSTITUTIONAL BANNER & FORM HEADER
-    // -------------------------------------------------------------
-    doc.setFillColor(16, 120, 85);
-    doc.rect(0, 0, pageWidth, 4.5, 'F');
-
-    doc.setFillColor(246, 250, 249);
-    doc.setDrawColor(205, 220, 215);
-    doc.rect(12, 8, pageWidth - 24, 21, 'FD');
-
-    let headerTextX = 15;
-    if (logoAsset) {
-      const logoH = 16.5;
-      const logoW = logoH * logoAsset.aspectRatio;
-      doc.addImage(logoAsset.dataUrl, 'PNG', 14.5, 10.25, logoW, logoH, 'PU_HEADER_LOGO', 'FAST');
-      headerTextX = 14.5 + logoW + 3.5;
-    }
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(16, 120, 85);
-    doc.text(
-      `${(orgConfig.officeName || 'OFFICE OF STRATEGIC COMMUNICATIONS').toUpperCase()} (${orgConfig.officeCode || 'OSC'})`,
-      headerTextX,
-      13.5
-    );
-
-    doc.setFontSize(13.5);
-    doc.setTextColor(22, 32, 38);
-    doc.text('DAILY TIME RECORD (DTR)', headerTextX, 19.5);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(90, 105, 115);
-    doc.text(
-      `${settings.semesterTitle || 'Current Academic Term'}  |  Policy: 12:00 PM – 1:00 PM Lunch Break Excluded`,
-      headerTextX,
-      25
-    );
-
-    // Top-right badge
-    if (includeWatermark) {
-      doc.setFillColor(217, 119, 6); // Amber badge
-      doc.roundedRect(pageWidth - 52, 11, 37, 6.5, 1.5, 1.5, 'F');
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.5);
-      doc.setTextColor(255, 255, 255);
-      doc.text('TEST TEMPLATE', pageWidth - 46.5, 15.5);
-    } else {
-      doc.setFillColor(16, 120, 85);
-      doc.roundedRect(pageWidth - 52, 11, 37, 6.5, 1.5, 1.5, 'F');
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.5);
-      doc.setTextColor(255, 255, 255);
-      doc.text('DTR FORM NO. 48', pageWidth - 47.5, 15.5);
-    }
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
-    doc.setTextColor(55, 70, 80);
-    doc.text(`Month: ${data.monthLabel.toUpperCase()}`, pageWidth - 52, 23.5);
-
-    // -------------------------------------------------------------
-    // 2. SCHOLAR / PERSONNEL DETAILS GRID
-    // -------------------------------------------------------------
-    const infoY = 31.5;
-    doc.setFillColor(250, 252, 252);
-    doc.setDrawColor(215, 224, 224);
-    doc.roundedRect(12, infoY, pageWidth - 24, 17, 1.5, 1.5, 'FD');
-
-    doc.setFontSize(7.5);
-    // Left Column
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(95, 110, 120);
-    doc.text('NAME:', 15, infoY + 5.2);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(20, 30, 38);
-    doc.text(data.scholarName, 31, infoY + 5.2);
-
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(95, 110, 120);
-    doc.text('ID NO.:', 15, infoY + 10.2);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(35, 45, 55);
-    doc.text(data.studentId, 31, infoY + 10.2);
-
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(95, 110, 120);
-    doc.text('PROGRAM:', 15, infoY + 15);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(35, 45, 55);
-    doc.text(data.program, 33, infoY + 15);
-
-    // Right Column
-    const rightColX = 112;
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(95, 110, 120);
-    doc.text('ROLE / TYPE:', rightColX, infoY + 5.2);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(16, 110, 80);
-    doc.text(data.affiliation, rightColX + 23, infoY + 5.2);
-
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(95, 110, 120);
-    doc.text('TARGET GOAL:', rightColX, infoY + 10.2);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(35, 45, 55);
-    doc.text(`${data.targetGoalHours} Hours / Cycle`, rightColX + 25, infoY + 10.2);
-
-    // -------------------------------------------------------------
-    // 3. 31-DAY DTR SCHEDULE TABLE (COMPACT TO FIT SINGLE PORTRAIT A4)
-    // -------------------------------------------------------------
-    const columns = includeLunch
-      ? [
-          { header: 'Day', dataKey: 'day' },
-          { header: 'Wkday', dataKey: 'weekday' },
-          { header: 'A.M. Arrival', dataKey: 'amIn' },
-          { header: 'A.M. Departure', dataKey: 'amOut' },
-          { header: 'P.M. Arrival', dataKey: 'pmIn' },
-          { header: 'P.M. Departure', dataKey: 'pmOut' },
-          { header: 'Lunch', dataKey: 'lunch' },
-          { header: 'Net Hours', dataKey: 'net' },
-          { header: 'Remarks / Initials', dataKey: 'remarks' },
-        ]
-      : [
-          { header: 'Day', dataKey: 'day' },
-          { header: 'Wkday', dataKey: 'weekday' },
-          { header: 'A.M. Arrival', dataKey: 'amIn' },
-          { header: 'A.M. Departure', dataKey: 'amOut' },
-          { header: 'P.M. Arrival', dataKey: 'pmIn' },
-          { header: 'P.M. Departure', dataKey: 'pmOut' },
-          { header: 'Net Hours', dataKey: 'net' },
-          { header: 'Remarks / Initials', dataKey: 'remarks' },
-        ];
-
-    const bodyRows = data.rows.map((r) => ({
-      day: String(r.day).padStart(2, '0'),
-      weekday: r.weekday,
-      amIn: r.amIn,
-      amOut: r.amOut,
-      pmIn: r.pmIn,
-      pmOut: r.pmOut,
-      lunch: r.lunchDeductedMins > 0 ? `${r.lunchDeductedMins}m` : '',
-      net: r.netDisplay,
-      remarks: r.remarks,
-    }));
-
-    const colStyles: Record<string, any> = includeLunch
-      ? {
-          day: { halign: 'center', cellWidth: 10, fontStyle: 'bold' },
-          weekday: { halign: 'center', cellWidth: 13 },
-          amIn: { halign: 'center', cellWidth: 22 },
-          amOut: { halign: 'center', cellWidth: 23 },
-          pmIn: { halign: 'center', cellWidth: 22 },
-          pmOut: { halign: 'center', cellWidth: 23 },
-          lunch: { halign: 'center', cellWidth: 14, textColor: [180, 95, 20] },
-          net: { halign: 'center', cellWidth: 21, fontStyle: 'bold', textColor: [16, 110, 80] },
-          remarks: { cellWidth: 38 },
-        }
-      : {
-          day: { halign: 'center', cellWidth: 11, fontStyle: 'bold' },
-          weekday: { halign: 'center', cellWidth: 14 },
-          amIn: { halign: 'center', cellWidth: 24 },
-          amOut: { halign: 'center', cellWidth: 25 },
-          pmIn: { halign: 'center', cellWidth: 24 },
-          pmOut: { halign: 'center', cellWidth: 25 },
-          net: { halign: 'center', cellWidth: 23, fontStyle: 'bold', textColor: [16, 110, 80] },
-          remarks: { cellWidth: 40 },
-        };
-
-    autoTable(doc, {
-      startY: 51,
-      columns,
-      body: bodyRows,
-      theme: 'grid',
-      styles: {
-        font: 'helvetica',
-        fontSize: 6.8,
-        cellPadding: 1.15,
-        minCellHeight: 4.9,
-        textColor: [30, 40, 48],
-        lineColor: [205, 214, 218],
-        lineWidth: 0.15,
-        valign: 'middle',
-      },
-      headStyles: {
-        fillColor: [16, 85, 60],
-        textColor: [255, 255, 255],
-        fontStyle: 'bold',
-        fontSize: 6.8,
-        halign: 'center',
-        cellPadding: 1.5,
-      },
-      columnStyles: colStyles,
-      didParseCell: (hookData) => {
-        if (hookData.section === 'body') {
-          const rowInfo = data.rows[hookData.row.index];
-          if (rowInfo?.isWeekend) {
-            hookData.cell.styles.fillColor = [242, 245, 247];
-            if (hookData.column.dataKey === 'remarks' || hookData.column.dataKey === 'weekday') {
-              hookData.cell.styles.textColor = [120, 130, 140];
-              hookData.cell.styles.fontStyle = 'italic';
-            }
-          }
-        }
-      },
-      margin: { left: 12, right: 12, bottom: 48 },
-    });
-
-    // -------------------------------------------------------------
-    // 4. TOTALS SUMMARY BAR & ATTESTATION / SIGNATURES
-    // -------------------------------------------------------------
-    const finalY = (doc as any).lastAutoTable?.finalY || 222;
-    let footerStartY = finalY + 3;
-    if (footerStartY > pageHeight - 50) {
-      doc.addPage();
-      footerStartY = 18;
-    }
-
-    // Totals summary bar
-    doc.setFillColor(240, 247, 244);
-    doc.setDrawColor(170, 210, 195);
-    doc.roundedRect(12, footerStartY, pageWidth - 24, 9, 1.2, 1.2, 'FD');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(16, 90, 62);
-    const totalDaysText = data.mode === 'blank' ? '___ Days' : `${data.totalRenderedDays} Days`;
-    const lunchTotalText = data.mode === 'blank'
-      ? '___ mins'
-      : `${Math.floor(data.totalLunchMinutes / 60)}h ${data.totalLunchMinutes % 60}m`;
-
-    doc.text(`TOTAL ACTIVE DUTY DAYS: ${totalDaysText}`, 16, footerStartY + 5.7);
-    doc.text(`LUNCH EXCLUDED: ${lunchTotalText}`, 82, footerStartY + 5.7);
-    doc.text(`TOTAL NET DUTY HOURS: ${data.totalNetHoursDisplay}`, pageWidth - 78, footerStartY + 5.7);
-
-    // Certification clause
-    const certY = footerStartY + 14;
-    doc.setFont('helvetica', 'italic');
-    doc.setFontSize(6.8);
-    doc.setTextColor(85, 98, 108);
-    doc.text(
-      'I CERTIFY on my honor that the above is a true and correct report of the hours of duty performed, record of which was made daily at the time of arrival and departure from the office.',
-      pageWidth / 2,
-      certY,
-      { align: 'center', maxWidth: pageWidth - 28 }
-    );
-
-    // Two signature columns: Scholar & Office Lead
-    const sigLineY = certY + 14;
-    const colW = 68;
-
-    // 1. Scholar / Preparer
-    doc.setDrawColor(160, 172, 180);
-    doc.line(14, sigLineY, 14 + colW, sigLineY);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
-    doc.setTextColor(35, 45, 52);
-    doc.text(data.scholarName.slice(0, 34), 14, sigLineY + 4);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.8);
-    doc.setTextColor(100, 112, 122);
-    doc.text(signatories.preparerLabel || 'PREPARED BY (STUDENT)', 14, sigLineY + 7.5);
-
-    // 2. Office Lead
-    const rightX = pageWidth - 14 - colW;
-    doc.line(rightX, sigLineY, rightX + colW, sigLineY);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
-    doc.setTextColor(35, 45, 52);
-    doc.text(signatories.officeLeadName || 'Kristoffer John Panem', rightX, sigLineY + 4);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.8);
-    doc.setTextColor(100, 112, 122);
-    doc.text(signatories.officeLeadTitle || 'OFFICE LEAD APPROVAL', rightX, sigLineY + 7.5);
-
-    // -------------------------------------------------------------
-    // 5. ORIGINAL PU LOGO OVERLAY, WATERMARK & PAGE FOOTER
-    // -------------------------------------------------------------
-    const totalPages = doc.getNumberOfPages();
-    for (let i = 1; i <= totalPages; i++) {
-      doc.setPage(i);
-
-      if (logoAsset) {
-        const overlayW = 120;
-        const overlayH = overlayW / logoAsset.aspectRatio;
-        const overlayX = (pageWidth - overlayW) / 2;
-        const overlayY = (pageHeight - overlayH) / 2;
-        doc.saveGraphicsState();
-        doc.setGState(new (doc as any).GState({ opacity: 0.09 }));
-        doc.addImage(logoAsset.dataUrl, 'PNG', overlayX, overlayY, overlayW, overlayH, 'PU_OVERLAY_LOGO', 'FAST');
-        doc.restoreGraphicsState();
-      }
-
-      if (includeWatermark) {
-        doc.saveGraphicsState();
-        doc.setGState(new (doc as any).GState({ opacity: 0.07 }));
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(38);
-        doc.setTextColor(217, 119, 6);
-        doc.text('TEST TEMPLATE', pageWidth / 2, pageHeight * 0.74, {
-          align: 'center',
-          angle: 35,
-        });
-        doc.restoreGraphicsState();
-      }
-
-      doc.setDrawColor(220, 226, 230);
-      doc.line(12, pageHeight - 9, pageWidth - 12, pageHeight - 9);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.8);
-      doc.setTextColor(130, 140, 148);
-      doc.text(
-        `${orgConfig.officeName || 'Office of Strategic Communications'} • Daily Time Record (${includeWatermark ? 'TEST TEMPLATE' : 'OFFICIAL FORM'}) • 12PM–1PM Lunch Excluded`,
-        12,
-        pageHeight - 5
-      );
-      doc.text(`Page ${i} of ${totalPages}`, pageWidth - 24, pageHeight - 5);
-    }
 
     const modeSlug = data.mode === 'scholar_logs' ? 'Preview' : data.mode === 'blank' ? 'Blank' : 'Sample';
     doc.save(`OSC_DTR_Test_Template_${modeSlug}_${data.yearMonth}.pdf`);
@@ -2109,10 +2123,11 @@ export const pdfReportService = {
   /**
    * Generates and downloads a Daily Time Record (DTR) Test Template in CSV / Spreadsheet format.
    */
-  exportDTRTestTemplateCSV(options: DTRTemplateOptions): void {
+  exportDTRTestTemplateCSV(options: DTRTemplateOptions, exportMeta?: ExportMetadata): void {
     const data = buildDTRTemplateData(options);
     const signatories = settingsService.getSignatories();
     const orgConfig = settingsService.getOrgConfig();
+    const issuingOffice = exportMeta?.office?.trim() || orgConfig.officeName || 'Office of Strategic Communications';
 
     const escapeCsv = (val: string | number): string => {
       const s = String(val ?? '');
@@ -2123,7 +2138,14 @@ export const pdfReportService = {
     };
 
     const lines: string[] = [
-      `${escapeCsv((orgConfig.officeName || 'Office of Strategic Communications').toUpperCase())} - DAILY TIME RECORD (DTR) TEST TEMPLATE`,
+      `${escapeCsv(issuingOffice.toUpperCase())} - DAILY TIME RECORD (DTR) TEST TEMPLATE`,
+      ...(exportMeta
+        ? [
+            `Exported By,${escapeCsv(exportMeta.exportedBy)}`,
+            `Office,${escapeCsv(exportMeta.office)}`,
+            `Time Exported,${escapeCsv(exportMeta.exportedAt)}`,
+          ]
+        : []),
       `Form Type,${escapeCsv(options.includeTestWatermark !== false ? 'TEST TEMPLATE' : 'STANDARD DTR')}`,
       `Month / Period,${escapeCsv(data.monthLabel)}`,
       `Scholar / Personnel Name,${escapeCsv(data.scholarName)}`,

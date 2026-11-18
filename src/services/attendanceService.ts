@@ -7,7 +7,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { cleanObjectForFirestore, db } from '../firebase';
-import { AttendanceFilter, AttendanceLog, DailyScholarDutyTotal, DutyAction, ScanResult, Scholar, ScholarDutySession, ScholarDutySummary, ScholarArchivedDutySummary, ScholarArchivedBatch } from '../types';
+import { AttendanceFilter, AttendanceLog, DailyScholarDutyTotal, DutyAction, ExportMetadata, ScanResult, Scholar, ScholarDutySession, ScholarDutySummary, ScholarArchivedDutySummary, ScholarArchivedBatch } from '../types';
 import { rosterService } from './rosterService';
 import { settingsService } from './settingsService';
 
@@ -1623,8 +1623,22 @@ class AttendanceService {
     return [headers.join(','), ...rows.map((r) => r.join(','))].join('\r\n');
   }
 
-  public downloadCSV(logsToExport: AttendanceLog[], filenamePrefix = 'OSC_Duty_Attendance_Logs') {
-    const csvContent = this.exportToCSV(logsToExport);
+  public downloadCSV(
+    logsToExport: AttendanceLog[],
+    filenamePrefix = 'OSC_Duty_Attendance_Logs',
+    exportMeta?: ExportMetadata
+  ) {
+    let csvContent = this.exportToCSV(logsToExport);
+    if (exportMeta) {
+      const esc = (v: string) => `"${(v || '').replace(/"/g, '""')}"`;
+      const metaHeader = [
+        `Exported By,${esc(exportMeta.exportedBy)}`,
+        `Office,${esc(exportMeta.office)}`,
+        `Time Exported,${esc(exportMeta.exportedAt)}`,
+        '',
+      ].join('\r\n');
+      csvContent = `${metaHeader}\r\n${csvContent}`;
+    }
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -1891,7 +1905,8 @@ class AttendanceService {
   public downloadDutyHoursSummaryCSV(
     summaries: ScholarDutySummary[],
     periodLabel = 'All-Time',
-    systemGoalHours = 50
+    systemGoalHours = 50,
+    exportMeta?: ExportMetadata
   ) {
     const headers = [
       'Scholar ID',
@@ -1931,7 +1946,17 @@ class AttendanceService {
       ];
     });
 
-    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\r\n');
+    const esc = (v: string) => `"${(v || '').replace(/"/g, '""')}"`;
+    const metaLines = exportMeta
+      ? [
+          `Exported By,${esc(exportMeta.exportedBy)}`,
+          `Office,${esc(exportMeta.office)}`,
+          `Time Exported,${esc(exportMeta.exportedAt)}`,
+          '',
+        ]
+      : [];
+
+    const csvContent = [...metaLines, headers.join(','), ...rows.map((r) => r.join(','))].join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

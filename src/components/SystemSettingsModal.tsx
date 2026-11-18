@@ -23,6 +23,7 @@ import {
 import { adminAuthService } from '../services/adminAuthService';
 import { adminLogService } from '../services/adminLogService';
 import { AdminCredentialsModal } from './AdminCredentialsModal';
+import { AcademicYearSemesterInput } from './AcademicYearSemesterInput';
 import {
   DutyGoalSettings,
   LunchBreakPolicy,
@@ -59,6 +60,9 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
   );
   const [volunteerGoalHours, setVolunteerGoalHours] = useState<number>(
     currentSettings.volunteerGoalHours || 30
+  );
+  const [internGoalHours, setInternGoalHours] = useState<number>(
+    currentSettings.internGoalHours || 50
   );
   const [bothGoalHours, setBothGoalHours] = useState<number>(
     currentSettings.bothGoalHours || 60
@@ -172,11 +176,20 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
     setIsSaving(true);
     setError(null);
     try {
+      const trimmedSem = semesterTitle.trim();
+      const currentSemList = settingsService.getSemesters();
+      const updatedSemList =
+        trimmedSem && !currentSemList.includes(trimmedSem)
+          ? [trimmedSem, ...currentSemList]
+          : currentSemList;
+
       const updatedConfig: Partial<DutyGoalSettings> = {
-        semesterTitle: semesterTitle.trim(),
+        semesterTitle: trimmedSem,
+        availableSemesters: updatedSemList,
         defaultGoalHours: Number(defaultGoalHours) || 50,
         scholarGoalHours: Number(scholarGoalHours) || 50,
         volunteerGoalHours: Number(volunteerGoalHours) || 30,
+        internGoalHours: Number(internGoalHours) || 50,
         bothGoalHours: Number(bothGoalHours) || 60,
         signatories: {
           officeLeadName: officeLeadName.trim() || 'Kristoffer John Panem',
@@ -239,6 +252,7 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
       setDefaultGoalHours(DEFAULT_DUTY_SETTINGS.defaultGoalHours);
       setScholarGoalHours(DEFAULT_DUTY_SETTINGS.scholarGoalHours);
       setVolunteerGoalHours(DEFAULT_DUTY_SETTINGS.volunteerGoalHours);
+      setInternGoalHours(DEFAULT_DUTY_SETTINGS.internGoalHours || 50);
       setBothGoalHours(DEFAULT_DUTY_SETTINGS.bothGoalHours);
       setOfficeLeadName('Kristoffer John Panem');
       setOfficeLeadTitle('OFFICE LEAD CLEARANCE APPROVAL');
@@ -397,16 +411,18 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
                 </p>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-neutral-300 font-semibold uppercase text-[11px]">
-                  Academic Semester / Term Title
+              <div className="p-3.5 rounded-2xl bg-neutral-950/60 border border-neutral-800 space-y-2">
+                <label className="text-neutral-300 font-semibold uppercase text-[11px] block">
+                  Default Academic Year &amp; Semester / Term Title
                 </label>
-                <input
-                  type="text"
+                <AcademicYearSemesterInput
                   value={semesterTitle}
-                  onChange={(e) => setSemesterTitle(e.target.value)}
-                  placeholder="e.g. AY 2026-2027 1st Semester"
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-neutral-100 focus:outline-none focus:border-emerald-500"
+                  onChange={setSemesterTitle}
+                  availableSemesters={settingsService.getSemesters()}
+                  accent="emerald"
+                  showNextButton
+                  showQuickPresets
+                  helperText="Manually configure the default Academic Year and Term used for new student registrations and duty logs."
                 />
               </div>
 
@@ -457,6 +473,22 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
                     className="w-full bg-neutral-900 border border-neutral-700 rounded-lg px-3 py-1.5 text-neutral-100"
                   />
                   <p className="text-[10px] text-neutral-500">Requirement for volunteer assistants.</p>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-neutral-950/60 border border-neutral-800 space-y-1.5">
+                  <label className="text-neutral-300 font-semibold uppercase text-[11px] flex items-center justify-between">
+                    <span>Intern Goal</span>
+                    <span className="text-amber-400 font-bold">{internGoalHours}h</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={internGoalHours}
+                    onChange={(e) => setInternGoalHours(Number(e.target.value))}
+                    className="w-full bg-neutral-900 border border-neutral-700 rounded-lg px-3 py-1.5 text-neutral-100"
+                  />
+                  <p className="text-[10px] text-neutral-500">Required internship hours for student interns.</p>
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-neutral-950/60 border border-neutral-800 space-y-1.5">

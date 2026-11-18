@@ -68,7 +68,7 @@ import { adminAuthService } from '../services/adminAuthService';
 import { adminLogService } from '../services/adminLogService';
 import { syncService, SyncPing } from '../services/syncService';
 import { maskEmail, maskPhone, maskStudentId } from '../utils/privacyHelper';
-import { AttendanceFilter, AttendanceLog, Scholar, AffiliationType } from '../types';
+import { AttendanceFilter, AttendanceLog, ExportMetadata, Scholar, AffiliationType } from '../types';
 import { AdminCredentialsModal } from './AdminCredentialsModal';
 import { AdminLogsView } from './AdminLogsView';
 import { BatchPrintBadges } from './BatchPrintBadges';
@@ -84,6 +84,7 @@ import { VisualAnalyticsReport } from './VisualAnalyticsReport';
 import { ResetArchivedHoursModal, ResetArchiveModalAction } from './ResetArchivedHoursModal';
 import { ArchivedHoursRepositoryModal } from './ArchivedHoursRepositoryModal';
 import { DTRTestTemplateModal } from './DTRTestTemplateModal';
+import { ExportDetailsModal } from './ExportDetailsModal';
 
 interface AdminPortalProps {
   onBackToScanner: () => void;
@@ -482,7 +483,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
     }
   };
 
-  const handleExportPDF = () => {
+  const [pendingAttendanceExport, setPendingAttendanceExport] = useState<'pdf' | 'csv' | null>(null);
+  const [isExportingAttendanceFile, setIsExportingAttendanceFile] = useState<boolean>(false);
+
+  const buildAttendanceExportScopeDesc = () => {
     let scopeDesc = 'All Records';
     if (filter.date === 'today') scopeDesc = 'Today';
     else if (filter.date === 'yesterday') scopeDesc = 'Yesterday';
@@ -495,7 +499,49 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
     if (filter.action && filter.action !== 'all') {
       scopeDesc += ` • ${filter.action}`;
     }
-    pdfReportService.generateAttendanceLogsPDF(logs, scopeDesc, scholars, currentDutyGoal);
+    return scopeDesc;
+  };
+
+  const handleConfirmAttendanceExport = async (exportMeta: ExportMetadata) => {
+    if (!pendingAttendanceExport) return;
+    setIsExportingAttendanceFile(true);
+    try {
+      const scopeDesc = buildAttendanceExportScopeDesc();
+      if (pendingAttendanceExport === 'pdf') {
+        pdfReportService.generateAttendanceLogsPDF(
+          logs,
+          scopeDesc,
+          scholars,
+          currentDutyGoal,
+          exportMeta
+        );
+        adminLogService.recordLog(
+          'REPORT_EXPORTED',
+          'Exported Attendance & Student Report (PDF)',
+          `Scope: ${scopeDesc} • Exported by ${exportMeta.exportedBy} (${exportMeta.office}) at ${exportMeta.exportedAt}.`,
+          'SUCCESS'
+        );
+      } else {
+        attendanceService.downloadCSV(logs, 'OSC_Duty_Attendance_Logs', exportMeta);
+        adminLogService.recordLog(
+          'REPORT_EXPORTED',
+          'Exported Attendance Logs (CSV)',
+          `Scope: ${scopeDesc} • Exported by ${exportMeta.exportedBy} (${exportMeta.office}) at ${exportMeta.exportedAt}.`,
+          'SUCCESS'
+        );
+      }
+      setRosterActionNotice(
+        `Exported ${pendingAttendanceExport.toUpperCase()} — By ${exportMeta.exportedBy} (${exportMeta.office})`
+      );
+      setTimeout(() => setRosterActionNotice(null), 4000);
+      setPendingAttendanceExport(null);
+    } finally {
+      setIsExportingAttendanceFile(false);
+    }
+  };
+
+  const handleExportPDF = () => {
+    setPendingAttendanceExport('pdf');
   };
 
   const dailyTotals = React.useMemo(() => {
@@ -503,7 +549,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   }, [scholars, logs]);
 
   const handleExportCSV = () => {
-    attendanceService.downloadCSV(logs);
+    setPendingAttendanceExport('csv');
   };
 
   // Total duty hours map per scholar for quick profile cards display (strictly active non-archived duty hours)
@@ -1230,9 +1276,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                 onChange={(e) => setFilter({ ...filter, affiliation: e.target.value as 'all' | AffiliationType })}
                 className="w-full min-w-0 lg:col-span-2 bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
               >
-                <option value="all">Role: All (Scholars &amp; Volunteers)</option>
+                <option value="all">Role: All Roles</option>
                 <option value="Scholar">Scholars Only</option>
                 <option value="Volunteer">Volunteers Only</option>
+                <option value="Intern">Interns Only</option>
                 <option value="Both">Both (Scholar &amp; Volunteer)</option>
               </select>
 
@@ -1448,6 +1495,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                   className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold border ${
                                     (log.affiliationType || 'Scholar') === 'Volunteer'
                                       ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                                      : (log.affiliationType || 'Scholar') === 'Intern'
+                                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
                                       : (log.affiliationType || 'Scholar') === 'Both'
                                       ? 'bg-purple-500/15 text-purple-300 border-purple-500/30'
                                       : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
@@ -1589,6 +1638,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
         {activeTab === 'scholars' && (() => {
           const scholarCount = scholars.filter((s) => (s.affiliationType || 'Scholar') === 'Scholar').length;
           const volunteerCount = scholars.filter((s) => (s.affiliationType || 'Scholar') === 'Volunteer').length;
+          const internCount = scholars.filter((s) => (s.affiliationType || 'Scholar') === 'Intern').length;
           const bothCount = scholars.filter((s) => (s.affiliationType || 'Scholar') === 'Both').length;
           const activeCount = scholars.filter((s) => !s.archived && !s.hidden).length;
           const confidentialCount = scholars.filter((s) => !!s.confidential).length;
@@ -1729,6 +1779,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                 cardOuterShadow:
                   'shadow-[0_0_25px_rgba(14,165,233,0.45),0_0_50px_rgba(14,165,233,0.2)]',
                 accentColor: '#0ea5e9',
+              };
+            }
+
+            if (aff === 'Intern') {
+              return {
+                frontBorder:
+                  'border-2 border-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.55),0_0_40px_rgba(245,158,11,0.25)] hover:shadow-[0_0_30px_rgba(245,158,11,0.85),0_0_60px_rgba(245,158,11,0.4)] bg-neutral-900 transition-all duration-300',
+                backBorder:
+                  'border-2 border-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.7),0_0_50px_rgba(245,158,11,0.35)] ring-1 ring-amber-300 transition-all duration-300',
+                topGlow: 'bg-gradient-to-r from-transparent via-amber-400 to-transparent shadow-[0_0_12px_rgba(245,158,11,0.9)]',
+                badgeRing: 'ring-2 ring-amber-400 shadow-[0_0_10px_rgba(245,158,11,0.6)]',
+                conicGradient:
+                  'conic-gradient(from 0deg, transparent 0 240deg, rgba(217,119,6,0.2) 265deg, rgba(245,158,11,0.7) 295deg, rgba(251,191,36,1) 330deg, #fef08a 350deg, #fffbeb 358deg, transparent 360deg)',
+                cardOuterShadow:
+                  'shadow-[0_0_25px_rgba(245,158,11,0.45),0_0_50px_rgba(245,158,11,0.2)]',
+                accentColor: '#f59e0b',
               };
             }
 
@@ -1959,6 +2025,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
                       Volunteers ({volunteerCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRosterAffiliationFilter('Intern')}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-mono transition-colors cursor-pointer flex items-center gap-1.5 ${
+                        rosterAffiliationFilter === 'Intern'
+                          ? 'bg-amber-700 text-white font-semibold'
+                          : 'bg-neutral-950 text-neutral-400 hover:text-amber-300 border border-neutral-800'
+                      }`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                      Interns ({internCount})
                     </button>
                     <button
                       type="button"
@@ -2343,6 +2421,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                         className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
                                           (scholar.affiliationType || 'Scholar') === 'Volunteer'
                                             ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                                            : (scholar.affiliationType || 'Scholar') === 'Intern'
+                                            ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
                                             : (scholar.affiliationType || 'Scholar') === 'Both'
                                             ? 'bg-purple-500/20 text-purple-300 border-purple-500/30'
                                             : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
@@ -3191,6 +3271,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                               className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
                                 (scholar.affiliationType || 'Scholar') === 'Volunteer'
                                   ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                                  : (scholar.affiliationType || 'Scholar') === 'Intern'
+                                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
                                   : (scholar.affiliationType || 'Scholar') === 'Both'
                                   ? 'bg-purple-500/20 text-purple-300 border-purple-500/30'
                                   : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
@@ -3679,6 +3761,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
           }}
         />
       )}
+
+      {/* Pre-Export Verification Details Modal */}
+      <ExportDetailsModal
+        isOpen={pendingAttendanceExport !== null}
+        fileLabel={
+          pendingAttendanceExport === 'csv'
+            ? `Attendance Logs Spreadsheet (CSV • ${logs.length} records)`
+            : `Attendance & Student Summary Audit Report (PDF • ${logs.length} records)`
+        }
+        isExporting={isExportingAttendanceFile}
+        onConfirm={handleConfirmAttendanceExport}
+        onClose={() => setPendingAttendanceExport(null)}
+      />
     </div>
   );
 };

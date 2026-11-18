@@ -1,9 +1,10 @@
 import React, { useRef, useState } from 'react';
-import { X, UserPlus, Upload, Trash2, Camera, User, Check, Sparkles, ChevronDown, Target, Clock, ShieldCheck, EyeOff, Archive, ArchiveRestore, Calendar, ArrowRight } from 'lucide-react';
+import { X, UserPlus, Upload, Trash2, Camera, User, Check, Sparkles, ChevronDown, Target, Clock, ShieldCheck, EyeOff, Archive, ArchiveRestore, Calendar } from 'lucide-react';
 import { rosterService } from '../services/rosterService';
-import { settingsService, suggestNextSemester } from '../services/settingsService';
+import { settingsService } from '../services/settingsService';
 import { adminLogService } from '../services/adminLogService';
 import { Scholar, AffiliationType } from '../types';
+import { AcademicYearSemesterInput } from './AcademicYearSemesterInput';
 
 interface ScholarFormModalProps {
   scholarToEdit?: Scholar | null;
@@ -177,6 +178,7 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
           'SUCCESS'
         );
       }
+      await settingsService.registerSemesterOption(finalSemester, 'Admin');
       onSaved();
       onClose();
     } catch (err: unknown) {
@@ -192,7 +194,7 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
           <div className="flex items-center gap-2.5">
             <UserPlus className="w-4 h-4 text-emerald-400" />
             <h3 className="text-sm font-bold text-neutral-100 font-mono tracking-wide uppercase">
-              {scholarToEdit ? 'EDIT PROFILE (SCHOLAR / VOLUNTEER)' : 'REGISTER NEW SCHOLAR / VOLUNTEER'}
+              {scholarToEdit ? 'EDIT STUDENT PROFILE' : 'REGISTER NEW SCHOLAR / VOLUNTEER / INTERN'}
             </h3>
           </div>
           <button
@@ -327,11 +329,11 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
             </p>
           </div>
 
-          {/* 5. CLASSIFICATION / ROLE DROPDOWN: Scholar, Volunteer, or Both */}
+          {/* 5. CLASSIFICATION / ROLE DROPDOWN: Scholar, Volunteer, Intern, or Both */}
           <div>
             <label className="block text-xs font-mono font-medium text-neutral-300 mb-1.5 flex items-center justify-between">
               <span>Classification / Role Type *</span>
-              <span className="text-[10px] text-emerald-400 font-mono">Scholar • Volunteer • Both</span>
+              <span className="text-[10px] text-emerald-400 font-mono">Scholar • Volunteer • Intern • Both</span>
             </label>
             <div className="relative">
               <select
@@ -348,6 +350,7 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
               >
                 <option value="Scholar">Scholar</option>
                 <option value="Volunteer">Volunteer</option>
+                <option value="Intern">Intern</option>
                 <option value="Both">Both (Scholar &amp; Volunteer)</option>
               </select>
               <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-neutral-400">
@@ -355,7 +358,7 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
               </div>
             </div>
             <p className="text-[11px] text-neutral-500 font-mono mt-1">
-              Select whether this profile is a Scholar, Volunteer, or both
+              Select whether this student is a Scholar, Volunteer, Intern, or both
             </p>
           </div>
 
@@ -412,59 +415,23 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
             </p>
           </div>
 
-          {/* 6B. DUTY SHIFT SEMESTER */}
+          {/* 6B. DUTY SHIFT SEMESTER & ACADEMIC YEAR */}
           <div className="p-3.5 rounded-xl bg-neutral-950/70 border border-neutral-800/80 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-mono font-semibold text-neutral-200 flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Duty Shift Semester *</span>
-              </label>
-              <button
-                type="button"
-                onClick={() => setDutySemester(suggestNextSemester(dutySemester))}
-                className="text-[10px] font-mono text-cyan-300 hover:text-white bg-cyan-950/60 hover:bg-cyan-700/60 border border-cyan-700/60 px-2 py-0.5 rounded-md flex items-center gap-1 transition-colors cursor-pointer"
-                title="Advance to the next academic semester"
-              >
-                <span>Next Semester</span>
-                <ArrowRight className="w-2.5 h-2.5" />
-              </button>
-            </div>
+            <label className="text-xs font-mono font-semibold text-neutral-200 flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Duty Shift Academic Year &amp; Semester *</span>
+            </label>
 
-            <input
-              type="text"
-              required
-              list="duty-semesters-list"
+            <AcademicYearSemesterInput
               value={dutySemester}
-              onChange={(e) => setDutySemester(e.target.value)}
-              placeholder="e.g. AY 2026-2027 1st Semester"
-              className="w-full bg-neutral-900 border border-neutral-700 rounded-xl px-3.5 py-2 text-xs text-neutral-100 font-mono focus:outline-none focus:border-cyan-500"
+              onChange={setDutySemester}
+              availableSemesters={dynamicSemesters}
+              accent="cyan"
+              required
+              showNextButton
+              showQuickPresets
+              helperText="Manually set the Academic Year and Term for this student's shift. Tagged automatically on all attendance logs."
             />
-            <datalist id="duty-semesters-list">
-              {dynamicSemesters.map((sem) => (
-                <option key={sem} value={sem} />
-              ))}
-            </datalist>
-
-            <div className="flex flex-wrap gap-1.5">
-              {dynamicSemesters.slice(0, 4).map((sem) => (
-                <button
-                  key={sem}
-                  type="button"
-                  onClick={() => setDutySemester(sem)}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-mono transition-colors cursor-pointer ${
-                    dutySemester === sem
-                      ? 'bg-cyan-600 text-white font-bold'
-                      : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-300'
-                  }`}
-                >
-                  {sem.replace(/^AY\s+/i, '')}
-                </button>
-              ))}
-            </div>
-
-            <p className="text-[11px] text-neutral-500 font-mono">
-              Assigns which semester this student&apos;s duty shifts count toward. Tagged automatically on all attendance logs.
-            </p>
           </div>
 
           {/* 7. CONFIDENTIALITY & PRIVACY PROTECTION */}

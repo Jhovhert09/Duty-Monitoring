@@ -32,7 +32,7 @@ interface VisualAnalyticsReportProps {
 }
 
 type PeriodFilter = '7days' | '14days' | '30days' | 'this-month' | 'semester';
-type AffiliationFilter = 'all' | 'Scholar' | 'Volunteer' | 'Both';
+type AffiliationFilter = 'all' | 'Scholar' | 'Volunteer' | 'Intern' | 'Both';
 
 export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
   scholars,
@@ -384,6 +384,7 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
                 { id: 'all', label: 'All Roles' },
                 { id: 'Scholar', label: 'Scholars' },
                 { id: 'Volunteer', label: 'Volunteers' },
+                { id: 'Intern', label: 'Interns' },
               ] as const
             ).map((tab) => (
               <button

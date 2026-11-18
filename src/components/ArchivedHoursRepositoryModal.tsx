@@ -19,11 +19,12 @@ import {
   AlertTriangle,
   Loader2,
 } from 'lucide-react';
-import { Scholar, ScholarArchivedDutySummary, ScholarDutySession } from '../types';
+import { ExportMetadata, Scholar, ScholarArchivedDutySummary, ScholarDutySession } from '../types';
 import { attendanceService, formatDateDisplay } from '../services/attendanceService';
 import { adminLogService } from '../services/adminLogService';
 import { pdfReportService } from '../services/pdfReportService';
 import { maskStudentId } from '../utils/privacyHelper';
+import { ExportDetailsModal } from './ExportDetailsModal';
 
 interface ArchivedHoursRepositoryModalProps {
   scholars: Scholar[];
@@ -42,7 +43,9 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
 }) => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedScholarId, setSelectedScholarId] = useState<string | null>(null);
-  const [affiliationFilter, setAffiliationFilter] = useState<'all' | 'Scholar' | 'Volunteer' | 'Both'>('all');
+  const [affiliationFilter, setAffiliationFilter] = useState<'all' | 'Scholar' | 'Volunteer' | 'Intern' | 'Both'>('all');
+  const [pendingExportSummary, setPendingExportSummary] = useState<ScholarArchivedDutySummary | null>(null);
+  const [isExportingArchivedPdf, setIsExportingArchivedPdf] = useState<boolean>(false);
   const [selectedBatchId, setSelectedBatchId] = useState<string>('all');
   const [isRestoring, setIsRestoring] = useState<boolean>(false);
   const [restoringScholarId, setRestoringScholarId] = useState<string | null>(null);
@@ -129,26 +132,45 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
   };
 
   const handleExportArchivedPDF = (summary: ScholarArchivedDutySummary) => {
-    // Generate individual archived duty transcript PDF
-    pdfReportService.generateScholarIndividualReportPDF(
-      {
-        scholarId: summary.scholarId,
-        studentId: summary.studentId,
-        name: summary.name,
-        program: summary.program,
-        affiliationType: summary.affiliationType,
-        photoUrl: summary.photoUrl,
-        totalMinutes: summary.totalArchivedMinutes,
-        totalHoursDisplay: summary.totalArchivedHoursDisplay,
-        decimalHours: Number((summary.totalArchivedMinutes / 60).toFixed(1)),
-        completedShiftsCount: summary.totalArchivedShiftsCount,
-        isCurrentlyOnDuty: false,
-        confidential: summary.confidential,
-        sessions: summary.allSessions,
-      },
-      'all',
-      50
-    );
+    setPendingExportSummary(summary);
+  };
+
+  const handleConfirmArchivedPDFExport = async (exportMeta: ExportMetadata) => {
+    if (!pendingExportSummary) return;
+    setIsExportingArchivedPdf(true);
+    try {
+      await pdfReportService.generateScholarIndividualReportPDF(
+        {
+          scholarId: pendingExportSummary.scholarId,
+          studentId: pendingExportSummary.studentId,
+          name: pendingExportSummary.name,
+          program: pendingExportSummary.program,
+          affiliationType: pendingExportSummary.affiliationType,
+          photoUrl: pendingExportSummary.photoUrl,
+          totalMinutes: pendingExportSummary.totalArchivedMinutes,
+          totalHoursDisplay: pendingExportSummary.totalArchivedHoursDisplay,
+          decimalHours: Number((pendingExportSummary.totalArchivedMinutes / 60).toFixed(1)),
+          completedShiftsCount: pendingExportSummary.totalArchivedShiftsCount,
+          isCurrentlyOnDuty: false,
+          confidential: pendingExportSummary.confidential,
+          sessions: pendingExportSummary.allSessions,
+        },
+        'all',
+        50,
+        exportMeta
+      );
+      adminLogService.recordLog(
+        'REPORT_EXPORTED',
+        'Exported Archived Scholar DTR (PDF)',
+        `Archived DTR for "${pendingExportSummary.name}" exported by ${exportMeta.exportedBy} (${exportMeta.office}) at ${exportMeta.exportedAt}.`,
+        'SUCCESS'
+      );
+      setPendingExportSummary(null);
+    } catch (err) {
+      console.error('Failed to export archived scholar DTR PDF:', err);
+    } finally {
+      setIsExportingArchivedPdf(false);
+    }
   };
 
   return (
@@ -281,6 +303,7 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
               <option value="all">All Roles ({allArchivedSummaries.length})</option>
               <option value="Scholar">Scholars Only</option>
               <option value="Volunteer">Volunteers Only</option>
+              <option value="Intern">Interns Only</option>
               <option value="Both">Both (Scholar &amp; Volunteer)</option>
             </select>
           </div>
@@ -381,6 +404,8 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
                               className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold border w-fit ${
                                 summary.affiliationType === 'Volunteer'
                                   ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                                  : summary.affiliationType === 'Intern'
+                                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
                                   : summary.affiliationType === 'Both'
                                   ? 'bg-purple-500/20 text-purple-300 border-purple-500/30'
                                   : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
@@ -639,6 +664,18 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
           </button>
         </div>
       </div>
+
+      <ExportDetailsModal
+        isOpen={pendingExportSummary !== null}
+        fileLabel={
+          pendingExportSummary
+            ? `Archived Student DTR (PDF) — ${pendingExportSummary.name} (${pendingExportSummary.studentId})`
+            : ''
+        }
+        isExporting={isExportingArchivedPdf}
+        onConfirm={handleConfirmArchivedPDFExport}
+        onClose={() => setPendingExportSummary(null)}
+      />
     </div>
   );
 };

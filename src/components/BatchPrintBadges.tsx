@@ -469,6 +469,8 @@ export const BatchPrintBadges: React.FC<BatchPrintBadgesProps> = ({ scholars, on
                     <span className={`text-[9px] font-mono font-bold uppercase py-0.5 px-2 rounded-full border ${
                       (scholar.affiliationType || 'Scholar') === 'Volunteer'
                         ? 'bg-sky-50 text-sky-800 border-sky-300'
+                        : (scholar.affiliationType || 'Scholar') === 'Intern'
+                        ? 'bg-amber-50 text-amber-800 border-amber-300'
                         : (scholar.affiliationType || 'Scholar') === 'Both'
                         ? 'bg-purple-50 text-purple-800 border-purple-300'
                         : 'bg-emerald-50 text-emerald-800 border-emerald-300'

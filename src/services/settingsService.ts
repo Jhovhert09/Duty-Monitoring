@@ -72,6 +72,79 @@ export const DEFAULT_SEMESTERS: string[] = [
   'AY 2027-2028 Summer Term',
 ];
 
+export const DEFAULT_TERM_OPTIONS: string[] = [
+  '1st Semester',
+  '2nd Semester',
+  'Summer Term',
+  '3rd Term',
+];
+
+/**
+ * Extracts Academic Year (e.g. "2026-2027") and Term (e.g. "1st Semester") from a semester string.
+ */
+export function parseSemesterParts(semester?: string): { academicYear: string; term: string } {
+  const raw = (semester || 'AY 2026-2027 1st Semester').trim();
+  const rangeMatch = raw.match(/(?:AY\s*)?(\d{4}\s*-\s*\d{4})/i);
+  if (rangeMatch) {
+    const academicYear = rangeMatch[1].replace(/\s+/g, '');
+    const remainder = raw.replace(rangeMatch[0], '').trim();
+    return {
+      academicYear,
+      term: remainder || '1st Semester',
+    };
+  }
+  const singleYearMatch = raw.match(/(?:AY\s*)?(\d{4})/i);
+  if (singleYearMatch) {
+    const startY = parseInt(singleYearMatch[1], 10);
+    const academicYear = `${startY}-${startY + 1}`;
+    const remainder = raw.replace(singleYearMatch[0], '').trim();
+    return {
+      academicYear,
+      term: remainder || '1st Semester',
+    };
+  }
+  return {
+    academicYear: '2026-2027',
+    term: raw || '1st Semester',
+  };
+}
+
+/**
+ * Combines a manually entered Academic Year (e.g. "2027-2028") and Term (e.g. "1st Semester")
+ * into the canonical shift semester label ("AY 2027-2028 1st Semester").
+ */
+export function composeSemesterString(academicYear: string, term: string): string {
+  const cleanAY = academicYear.replace(/^AY\s*/i, '').trim();
+  const cleanTerm = term.trim();
+  if (cleanAY && cleanTerm) {
+    return `AY ${cleanAY} ${cleanTerm}`;
+  }
+  if (cleanAY) {
+    return `AY ${cleanAY}`;
+  }
+  return cleanTerm;
+}
+
+/**
+ * Increments or decrements an Academic Year string (e.g. "2026-2027" + 1 -> "2027-2028").
+ */
+export function shiftAcademicYearRange(academicYear: string, deltaYears: number): string {
+  const clean = academicYear.replace(/^AY\s*/i, '').trim();
+  const rangeMatch = clean.match(/^(\d{4})\s*-\s*(\d{4})$/);
+  if (rangeMatch) {
+    const start = parseInt(rangeMatch[1], 10) + deltaYears;
+    const end = parseInt(rangeMatch[2], 10) + deltaYears;
+    return `${start}-${end}`;
+  }
+  const singleMatch = clean.match(/^(\d{4})$/);
+  if (singleMatch) {
+    const start = parseInt(singleMatch[1], 10) + deltaYears;
+    return `${start}-${start + 1}`;
+  }
+  const baseYear = new Date().getFullYear() + deltaYears;
+  return `${baseYear}-${baseYear + 1}`;
+}
+
 /**
  * Intelligently suggests the next academic shift semester given the current semester string.
  * Examples:
@@ -80,31 +153,29 @@ export const DEFAULT_SEMESTERS: string[] = [
  * - "AY 2026-2027 Summer Term"  -> "AY 2027-2028 1st Semester"
  */
 export function suggestNextSemester(current?: string): string {
-  const base = (current || 'AY 2026-2027 1st Semester').trim();
-  const ayMatch = base.match(/(\d{4})\s*-\s*(\d{4})/);
-  const startYear = ayMatch ? parseInt(ayMatch[1], 10) : 2026;
-  const endYear = ayMatch ? parseInt(ayMatch[2], 10) : startYear + 1;
+  const { academicYear, term } = parseSemesterParts(current);
 
-  if (/1st\s*sem/i.test(base) || /first\s*sem/i.test(base)) {
-    return `AY ${startYear}-${endYear} 2nd Semester`;
+  if (/1st\s*sem/i.test(term) || /first\s*sem/i.test(term)) {
+    return composeSemesterString(academicYear, '2nd Semester');
   }
-  if (/2nd\s*sem/i.test(base) || /second\s*sem/i.test(base)) {
-    return `AY ${startYear}-${endYear} Summer Term`;
+  if (/2nd\s*sem/i.test(term) || /second\s*sem/i.test(term)) {
+    return composeSemesterString(academicYear, 'Summer Term');
   }
-  if (/summer|midyear/i.test(base)) {
-    return `AY ${startYear + 1}-${endYear + 1} 1st Semester`;
+  if (/summer|midyear/i.test(term)) {
+    return composeSemesterString(shiftAcademicYearRange(academicYear, 1), '1st Semester');
   }
-  if (/3rd\s*term|third\s*term/i.test(base)) {
-    return `AY ${startYear + 1}-${endYear + 1} 1st Term`;
+  if (/3rd\s*term|third\s*term/i.test(term)) {
+    return composeSemesterString(shiftAcademicYearRange(academicYear, 1), '1st Term');
   }
 
-  return `AY ${startYear}-${endYear} 2nd Semester`;
+  return composeSemesterString(academicYear, '2nd Semester');
 }
 
 export const DEFAULT_DUTY_SETTINGS: DutyGoalSettings = {
   defaultGoalHours: 50,
   scholarGoalHours: 50,
   volunteerGoalHours: 30,
+  internGoalHours: 50,
   bothGoalHours: 60,
   semesterTitle: 'AY 2026-2027 1st Semester',
   signatories: DEFAULT_SIGNATORIES,
@@ -265,6 +336,14 @@ class SettingsService {
     return Array.from(merged);
   }
 
+  public async registerSemesterOption(semester: string, updatedBy = 'Admin'): Promise<void> {
+    const trimmed = semester.trim();
+    if (!trimmed) return;
+    const currentList = this.getSemesters();
+    if (currentList.includes(trimmed)) return;
+    await this.updateSettings({ availableSemesters: [trimmed, ...currentList] }, updatedBy);
+  }
+
   public getGoalForAffiliation(affiliation?: AffiliationType, scholarCustomGoal?: number): number {
     if (scholarCustomGoal && scholarCustomGoal > 0) {
       return scholarCustomGoal;
@@ -272,6 +351,9 @@ class SettingsService {
     const aff = affiliation || 'Scholar';
     if (aff === 'Volunteer') {
       return this.settings.volunteerGoalHours || 30;
+    }
+    if (aff === 'Intern') {
+      return this.settings.internGoalHours || this.settings.defaultGoalHours || 50;
     }
     if (aff === 'Both') {
       return this.settings.bothGoalHours || 60;

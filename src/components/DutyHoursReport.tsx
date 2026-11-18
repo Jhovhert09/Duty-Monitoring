@@ -33,13 +33,15 @@ import { RunningNeonCard } from './RunningNeonCard';
 import { attendanceService, formatDateDisplay } from '../services/attendanceService';
 import { pdfReportService } from '../services/pdfReportService';
 import { settingsService } from '../services/settingsService';
+import { adminLogService } from '../services/adminLogService';
 import { maskStudentId } from '../utils/privacyHelper';
-import { AttendanceLog, Scholar, ScholarDutySummary } from '../types';
+import { AttendanceLog, ExportMetadata, Scholar, ScholarDutySummary } from '../types';
 import { DutyGoalModal } from './DutyGoalModal';
 import { VisualAnalyticsReport } from './VisualAnalyticsReport';
 import { ResetArchivedHoursModal } from './ResetArchivedHoursModal';
 import { ArchivedHoursRepositoryModal } from './ArchivedHoursRepositoryModal';
 import { DTRTestTemplateModal } from './DTRTestTemplateModal';
+import { ExportDetailsModal } from './ExportDetailsModal';
 
 interface DutyHoursReportProps {
   scholars: Scholar[];
@@ -57,7 +59,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [affiliationFilter, setAffiliationFilter] = useState<'all' | 'Scholar' | 'Volunteer' | 'Both'>('all');
+  const [affiliationFilter, setAffiliationFilter] = useState<'all' | 'Scholar' | 'Volunteer' | 'Intern' | 'Both'>('all');
   const [targetGoalHours, setTargetGoalHours] = useState<number>(() => {
     return settingsService.getSettings().defaultGoalHours || 50;
   });
@@ -133,38 +135,139 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
   const [isExportingAllBreakdowns, setIsExportingAllBreakdowns] = useState<boolean>(false);
   const [breakdownProgress, setBreakdownProgress] = useState<{ current: number; total: number; name: string } | null>(null);
   const [breakdownNotice, setBreakdownNotice] = useState<string | null>(null);
+  const [isRunningSingleExport, setIsRunningSingleExport] = useState<boolean>(false);
+  const [pendingExport, setPendingExport] = useState<{
+    type: 'summary-pdf' | 'all-dtr-zip' | 'summary-csv' | 'scholar-dtr-pdf';
+    summary?: ScholarDutySummary;
+    label: string;
+  } | null>(null);
 
-  const handleExportPDF = () => {
-    pdfReportService.generateDutyHoursSummaryPDF(filteredSummaries, period, targetGoalHours);
-  };
+  const handleConfirmPendingExport = async (exportMeta: ExportMetadata) => {
+    if (!pendingExport) return;
+    const action = pendingExport;
 
-  const handleExportAllShiftBreakdowns = async () => {
-    if (filteredSummaries.length === 0) return;
-    try {
-      setIsExportingAllBreakdowns(true);
-      setBreakdownNotice(null);
-      await pdfReportService.exportAllShiftBreakdownReportsZIP(
-        filteredSummaries,
-        period,
-        targetGoalHours,
-        (current, total, name) => {
-          setBreakdownProgress({ current, total, name });
-        }
-      );
-      setBreakdownNotice(
-        `Successfully generated and bundled all ${filteredSummaries.length} individual shift breakdown transcripts (ZIP) with per-name files.`
-      );
-      setTimeout(() => setBreakdownNotice(null), 6000);
-    } catch (err) {
-      console.error('Failed to export all shift breakdowns:', err);
-    } finally {
-      setIsExportingAllBreakdowns(false);
-      setBreakdownProgress(null);
+    if (action.type === 'summary-pdf') {
+      setIsRunningSingleExport(true);
+      try {
+        pdfReportService.generateDutyHoursSummaryPDF(
+          filteredSummaries,
+          period,
+          targetGoalHours,
+          exportMeta
+        );
+        adminLogService.recordLog(
+          'REPORT_EXPORTED',
+          'Exported Official Duty Hours Summary (PDF)',
+          `Exported by ${exportMeta.exportedBy} (${exportMeta.office}) at ${exportMeta.exportedAt}.`,
+          'SUCCESS'
+        );
+        setPendingExport(null);
+      } finally {
+        setIsRunningSingleExport(false);
+      }
+      return;
+    }
+
+    if (action.type === 'summary-csv') {
+      setIsRunningSingleExport(true);
+      try {
+        attendanceService.downloadDutyHoursSummaryCSV(
+          filteredSummaries,
+          period,
+          targetGoalHours,
+          exportMeta
+        );
+        adminLogService.recordLog(
+          'REPORT_EXPORTED',
+          'Exported Duty Hours Report (CSV)',
+          `Exported by ${exportMeta.exportedBy} (${exportMeta.office}) at ${exportMeta.exportedAt}.`,
+          'SUCCESS'
+        );
+        setPendingExport(null);
+      } finally {
+        setIsRunningSingleExport(false);
+      }
+      return;
+    }
+
+    if (action.type === 'scholar-dtr-pdf' && action.summary) {
+      setIsRunningSingleExport(true);
+      try {
+        await pdfReportService.generateScholarIndividualReportPDF(
+          action.summary,
+          period,
+          targetGoalHours,
+          exportMeta
+        );
+        adminLogService.recordLog(
+          'REPORT_EXPORTED',
+          'Exported Individual Scholar DTR (PDF)',
+          `DTR for "${action.summary.name}" exported by ${exportMeta.exportedBy} (${exportMeta.office}) at ${exportMeta.exportedAt}.`,
+          'SUCCESS'
+        );
+        setPendingExport(null);
+      } catch (err) {
+        console.error('Failed to export student DTR PDF:', err);
+      } finally {
+        setIsRunningSingleExport(false);
+      }
+      return;
+    }
+
+    if (action.type === 'all-dtr-zip') {
+      if (filteredSummaries.length === 0) return;
+      setPendingExport(null);
+      try {
+        setIsExportingAllBreakdowns(true);
+        setBreakdownNotice(null);
+        await pdfReportService.exportAllShiftBreakdownReportsZIP(
+          filteredSummaries,
+          period,
+          targetGoalHours,
+          (current, total, name) => {
+            setBreakdownProgress({ current, total, name });
+          },
+          exportMeta
+        );
+        adminLogService.recordLog(
+          'REPORT_EXPORTED',
+          'Exported All Scholar DTRs (ZIP)',
+          `Bundled ${filteredSummaries.length} DTRs by ${exportMeta.exportedBy} (${exportMeta.office}) at ${exportMeta.exportedAt}.`,
+          'SUCCESS'
+        );
+        setBreakdownNotice(
+          `Successfully generated and bundled all ${filteredSummaries.length} individual DTR PDFs (ZIP) — Exported by ${exportMeta.exportedBy} (${exportMeta.office}).`
+        );
+        setTimeout(() => setBreakdownNotice(null), 6000);
+      } catch (err) {
+        console.error('Failed to export all DTRs:', err);
+      } finally {
+        setIsExportingAllBreakdowns(false);
+        setBreakdownProgress(null);
+      }
     }
   };
 
+  const handleExportPDF = () => {
+    setPendingExport({
+      type: 'summary-pdf',
+      label: `Official Duty Hours Summary Report (PDF • ${filteredSummaries.length} profiles)`,
+    });
+  };
+
+  const handleExportAllShiftBreakdowns = () => {
+    if (filteredSummaries.length === 0) return;
+    setPendingExport({
+      type: 'all-dtr-zip',
+      label: `All Scholar DTRs Bundle (ZIP • ${filteredSummaries.length} PDF files)`,
+    });
+  };
+
   const handleExportCSV = () => {
-    attendanceService.downloadDutyHoursSummaryCSV(filteredSummaries, period, targetGoalHours);
+    setPendingExport({
+      type: 'summary-csv',
+      label: `Duty Hours Report Spreadsheet (CSV • ${filteredSummaries.length} profiles)`,
+    });
   };
 
   const handlePrint = () => {
@@ -517,12 +620,13 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
             <span className="text-neutral-500">Role:</span>
             <select
               value={affiliationFilter}
-              onChange={(e) => setAffiliationFilter(e.target.value as 'all' | 'Scholar' | 'Volunteer' | 'Both')}
+              onChange={(e) => setAffiliationFilter(e.target.value as 'all' | 'Scholar' | 'Volunteer' | 'Intern' | 'Both')}
               className="bg-neutral-950 border border-neutral-800 text-neutral-300 rounded-lg px-2 py-1 text-xs font-mono focus:outline-none"
             >
               <option value="all">All Roles</option>
               <option value="Scholar">Scholars Only</option>
               <option value="Volunteer">Volunteers Only</option>
+              <option value="Intern">Interns Only</option>
               <option value="Both">Both (Scholar &amp; Volunteer)</option>
             </select>
           </div>
@@ -749,6 +853,8 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                             className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold border ${
                               (summary.affiliationType || 'Scholar') === 'Volunteer'
                                 ? 'bg-sky-500/20 text-sky-300 border-sky-500/30 print:border-sky-800 print:text-sky-800'
+                                : (summary.affiliationType || 'Scholar') === 'Intern'
+                                ? 'bg-amber-500/20 text-amber-300 border-amber-500/30 print:border-amber-800 print:text-amber-800'
                                 : (summary.affiliationType || 'Scholar') === 'Both'
                                 ? 'bg-purple-500/20 text-purple-300 border-purple-500/30 print:border-purple-800 print:text-purple-800'
                                 : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30 print:border-emerald-800 print:text-emerald-800'
@@ -831,13 +937,13 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              pdfReportService.generateScholarIndividualReportPDF(
+                              setPendingExport({
+                                type: 'scholar-dtr-pdf',
                                 summary,
-                                period,
-                                targetGoalHours
-                              );
+                                label: `Student DTR (PDF) — ${summary.name} (${summary.studentId})`,
+                              });
                             }}
-                            title="Download Official Scholar Clearance Transcript (PDF)"
+                            title="Download Official Scholar Daily Time Record (DTR PDF)"
                             className="p-1.5 rounded-lg bg-neutral-800 hover:bg-emerald-950/60 text-neutral-400 hover:text-emerald-300 border border-neutral-700/80 hover:border-emerald-500/40 transition-colors cursor-pointer flex items-center gap-1 text-[11px] font-mono"
                           >
                             <FileText className="w-3.5 h-3.5 text-emerald-400" />
@@ -1043,16 +1149,16 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    pdfReportService.generateScholarIndividualReportPDF(
-                      selectedScholarSummary,
-                      period,
-                      targetGoalHours
-                    );
+                    setPendingExport({
+                      type: 'scholar-dtr-pdf',
+                      summary: selectedScholarSummary,
+                      label: `Student DTR (PDF) — ${selectedScholarSummary.name} (${selectedScholarSummary.studentId})`,
+                    });
                   }}
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-2 transition-all cursor-pointer shadow-md"
                 >
                   <FileText className="w-4 h-4" />
-                  Download Scholar Clearance Transcript (PDF)
+                  Download Scholar DTR (PDF)
                 </button>
 
                 <button
@@ -1138,6 +1244,17 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           onClose={() => setShowDTRTemplateModal(false)}
         />
       )}
+
+      {/* ======================================================== */}
+      {/* PRE-EXPORT VERIFICATION MODAL                            */}
+      {/* ======================================================== */}
+      <ExportDetailsModal
+        isOpen={pendingExport !== null}
+        fileLabel={pendingExport?.label || ''}
+        isExporting={isRunningSingleExport}
+        onConfirm={handleConfirmPendingExport}
+        onClose={() => setPendingExport(null)}
+      />
     </div>
   );
 };

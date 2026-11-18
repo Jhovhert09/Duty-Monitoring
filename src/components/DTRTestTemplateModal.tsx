@@ -11,7 +11,7 @@ import {
   ClipboardList,
   ShieldCheck,
 } from 'lucide-react';
-import { Scholar } from '../types';
+import { AffiliationType, ExportMetadata, Scholar } from '../types';
 import {
   buildDTRTemplateData,
   DTRTemplateMode,
@@ -21,6 +21,7 @@ import {
 import { settingsService } from '../services/settingsService';
 import { adminLogService } from '../services/adminLogService';
 import { RunningNeonCard } from './RunningNeonCard';
+import { ExportDetailsModal } from './ExportDetailsModal';
 
 interface DTRTestTemplateModalProps {
   scholars: Scholar[];
@@ -48,12 +49,14 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
   const [placeholderName, setPlaceholderName] = useState<string>('Juan Dela Cruz (Test Scholar)');
   const [placeholderStudentId, setPlaceholderStudentId] = useState<string>('2026-00001');
   const [placeholderProgram, setPlaceholderProgram] = useState<string>('BS Development Communication');
+  const [placeholderAffiliation, setPlaceholderAffiliation] = useState<AffiliationType>('Scholar');
   const [placeholderGoalHours, setPlaceholderGoalHours] = useState<number>(defaultGoal);
 
   const [includeTestWatermark, setIncludeTestWatermark] = useState<boolean>(true);
   const [includeLunchColumn, setIncludeLunchColumn] = useState<boolean>(true);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [pendingExportFormat, setPendingExportFormat] = useState<'pdf' | 'csv' | null>(null);
 
   const selectedScholar = useMemo(() => {
     if (mode === 'scholar_logs' || profileSource === 'scholar') {
@@ -70,6 +73,7 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
       placeholderName,
       placeholderStudentId,
       placeholderProgram,
+      placeholderAffiliation,
       placeholderGoalHours,
       includeTestWatermark,
       includeLunchColumn,
@@ -81,6 +85,7 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
       placeholderName,
       placeholderStudentId,
       placeholderProgram,
+      placeholderAffiliation,
       placeholderGoalHours,
       includeTestWatermark,
       includeLunchColumn,
@@ -89,36 +94,48 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
 
   const previewData = useMemo(() => buildDTRTemplateData(templateOptions), [templateOptions]);
 
-  const handleExportPDF = async () => {
-    if (isExportingPdf) return;
+  const handleConfirmExport = async (exportMeta: ExportMetadata) => {
+    const format = pendingExportFormat;
+    if (!format) return;
     setIsExportingPdf(true);
     try {
-      await pdfReportService.generateDTRTestTemplatePDF(templateOptions);
-      const msg = `Exported Daily Time Record (DTR) Test Template PDF (${previewData.monthLabel}, ${mode.replace('_', ' ')})`;
-      adminLogService.recordLog(
-        'REPORT_EXPORTED',
-        'Exported DTR Test Template (PDF)',
-        `${msg} for "${previewData.scholarName}".`,
-        'SUCCESS'
-      );
-      setExportNotice(msg);
-      if (onExportSuccess) onExportSuccess(msg);
+      if (format === 'pdf') {
+        await pdfReportService.generateDTRTestTemplatePDF(templateOptions, exportMeta);
+        const msg = `Exported Daily Time Record (DTR) Test Template PDF (${previewData.monthLabel}, ${mode.replace('_', ' ')})`;
+        adminLogService.recordLog(
+          'REPORT_EXPORTED',
+          'Exported DTR Test Template (PDF)',
+          `${msg} for "${previewData.scholarName}" by ${exportMeta.exportedBy} (${exportMeta.office}) at ${exportMeta.exportedAt}.`,
+          'SUCCESS'
+        );
+        setExportNotice(msg);
+        if (onExportSuccess) onExportSuccess(msg);
+      } else {
+        pdfReportService.exportDTRTestTemplateCSV(templateOptions, exportMeta);
+        const msg = `Exported Daily Time Record (DTR) Test Template CSV (${previewData.monthLabel}, ${mode.replace('_', ' ')})`;
+        adminLogService.recordLog(
+          'REPORT_EXPORTED',
+          'Exported DTR Test Template (CSV)',
+          `${msg} for "${previewData.scholarName}" by ${exportMeta.exportedBy} (${exportMeta.office}) at ${exportMeta.exportedAt}.`,
+          'SUCCESS'
+        );
+        setExportNotice(msg);
+        if (onExportSuccess) onExportSuccess(msg);
+      }
+      setPendingExportFormat(null);
     } finally {
       setIsExportingPdf(false);
     }
   };
 
+  const handleExportPDF = () => {
+    if (isExportingPdf) return;
+    setPendingExportFormat('pdf');
+  };
+
   const handleExportCSV = () => {
-    pdfReportService.exportDTRTestTemplateCSV(templateOptions);
-    const msg = `Exported Daily Time Record (DTR) Test Template CSV (${previewData.monthLabel}, ${mode.replace('_', ' ')})`;
-    adminLogService.recordLog(
-      'REPORT_EXPORTED',
-      'Exported DTR Test Template (CSV)',
-      `${msg} for "${previewData.scholarName}".`,
-      'SUCCESS'
-    );
-    setExportNotice(msg);
-    if (onExportSuccess) onExportSuccess(msg);
+    if (isExportingPdf) return;
+    setPendingExportFormat('csv');
   };
 
   return (
@@ -288,7 +305,7 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
             {profileSource === 'scholar' || mode === 'scholar_logs' ? (
               <div className="sm:col-span-2">
                 <label className="block text-[11px] font-mono text-neutral-400 mb-1">
-                  Select Scholar / Volunteer Profile
+                  Select Scholar / Volunteer / Intern Profile
                 </label>
                 <select
                   value={selectedScholarId}
@@ -340,16 +357,33 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
                     />
                   </div>
                 </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-mono text-neutral-400 mb-1">
-                    Placeholder Academic Program
-                  </label>
-                  <input
-                    type="text"
-                    value={placeholderProgram}
-                    onChange={(e) => setPlaceholderProgram(e.target.value)}
-                    className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-1.5 text-xs text-neutral-100 font-sans focus:outline-none focus:border-cyan-400"
-                  />
+                <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-mono text-neutral-400 mb-1">
+                      Placeholder Academic Program
+                    </label>
+                    <input
+                      type="text"
+                      value={placeholderProgram}
+                      onChange={(e) => setPlaceholderProgram(e.target.value)}
+                      className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-1.5 text-xs text-neutral-100 font-sans focus:outline-none focus:border-cyan-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-mono text-neutral-400 mb-1">
+                      Student Role / Classification
+                    </label>
+                    <select
+                      value={placeholderAffiliation}
+                      onChange={(e) => setPlaceholderAffiliation(e.target.value as AffiliationType)}
+                      className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-1.5 text-xs text-neutral-100 font-mono focus:outline-none focus:border-cyan-400 cursor-pointer"
+                    >
+                      <option value="Scholar">Scholar</option>
+                      <option value="Volunteer">Volunteer</option>
+                      <option value="Intern">Intern</option>
+                      <option value="Both">Both (Scholar &amp; Volunteer)</option>
+                    </select>
+                  </div>
                 </div>
               </>
             )}
@@ -491,6 +525,18 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
           </div>
         </div>
       </RunningNeonCard>
+
+      <ExportDetailsModal
+        isOpen={pendingExportFormat !== null}
+        fileLabel={
+          pendingExportFormat === 'csv'
+            ? `DTR Test Template CSV — ${previewData.monthLabel}`
+            : `DTR Test Template PDF — ${previewData.monthLabel}`
+        }
+        isExporting={isExportingPdf}
+        onConfirm={handleConfirmExport}
+        onClose={() => setPendingExportFormat(null)}
+      />
     </div>
   );
 };

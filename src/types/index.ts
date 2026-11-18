@@ -7,14 +7,14 @@ export type ShiftType =
   | 'Flexible / Special Duty'
   | string;
 
-export type AffiliationType = 'Scholar' | 'Volunteer' | 'Both';
+export type AffiliationType = 'Scholar' | 'Volunteer' | 'Intern' | 'Both';
 
 export interface Scholar {
   id: string; // e.g., "SCH-1001"
   studentId: string; // e.g., "2024-10023"
   name: string;
   program: string; // e.g., "BS Development Communication"
-  affiliationType?: AffiliationType; // 'Scholar' | 'Volunteer' | 'Both'
+  affiliationType?: AffiliationType; // 'Scholar' | 'Volunteer' | 'Intern' | 'Both'
   targetDutyHours?: number; // e.g. 50 or 60 hours requirement
   photoUrl?: string; // base64 / URL for profile picture
   email?: string;
@@ -194,6 +194,7 @@ export interface DutyGoalSettings {
   defaultGoalHours: number; // e.g. 50
   scholarGoalHours: number; // e.g. 50
   volunteerGoalHours: number; // e.g. 30
+  internGoalHours?: number; // e.g. 50
   bothGoalHours: number; // e.g. 60
   semesterTitle?: string; // e.g. "AY 2026-2027 1st Semester"
   signatories?: SystemSignatories;
@@ -304,4 +305,11 @@ export interface AdminLog {
   location: AdminLogLocation;
   metadata?: Record<string, any>;
 }
+
+export interface ExportMetadata {
+  exportedBy: string;
+  office: string;
+  exportedAt: string;
+}
+
 

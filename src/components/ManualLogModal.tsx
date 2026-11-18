@@ -226,7 +226,7 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
           {/* Scholar Selector */}
           <div>
             <label className="block text-xs font-mono font-medium text-neutral-300 mb-1.5">
-              Select Scholar or Volunteer *
+              Select Student (Scholar / Volunteer / Intern) *
             </label>
             <select
               required

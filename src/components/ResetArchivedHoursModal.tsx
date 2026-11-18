@@ -19,6 +19,7 @@ import { attendanceService } from '../services/attendanceService';
 import { adminLogService } from '../services/adminLogService';
 import { rosterService } from '../services/rosterService';
 import { settingsService, suggestNextSemester } from '../services/settingsService';
+import { AcademicYearSemesterInput } from './AcademicYearSemesterInput';
 
 export type ResetArchiveModalAction = 'archive' | 'reset' | 'semester';
 
@@ -120,6 +121,7 @@ export const ResetArchivedHoursModal: React.FC<ResetArchivedHoursModalProps> = (
 
     if (scholarIdOption) {
       await rosterService.updateScholarSemester(scholarIdOption, trimmed);
+      await settingsService.registerSemesterOption(trimmed, 'Admin');
     } else {
       await rosterService.updateAllScholarsSemester(trimmed);
       const currentList = settingsService.getSemesters();
@@ -624,50 +626,21 @@ export const ResetArchivedHoursModal: React.FC<ResetArchivedHoursModalProps> = (
               </div>
 
               {(actionType === 'semester' || assignNewSemester) && (
-                <div className="space-y-2.5 animate-in fade-in duration-150">
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      required={actionType === 'semester' || assignNewSemester}
-                      list="modal-semesters-list"
-                      value={newSemester}
-                      onChange={(e) => setNewSemester(e.target.value)}
-                      placeholder="e.g. AY 2026-2027 2nd Semester"
-                      className="flex-1 bg-neutral-950 border border-cyan-800/70 rounded-xl px-3.5 py-2 text-xs font-mono text-neutral-100 focus:outline-none focus:border-cyan-400"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setNewSemester(suggestNextSemester(newSemester))}
-                      className="px-3 py-2 rounded-xl bg-cyan-900/40 hover:bg-cyan-700/60 text-cyan-200 border border-cyan-700/60 text-[11px] font-mono font-semibold flex items-center gap-1 cursor-pointer shrink-0"
-                      title="Advance to next term"
-                    >
-                      <span>Next</span>
-                      <ArrowRight className="w-3 h-3" />
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5">
-                    {availableSemesters.map((sem) => (
-                      <button
-                        key={sem}
-                        type="button"
-                        onClick={() => setNewSemester(sem)}
-                        className={`px-2 py-1 rounded-lg text-[10px] font-mono transition-colors cursor-pointer ${
-                          newSemester === sem
-                            ? 'bg-cyan-600 text-white font-bold'
-                            : 'bg-neutral-900 hover:bg-neutral-800 text-neutral-300 border border-neutral-800'
-                        }`}
-                      >
-                        {sem}
-                      </button>
-                    ))}
-                  </div>
-
-                  <p className="text-[11px] text-neutral-400 font-mono">
-                    {targetScope === 'all'
-                      ? 'Updates the default system semester and every scholar’s active shift semester for upcoming scans & manual logs.'
-                      : `Updates ${targetScholar?.name || 'this student'}'s active shift semester for all future attendance logs.`}
-                  </p>
+                <div className="animate-in fade-in duration-150">
+                  <AcademicYearSemesterInput
+                    value={newSemester}
+                    onChange={setNewSemester}
+                    availableSemesters={availableSemesters}
+                    accent="cyan"
+                    required={actionType === 'semester' || assignNewSemester}
+                    showNextButton
+                    showQuickPresets
+                    helperText={
+                      targetScope === 'all'
+                        ? 'Manually adjust Academic Year & Term above. Updates the default system semester and every student’s active shift semester for upcoming scans & manual logs.'
+                        : `Manually adjust Academic Year & Term above. Updates ${targetScholar?.name || 'this student'}'s active shift semester for all future attendance logs.`
+                    }
+                  />
                 </div>
               )}
 
