@@ -19,6 +19,7 @@ import { attendanceService } from '../services/attendanceService';
 import { adminLogService } from '../services/adminLogService';
 import { rosterService } from '../services/rosterService';
 import { settingsService, suggestNextSemester } from '../services/settingsService';
+import { updatesService } from '../services/updatesService';
 import { AcademicYearSemesterInput } from './AcademicYearSemesterInput';
 
 export type ResetArchiveModalAction = 'archive' | 'reset' | 'semester';
@@ -133,6 +134,13 @@ export const ResetArchivedHoursModal: React.FC<ResetArchivedHoursModalProps> = (
         },
         'Admin'
       );
+      updatesService.recordLiveSystemChange({
+        title: `Academic Year & Shift Semester Rolled Over to ${trimmed}`,
+        category: 'policy',
+        summary: `Assigned all registered students and system default shift semester from "${currentAssignedSemester}" to "${trimmed}".`,
+        affectedAreas: ['Semester Rollover (/src/components/ResetArchivedHoursModal.tsx)'],
+        author: 'Admin',
+      }).catch((err) => console.warn('Deferred live semester update:', err));
     }
 
     await adminLogService.recordLog(

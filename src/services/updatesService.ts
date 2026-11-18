@@ -4,15 +4,138 @@ import {
   doc,
   onSnapshot,
   setDoc,
-  updateDoc,
 } from 'firebase/firestore';
 import { cleanObjectForFirestore, db } from '../firebase';
-import { SystemRelease, SystemUpdateItem, UpdateCategory } from '../types';
+import { SystemRelease, SystemUpdateItem } from '../types';
 
 const COLLECTION_NAME = 'system_updates';
 const LOCAL_STORAGE_KEY = 'osc_system_updates_cache_v1';
+const DISMISSED_BUILTINS_KEY = 'osc_dismissed_builtin_updates_v1';
+const BUILTIN_REV_KEY = 'osc_system_updates_builtin_rev';
+const CURRENT_BUILTIN_REV = 3;
 
 export const INITIAL_SYSTEM_ITEMS: SystemUpdateItem[] = [
+  {
+    id: 'upd-realtime-updates-today',
+    title: 'Real-Time System Updates Sync & Today’s Live Changelog Feed',
+    category: 'feature',
+    date: 'November 17, 2026',
+    version: 'v3.0',
+    summary:
+      'Upgraded System Updates with instant Cloud Firestore live listeners, automatic synchronization of new system features, a "Today" live filter, and automatic real-time logging when policies, duty goals, or Academic Years change.',
+    details: [
+      'Live "Updates Today" Filter & TODAY Badge: Highlights all system features and configuration updates applied today with exact timestamps.',
+      'Real-Time Cloud Firestore Sync: Changes published or automatically triggered across any admin workstation appear instantaneously on all connected devices.',
+      'Automatic Built-In Feature Sync: Newly deployed platform capabilities automatically merge into System Updates without manual cache clearing.',
+      'Auto-Tracked Policy & Rollover Updates: Saving system settings, duty goals, or performing roster-wide Academic Year rollovers records live changelog entries for today.',
+    ],
+    affectedAreas: [
+      'Updates Service (/src/services/updatesService.ts)',
+      'System Updates View (/src/components/SystemUpdatesView.tsx)',
+      'Update Form Modal (/src/components/UpdateFormModal.tsx)',
+      'Admin Portal Navigation Badge (/src/components/AdminPortal.tsx)',
+    ],
+  },
+  {
+    id: 'upd-manual-academic-year',
+    title: 'Manual Academic Year & Term Configuration for New Shifts',
+    category: 'feature',
+    date: 'November 17, 2026',
+    version: 'v3.0',
+    summary:
+      'Administrators can now manually set, customize, or step the Academic Year and Term/Semester when rolling over completed shifts, registering students, or updating system defaults.',
+    details: [
+      'Manual Academic Year Field & Year Steppers: Directly type any Academic Year (e.g., 2026-2027, 2027-2028) or bump -1/+1 academic year cleanly.',
+      'Flexible Term Selection: Quick-select 1st Semester, 2nd Semester, Summer Term, 3rd Term, or enter custom term labels.',
+      'Integrated across Archive/Reset/Semester Rollover Modal, Scholar Registration/Edit Modal, Duty Goal Modal, and System Settings.',
+      'Custom Academic Year + Semester combinations are automatically saved to Cloud Firestore presets for quick reuse.',
+    ],
+    affectedAreas: [
+      'Academic Year & Semester Input (/src/components/AcademicYearSemesterInput.tsx)',
+      'Archive, Reset & Rollover Modal (/src/components/ResetArchivedHoursModal.tsx)',
+      'Scholar Registration Modal (/src/components/ScholarFormModal.tsx)',
+      'Duty Goal & System Settings (/src/components/SystemSettingsModal.tsx)',
+      'Settings Service (/src/services/settingsService.ts)',
+    ],
+  },
+  {
+    id: 'upd-dtr-role-intern-support',
+    title: 'Role-Tagged DTR Header & Full Intern Classification Support',
+    category: 'feature',
+    date: 'November 17, 2026',
+    version: 'v3.0',
+    summary:
+      'Appended the student classification (SCHOLAR, VOLUNTEER, INTERN, or SCHOLAR & VOLUNTEER) dynamically to the Daily Time Record (DTR) PDF heading and added full Intern role support across the entire system.',
+    details: [
+      'Dynamic DTR Heading: Exported student DTRs and Test DTR templates now display DAILY TIME RECORD (DTR) - SCHOLAR / VOLUNTEER / INTERN / SCHOLAR & VOLUNTEER with responsive sizing.',
+      'Added Intern as an official AffiliationType alongside Scholar, Volunteer, and Both.',
+      'Configurable Intern Target Goal Hours in Duty Goal Settings and System Settings.',
+      'Added Intern role filters, roster counters, amber neon card styling, and role badges across Attendance Logs, Duty Reports, Archived Repository, Visual Analytics, Scanner Station, and QR Badges.',
+    ],
+    affectedAreas: [
+      'PDF Report Service (/src/services/pdfReportService.ts)',
+      'DTR Test Template Modal (/src/components/DTRTestTemplateModal.tsx)',
+      'Data Types & Settings (/src/types/index.ts, /src/services/settingsService.ts)',
+      'Admin Portal & Reports (/src/components/AdminPortal.tsx, /src/components/DutyHoursReport.tsx)',
+    ],
+  },
+  {
+    id: 'upd-pre-export-verification',
+    title: 'Pre-Export Verification Modal, Unified DTR Layout & Clean Footer',
+    category: 'export',
+    date: 'November 17, 2026',
+    version: 'v3.0',
+    summary:
+      'Unified Student Exported DTRs with the official Test DTR Portrait A4 layout and added a required Pre-Export Verification modal capturing Exporter Name, Office, and Time Exported.',
+    details: [
+      'Consistent Portrait A4 DTR Layout: Both Student Exported DTRs (individual, archived, and bulk ZIP) and Test DTR Templates share the identical PU logo header, watermark overlay, 31-day grid, 8:00 AM normalization, 12PM–1PM lunch exclusion, and CSC Form 48 certification.',
+      'Pre-Export Verification Prompt: Requires Exported By (Name), Office/Department, and Time Exported prior to downloading any PDF or CSV report, and records attribution in Admin Audit Logs.',
+      'Clean Streamlined Header & Footer: Removed the green "DTR FORM NO. 48" badge, removed bottom-left form description text, and placed borderless attribution ("Exported By | Office | Time Exported") cleanly along the bottom footer.',
+    ],
+    affectedAreas: [
+      'Export Details Verification Modal (/src/components/ExportDetailsModal.tsx)',
+      'PDF Report Service (/src/services/pdfReportService.ts)',
+      'Duty Hours & Archived Repository Exports (/src/components/DutyHoursReport.tsx, /src/components/ArchivedHoursRepositoryModal.tsx)',
+    ],
+  },
+  {
+    id: 'upd-shift-semester-tracking',
+    title: 'Per-Student Shift Semester Tracking & Post-Archive Rollover',
+    category: 'feature',
+    date: 'November 17, 2026',
+    version: 'v2.9',
+    summary:
+      'Enabled admins to set and track which semester each student shift belongs to and immediately assign a new semester after shifts are accomplished or archived.',
+    details: [
+      'Added dutySemester tracking on student profiles and automatic semester tagging on QR scans and manual attendance logs.',
+      'Added dedicated "Set New Semester" workflow in Archive/Reset/Rollover Modal working even when active hours are at 0h after archiving.',
+      'Added "Set New Semester ->" shortcuts directly on scholar roster cards and inside the Archived Hours Repository.',
+      'Preserved past semester labels inside archived duty batches for accurate historical transcripts.',
+    ],
+    affectedAreas: [
+      'Roster & Attendance Services (/src/services/rosterService.ts, /src/services/attendanceService.ts)',
+      'Rollover & Archive Repository Modals (/src/components/ResetArchivedHoursModal.tsx, /src/components/ArchivedHoursRepositoryModal.tsx)',
+      'Admin Portal Roster & Logs (/src/components/AdminPortal.tsx)',
+    ],
+  },
+  {
+    id: 'upd-browser-zoom-clean-nav',
+    title: 'Browser-Zoom Responsive UI & Streamlined Navigation Bar',
+    category: 'general',
+    date: 'November 17, 2026',
+    version: 'v2.9',
+    summary:
+      'Enhanced system-wide responsiveness across browser zoom percentages (50%–200%+) and streamlined the top navigation bar with a clean Tools dropdown.',
+    details: [
+      'Fluid Zoom-Adaptive Scaling: Dynamic CSS variables and responsive utility containers adapt spacing, typography, modal heights, and table layouts smoothly at any zoom level.',
+      'Clean Primary Navigation: Retained Attendance Logs, Duty Hours Report, Visual Analytics, Scholar Roster, and Admin Logs as primary tabs while organizing System Updates, Settings, Duty Goal, Rollover, Exports, and Neon toggles inside a clean More Tools dropdown.',
+    ],
+    affectedAreas: [
+      'Global Zoom-Responsive Styling (/src/index.css)',
+      'Admin Portal Navigation & Toolbars (/src/components/AdminPortal.tsx)',
+      'Duty Hours Report & Modals (/src/components/DutyHoursReport.tsx)',
+    ],
+  },
   {
     id: 'upd-duty-hours-archive-reset',
     title: 'Archive or Reset Duty Hours for New Semester Rollovers',
@@ -218,7 +341,7 @@ export const INITIAL_SYSTEM_ITEMS: SystemUpdateItem[] = [
     summary:
       'Dedicated updates tracking view within the Admin Portal detailing every release, feature modification, bug fix, policy change, and update date.',
     details: [
-      'Chronological release timeline detailing all system enhancements from v1.0 to v2.5.',
+      'Chronological release timeline detailing all system enhancements from v1.0 through the latest release.',
       'Filterable by category (Feature, Bug Fix, Policy, Export) and searchable by keyword.',
       'Direct mapping to original administrator requests and system component locations.',
       'System health and build version indicators for administrative audit compliance.',
@@ -267,8 +390,77 @@ export const INITIAL_SYSTEM_ITEMS: SystemUpdateItem[] = [
   },
 ];
 
+export function formatCurrentSystemDate(): string {
+  return new Date().toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+export function isUpdateDateToday(dateStr?: string): boolean {
+  if (!dateStr) return false;
+  const parsed = Date.parse(dateStr);
+  if (Number.isNaN(parsed)) {
+    return dateStr.trim().toLowerCase() === formatCurrentSystemDate().toLowerCase();
+  }
+  const d = new Date(parsed);
+  const now = new Date();
+  return (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  );
+}
+
+export function formatShortSystemDate(dateStr?: string): string {
+  if (!dateStr) {
+    return new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  }
+  const parsed = Date.parse(dateStr);
+  if (!Number.isNaN(parsed)) {
+    return new Date(parsed).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  }
+  return dateStr;
+}
+
+const BUILTIN_INDEX_MAP = new Map<string, number>(
+  INITIAL_SYSTEM_ITEMS.map((item, idx) => [item.id, idx])
+);
+const BUILTIN_ITEM_MAP = new Map<string, SystemUpdateItem>(
+  INITIAL_SYSTEM_ITEMS.map((item) => [item.id, item])
+);
+
+function parseVersionNumber(ver?: string): number {
+  return parseFloat((ver || '0').replace(/[^0-9.]/g, '')) || 0;
+}
+
+function sortSystemUpdates(items: SystemUpdateItem[]): SystemUpdateItem[] {
+  return [...items].sort((a, b) => {
+    const dateA = Date.parse(a.date || '');
+    const dateB = Date.parse(b.date || '');
+    const validA = Number.isNaN(dateA) ? 0 : dateA;
+    const validB = Number.isNaN(dateB) ? 0 : dateB;
+    if (validB !== validA) return validB - validA;
+
+    const verDiff = parseVersionNumber(b.version) - parseVersionNumber(a.version);
+    if (verDiff !== 0) return verDiff;
+
+    const tsA = Date.parse(a.updatedAt || a.createdAt || '');
+    const tsB = Date.parse(b.updatedAt || b.createdAt || '');
+    const validTsA = Number.isNaN(tsA) ? 0 : tsA;
+    const validTsB = Number.isNaN(tsB) ? 0 : tsB;
+    if (validTsB !== validTsA) return validTsB - validTsA;
+
+    const idxA = BUILTIN_INDEX_MAP.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+    const idxB = BUILTIN_INDEX_MAP.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+    return idxA - idxB;
+  });
+}
+
 class UpdatesService {
   private items: SystemUpdateItem[] = [];
+  private lastSyncedAt: string = new Date().toISOString();
   private listeners: ((releases: SystemRelease[], items: SystemUpdateItem[]) => void)[] = [];
   private unsubscribeFirestore: (() => void) | null = null;
 
@@ -277,21 +469,105 @@ class UpdatesService {
     this.initFirestoreListener();
   }
 
+  private getDismissedBuiltInIds(): Set<string> {
+    if (typeof window === 'undefined') return new Set();
+    try {
+      const raw = localStorage.getItem(DISMISSED_BUILTINS_KEY);
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) return new Set(arr);
+      }
+    } catch {
+      // ignore
+    }
+    return new Set();
+  }
+
+  private markBuiltInDismissed(id: string) {
+    if (typeof window === 'undefined' || !BUILTIN_INDEX_MAP.has(id)) return;
+    try {
+      const set = this.getDismissedBuiltInIds();
+      set.add(id);
+      localStorage.setItem(DISMISSED_BUILTINS_KEY, JSON.stringify(Array.from(set)));
+    } catch {
+      // ignore
+    }
+  }
+
+  private shouldUpgradeBuiltInDefinitions(): boolean {
+    if (typeof window === 'undefined') return false;
+    try {
+      const storedRev = parseInt(localStorage.getItem(BUILTIN_REV_KEY) || '0', 10);
+      return storedRev < CURRENT_BUILTIN_REV;
+    } catch {
+      return false;
+    }
+  }
+
+  private markBuiltInRevSynced() {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.setItem(BUILTIN_REV_KEY, String(CURRENT_BUILTIN_REV));
+    } catch {
+      // ignore
+    }
+  }
+
+  private mergeWithBuiltIns(
+    existingItems: SystemUpdateItem[],
+    refreshUneditedBuiltIns: boolean
+  ): {
+    merged: SystemUpdateItem[];
+    itemsToSyncToCloud: SystemUpdateItem[];
+  } {
+    const dismissed = this.getDismissedBuiltInIds();
+    const itemsToSyncToCloud: SystemUpdateItem[] = [];
+    const seenIds = new Set<string>();
+
+    const updatedExisting = existingItems.map((item) => {
+      seenIds.add(item.id);
+      const latestBuiltIn = BUILTIN_ITEM_MAP.get(item.id);
+      if (
+        refreshUneditedBuiltIns &&
+        latestBuiltIn &&
+        !item.updatedAt &&
+        (item.date !== latestBuiltIn.date ||
+          item.version !== latestBuiltIn.version ||
+          item.summary !== latestBuiltIn.summary)
+      ) {
+        itemsToSyncToCloud.push(latestBuiltIn);
+        return latestBuiltIn;
+      }
+      return item;
+    });
+
+    const missingBuiltIns = INITIAL_SYSTEM_ITEMS.filter(
+      (b) => !seenIds.has(b.id) && !dismissed.has(b.id)
+    );
+    itemsToSyncToCloud.push(...missingBuiltIns);
+
+    const merged = sortSystemUpdates([...updatedExisting, ...missingBuiltIns]);
+    return { merged, itemsToSyncToCloud };
+  }
+
   private loadFromCache() {
     if (typeof window === 'undefined') return;
     try {
+      const refreshBuiltIns = this.shouldUpgradeBuiltInDefinitions();
       const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          this.items = parsed;
+          const { merged } = this.mergeWithBuiltIns(parsed, refreshBuiltIns);
+          this.items = merged;
+          this.saveToCache(this.items);
           return;
         }
       }
-      this.items = [...INITIAL_SYSTEM_ITEMS];
+      this.items = sortSystemUpdates([...INITIAL_SYSTEM_ITEMS]);
     } catch (e) {
       console.warn('Failed to load system updates from local cache:', e);
-      this.items = [...INITIAL_SYSTEM_ITEMS];
+      this.items = sortSystemUpdates([...INITIAL_SYSTEM_ITEMS]);
     }
   }
 
@@ -311,6 +587,7 @@ class UpdatesService {
       this.unsubscribeFirestore = onSnapshot(
         colRef,
         (snapshot) => {
+          this.lastSyncedAt = new Date().toISOString();
           if (!snapshot.empty) {
             const cloudItems: SystemUpdateItem[] = [];
             snapshot.forEach((docSnap) => {
@@ -320,12 +597,28 @@ class UpdatesService {
                 id: docSnap.id,
               });
             });
-            this.items = cloudItems.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+            const refreshBuiltIns = this.shouldUpgradeBuiltInDefinitions();
+            const { merged, itemsToSyncToCloud } = this.mergeWithBuiltIns(
+              cloudItems,
+              refreshBuiltIns
+            );
+            this.items = merged;
             this.saveToCache(this.items);
             this.notify();
+
+            if (itemsToSyncToCloud.length > 0) {
+              this.syncBuiltInItemsToFirestore(itemsToSyncToCloud)
+                .then(() => {
+                  if (refreshBuiltIns) this.markBuiltInRevSynced();
+                })
+                .catch((err) => console.warn('Auto-sync new system updates deferred:', err));
+            } else if (refreshBuiltIns) {
+              this.markBuiltInRevSynced();
+            }
           } else {
-            // Seed initial records to Firestore
-            this.seedInitialItems().catch((err) => console.warn('Updates seed deferred:', err));
+            this.syncBuiltInItemsToFirestore(INITIAL_SYSTEM_ITEMS)
+              .then(() => this.markBuiltInRevSynced())
+              .catch((err) => console.warn('Updates seed deferred:', err));
           }
         },
         (err) => {
@@ -337,14 +630,14 @@ class UpdatesService {
     }
   }
 
-  private async seedInitialItems(): Promise<void> {
-    for (const item of INITIAL_SYSTEM_ITEMS) {
+  private async syncBuiltInItemsToFirestore(itemsToSync: SystemUpdateItem[]): Promise<void> {
+    for (const item of itemsToSync) {
       try {
         const docRef = doc(db, COLLECTION_NAME, item.id);
         const clean = cleanObjectForFirestore(item);
         await setDoc(docRef, clean, { merge: true });
       } catch (e) {
-        console.warn('Failed to seed update item:', item.id, e);
+        console.warn('Failed to sync update item:', item.id, e);
       }
     }
   }
@@ -364,20 +657,47 @@ class UpdatesService {
     return [...this.items];
   }
 
+  public getTodayCount(): number {
+    return this.items.filter((i) => isUpdateDateToday(i.date)).length;
+  }
+
+  public getLastSyncedAt(): string {
+    return this.lastSyncedAt;
+  }
+
+  public getLatestVersion(): string {
+    const releases = this.getReleases();
+    return releases[0]?.version || 'v3.0';
+  }
+
+  public getLatestBuildBadge(): { version: string; date: string; shortDate: string; todayCount: number } {
+    const releases = this.getReleases();
+    const latest = releases[0];
+    const version = latest?.version || 'v3.0';
+    const date = latest?.date || formatCurrentSystemDate();
+    return {
+      version,
+      date,
+      shortDate: formatShortSystemDate(date),
+      todayCount: this.getTodayCount(),
+    };
+  }
+
   public getReleases(): SystemRelease[] {
-    // Group items by version
+    const sortedItems = sortSystemUpdates(this.items);
     const versionMap: Record<string, SystemUpdateItem[]> = {};
-    for (const item of this.items) {
-      const ver = item.version || 'v2.5';
+    for (const item of sortedItems) {
+      const ver = item.version || 'v3.0';
       if (!versionMap[ver]) versionMap[ver] = [];
       versionMap[ver].push(item);
     }
 
     const versions = Object.keys(versionMap).sort((a, b) => {
-      // Sort desc by version number
-      const numA = parseFloat(a.replace(/[^0-9.]/g, '')) || 0;
-      const numB = parseFloat(b.replace(/[^0-9.]/g, '')) || 0;
-      return numB - numA;
+      const numDiff = parseVersionNumber(b) - parseVersionNumber(a);
+      if (numDiff !== 0) return numDiff;
+      const dateA = Date.parse(versionMap[a][0]?.date || '') || 0;
+      const dateB = Date.parse(versionMap[b][0]?.date || '') || 0;
+      return dateB - dateA;
     });
 
     return versions.map((ver, idx) => {
@@ -385,8 +705,14 @@ class UpdatesService {
       const latestItem = items[0];
       const isCurrent = idx === 0;
 
-      let title = `System Update ${ver}`;
-      if (ver === 'v2.5') {
+      let title = latestItem?.title || `System Update ${ver}`;
+      if (ver === 'v3.0') {
+        title = 'Real-Time Today Updates, Manual Academic Year Rollovers, Role-Tagged DTRs & Intern Support';
+      } else if (ver === 'v2.9') {
+        title = 'Shift Semester Tracking, Zoom-Responsive UI & Streamlined Portal Navigation';
+      } else if (ver === 'v2.8') {
+        title = 'Archive & Reset Duty Hours Repository, Semester Rollovers & 1-Click Restore';
+      } else if (ver === 'v2.5') {
         title = 'Dynamic System Architecture, Custom Signatories & Real-Time Configurator';
       } else if (ver === 'v2.4') {
         title = 'Unified Attendance Engine, Badge PNG Export, Account Archiving & Clearance Updates';
@@ -398,7 +724,7 @@ class UpdatesService {
 
       return {
         version: ver,
-        date: latestItem?.date || 'October 26, 2026',
+        date: latestItem?.date || formatCurrentSystemDate(),
         releaseTitle: title,
         status: isCurrent ? 'current' : 'previous',
         summary: latestItem?.summary || `Release package ${ver}`,
@@ -412,13 +738,17 @@ class UpdatesService {
     itemData: Omit<SystemUpdateItem, 'id' | 'createdAt'>
   ): Promise<SystemUpdateItem> {
     const id = `upd-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    const resolvedDate = itemData.date?.trim() || formatCurrentSystemDate();
     const newItem: SystemUpdateItem = {
       ...itemData,
+      date: resolvedDate,
+      version: itemData.version?.trim() || this.getLatestVersion(),
       id,
       createdAt: new Date().toISOString(),
     };
 
-    this.items = [newItem, ...this.items];
+    this.items = sortSystemUpdates([newItem, ...this.items]);
+    this.lastSyncedAt = new Date().toISOString();
     this.saveToCache(this.items);
     this.notify();
 
@@ -433,6 +763,33 @@ class UpdatesService {
     return newItem;
   }
 
+  /**
+   * Automatically records a live system configuration, goal, or Academic Year update dated Today
+   * so System Updates stays synchronized in real time across connected stations.
+   */
+  public async recordLiveSystemChange(params: {
+    title: string;
+    category?: SystemUpdateItem['category'];
+    summary: string;
+    details?: string[];
+    affectedAreas?: string[];
+    author?: string;
+  }): Promise<SystemUpdateItem> {
+    return this.addUpdate({
+      title: params.title,
+      category: params.category || 'policy',
+      date: formatCurrentSystemDate(),
+      version: this.getLatestVersion(),
+      summary: params.summary,
+      details: params.details && params.details.length > 0 ? params.details : [params.summary],
+      affectedAreas:
+        params.affectedAreas && params.affectedAreas.length > 0
+          ? params.affectedAreas
+          : ['Live System Configuration'],
+      author: params.author || 'Admin',
+    });
+  }
+
   public async updateItem(
     id: string,
     updates: Partial<SystemUpdateItem>
@@ -443,10 +800,14 @@ class UpdatesService {
     const updatedItem: SystemUpdateItem = {
       ...this.items[idx],
       ...updates,
+      date: updates.date?.trim() || this.items[idx].date || formatCurrentSystemDate(),
       updatedAt: new Date().toISOString(),
     };
 
-    this.items[idx] = updatedItem;
+    const nextItems = [...this.items];
+    nextItems[idx] = updatedItem;
+    this.items = sortSystemUpdates(nextItems);
+    this.lastSyncedAt = new Date().toISOString();
     this.saveToCache(this.items);
     this.notify();
 
@@ -462,7 +823,9 @@ class UpdatesService {
   }
 
   public async deleteItem(id: string): Promise<void> {
+    this.markBuiltInDismissed(id);
     this.items = this.items.filter((i) => i.id !== id);
+    this.lastSyncedAt = new Date().toISOString();
     this.saveToCache(this.items);
     this.notify();
 

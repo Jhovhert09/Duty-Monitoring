@@ -22,6 +22,7 @@ import {
 } from '../services/settingsService';
 import { adminAuthService } from '../services/adminAuthService';
 import { adminLogService } from '../services/adminLogService';
+import { updatesService } from '../services/updatesService';
 import { AdminCredentialsModal } from './AdminCredentialsModal';
 import { AcademicYearSemesterInput } from './AcademicYearSemesterInput';
 import {
@@ -228,6 +229,13 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
         `Semester "${semesterTitle.trim()}", goal ${defaultGoalHours}h, and lunch policies synchronized.`,
         'SUCCESS'
       );
+      updatesService.recordLiveSystemChange({
+        title: `System Policies Updated (${trimmedSem || 'Default Term'})`,
+        category: 'policy',
+        summary: `Updated global duty goals (Default ${defaultGoalHours}h, Intern ${internGoalHours}h), Academic Term "${trimmedSem || 'Default'}", lunch policy, and signatories across all stations.`,
+        affectedAreas: ['System Settings (/src/services/settingsService.ts)'],
+        author: 'Admin Portal',
+      }).catch((err) => console.warn('Deferred live update log:', err));
       setSaveSuccess(true);
       if (onSaved) onSaved();
       setTimeout(() => {

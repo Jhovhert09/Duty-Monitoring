@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, Sparkles, Check, Plus, Trash2, Tag, Calendar, Layers, AlertCircle } from 'lucide-react';
-import { SystemUpdateItem, UpdateCategory } from '../types';
-import { updatesService } from '../services/updatesService';
+import { SystemUpdateItem } from '../types';
+import { formatCurrentSystemDate, updatesService } from '../services/updatesService';
 
 interface UpdateFormModalProps {
   itemToEdit?: SystemUpdateItem | null;
@@ -14,19 +14,15 @@ export const UpdateFormModal: React.FC<UpdateFormModalProps> = ({
   onClose,
   onSaved,
 }) => {
+  const latestVersion = updatesService.getLatestVersion();
   const [title, setTitle] = useState(itemToEdit?.title || '');
-  const [version, setVersion] = useState(itemToEdit?.version || 'v2.5');
+  const [version, setVersion] = useState(itemToEdit?.version || latestVersion);
   const [category, setCategory] = useState<SystemUpdateItem['category']>(
     itemToEdit?.category || 'feature'
   );
   const [date, setDate] = useState(() => {
     if (itemToEdit?.date) return itemToEdit.date;
-    const now = new Date();
-    return now.toLocaleDateString('en-US', {
-      month: 'long',
-      day: 'numeric',
-      year: 'numeric',
-    });
+    return formatCurrentSystemDate();
   });
   const [summary, setSummary] = useState(itemToEdit?.summary || '');
   const [detailsText, setDetailsText] = useState(
@@ -66,9 +62,9 @@ export const UpdateFormModal: React.FC<UpdateFormModalProps> = ({
       if (itemToEdit) {
         await updatesService.updateItem(itemToEdit.id, {
           title: title.trim(),
-          version: version.trim() || 'v2.5',
+          version: version.trim() || latestVersion,
           category,
-          date: date.trim(),
+          date: date.trim() || formatCurrentSystemDate(),
           summary: summary.trim(),
           details: details.length > 0 ? details : [summary.trim()],
           affectedAreas:
@@ -77,9 +73,9 @@ export const UpdateFormModal: React.FC<UpdateFormModalProps> = ({
       } else {
         await updatesService.addUpdate({
           title: title.trim(),
-          version: version.trim() || 'v2.5',
+          version: version.trim() || latestVersion,
           category,
-          date: date.trim(),
+          date: date.trim() || formatCurrentSystemDate(),
           summary: summary.trim(),
           details: details.length > 0 ? details : [summary.trim()],
           affectedAreas:
@@ -156,7 +152,7 @@ export const UpdateFormModal: React.FC<UpdateFormModalProps> = ({
                 type="text"
                 value={version}
                 onChange={(e) => setVersion(e.target.value)}
-                placeholder="e.g. v2.5"
+                placeholder={`e.g. ${latestVersion}`}
                 className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-neutral-100 placeholder:text-neutral-600 focus:outline-none focus:border-emerald-500"
               />
             </div>
@@ -179,14 +175,23 @@ export const UpdateFormModal: React.FC<UpdateFormModalProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-neutral-300 font-semibold uppercase text-[11px]">
-                Date Display
-              </label>
+              <div className="flex items-center justify-between">
+                <label className="text-neutral-300 font-semibold uppercase text-[11px]">
+                  Date Display
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setDate(formatCurrentSystemDate())}
+                  className="text-[10px] text-emerald-400 hover:text-emerald-300 underline cursor-pointer"
+                >
+                  Today
+                </button>
+              </div>
               <input
                 type="text"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                placeholder="e.g. October 26, 2026"
+                placeholder={`e.g. ${formatCurrentSystemDate()}`}
                 className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-neutral-100 placeholder:text-neutral-600 focus:outline-none focus:border-emerald-500"
               />
             </div>

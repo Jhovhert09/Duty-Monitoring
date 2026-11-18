@@ -67,6 +67,7 @@ import { settingsService } from '../services/settingsService';
 import { adminAuthService } from '../services/adminAuthService';
 import { adminLogService } from '../services/adminLogService';
 import { syncService, SyncPing } from '../services/syncService';
+import { updatesService } from '../services/updatesService';
 import { maskEmail, maskPhone, maskStudentId } from '../utils/privacyHelper';
 import { AttendanceFilter, AttendanceLog, ExportMetadata, Scholar, AffiliationType } from '../types';
 import { AdminCredentialsModal } from './AdminCredentialsModal';
@@ -227,6 +228,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const [lastSyncPing, setLastSyncPing] = useState<SyncPing | null>(null);
   const [isPinging, setIsPinging] = useState<boolean>(false);
   const [syncSuccessMessage, setSyncSuccessMessage] = useState<string | null>(null);
+  const [latestBuildBadge, setLatestBuildBadge] = useState(() => updatesService.getLatestBuildBadge());
+
+  // Keep Admin Portal build version & date pill synced with System Updates in real time
+  useEffect(() => {
+    const unsubUpdates = updatesService.subscribe(() => {
+      setLatestBuildBadge(updatesService.getLatestBuildBadge());
+    });
+    return () => unsubUpdates();
+  }, []);
 
   // Live admin credentials synchronization across devices
   useEffect(() => {
@@ -1068,11 +1078,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                         : 'hover:bg-neutral-800/90 text-neutral-300 hover:text-white'
                     }`}
                   >
-                    <span className="flex items-center gap-2.5">
+                    <span className="flex items-center gap-2">
                       <History className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                       <span>System Updates</span>
+                      {latestBuildBadge.todayCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9px] font-bold">
+                          +{latestBuildBadge.todayCount} Today
+                        </span>
+                      )}
                     </span>
-                    <span className="text-[10px] text-neutral-400">v2.4 · Oct 22</span>
+                    <span className="text-[10px] text-emerald-300 font-semibold">
+                      {latestBuildBadge.version} · {latestBuildBadge.shortDate}
+                    </span>
                   </button>
                 </div>
               </div>

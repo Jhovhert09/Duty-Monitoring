@@ -25,7 +25,11 @@ import {
   Zap,
 } from 'lucide-react';
 import { RunningNeonCard } from './RunningNeonCard';
-import { updatesService } from '../services/updatesService';
+import {
+  formatCurrentSystemDate,
+  isUpdateDateToday,
+  updatesService,
+} from '../services/updatesService';
 import { SystemRelease, SystemUpdateItem, UpdateCategory } from '../types';
 import { UpdateFormModal } from './UpdateFormModal';
 
@@ -36,7 +40,9 @@ interface SystemUpdatesViewProps {
 export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigateToTab }) => {
   const [releases, setReleases] = useState<SystemRelease[]>(() => updatesService.getReleases());
   const [allItems, setAllItems] = useState<SystemUpdateItem[]>(() => updatesService.getItems());
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>(() => updatesService.getLastSyncedAt());
   const [selectedCategory, setSelectedCategory] = useState<UpdateCategory>('all');
+  const [todayOnly, setTodayOnly] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
 
@@ -51,6 +57,7 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
     const unsubscribe = updatesService.subscribe((updatedReleases, items) => {
       setReleases(updatedReleases);
       setAllItems(items);
+      setLastSyncedAt(updatesService.getLastSyncedAt());
     });
     return () => unsubscribe();
   }, []);
@@ -66,11 +73,19 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
     }
   };
 
+  const todayUpdatesCount = useMemo(
+    () => allItems.filter((item) => isUpdateDateToday(item.date)).length,
+    [allItems]
+  );
+
   // Filtered releases
   const filteredReleases = useMemo(() => {
     return releases
       .map((release) => {
         const filteredItems = release.items.filter((item) => {
+          if (todayOnly && !isUpdateDateToday(item.date)) {
+            return false;
+          }
           // Category filter
           if (selectedCategory !== 'all' && item.category !== selectedCategory) {
             return false;
@@ -93,8 +108,8 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
           items: filteredItems,
         };
       })
-      .filter((release) => release.items.length > 0 || !searchQuery.trim());
-  }, [releases, selectedCategory, searchQuery]);
+      .filter((release) => release.items.length > 0 || (!searchQuery.trim() && !todayOnly));
+  }, [releases, selectedCategory, todayOnly, searchQuery]);
 
   const totalUpdatesCount = allItems.length;
 
@@ -153,9 +168,14 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
             <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400 font-mono">
               <span className="text-emerald-400 font-semibold">OSC Duty Scholar System</span>
               <span aria-hidden="true">·</span>
-              <span>Dynamic Changelog Tracker</span>
+              <span>Real-Time Changelog</span>
               <span aria-hidden="true">·</span>
-              <span className="text-neutral-300 font-medium">Cloud Firestore Synced</span>
+              <span className="inline-flex items-center gap-1.5 text-emerald-300 font-medium">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                Live Sync ({new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })})
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="text-neutral-300">{formatCurrentSystemDate()}</span>
             </div>
             <h2 className="text-xl md:text-2xl font-bold text-white tracking-tight mt-1">
               Dynamic System Updates &amp; Release Notes
@@ -192,8 +212,8 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
               </div>
               <div className="text-xs font-mono">
                 <div className="text-neutral-400 text-[10px]">Latest Build</div>
-                <div className="text-sm font-bold text-white">{latestRelease?.version || 'v2.5'}</div>
-                <div className="text-fuchsia-400 text-[10px]">{latestRelease?.date || 'Live Sync'}</div>
+                <div className="text-sm font-bold text-white">{latestRelease?.version || updatesService.getLatestVersion()}</div>
+                <div className="text-fuchsia-400 text-[10px]">{latestRelease?.date || updatesService.getLatestBuildBadge().date}</div>
               </div>
             </RunningNeonCard>
           </div>
@@ -205,14 +225,29 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
             <button
               type="button"
-              onClick={() => setSelectedCategory('all')}
+              onClick={() => {
+                setSelectedCategory('all');
+                setTodayOnly(false);
+              }}
               className={`px-3 py-1.5 rounded-lg text-xs font-mono font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                selectedCategory === 'all'
+                selectedCategory === 'all' && !todayOnly
                   ? 'bg-neutral-800 text-white shadow-sm'
                   : 'text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800/40'
               }`}
             >
               All Updates ({totalUpdatesCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTodayOnly((prev) => !prev)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                todayOnly
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'bg-emerald-950/40 text-emerald-300 border border-emerald-700/50 hover:bg-emerald-900/50'
+              }`}
+            >
+              <Zap className="w-3 h-3" />
+              <span>Today ({todayUpdatesCount})</span>
             </button>
             <button
               type="button"
@@ -357,9 +392,22 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
 
                           <h4 className="text-sm font-bold text-neutral-100">{item.title}</h4>
 
-                          <div className="flex items-center gap-1.5 text-[11px] text-neutral-500 font-mono ml-auto md:ml-0">
+                          <div className="flex items-center gap-1.5 text-[11px] text-neutral-500 font-mono ml-auto md:ml-0 flex-wrap">
+                            {isUpdateDateToday(item.date) && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9px] font-bold uppercase tracking-wider">
+                                Today
+                              </span>
+                            )}
                             <span>Updated on</span>
                             <span className="text-neutral-300 font-semibold">{item.date}</span>
+                            {(item.updatedAt || item.createdAt) && (
+                              <span className="text-emerald-400/90">
+                                {new Date(item.updatedAt || item.createdAt || '').toLocaleTimeString([], {
+                                  hour: 'numeric',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            )}
                             <span aria-hidden="true">·</span>
                             <span>{item.version}</span>
                           </div>

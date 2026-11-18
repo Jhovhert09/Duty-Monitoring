@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Target, X, Check, Clock, Award, ShieldAlert, Sparkles, RefreshCw } from 'lucide-react';
 import { settingsService } from '../services/settingsService';
+import { updatesService } from '../services/updatesService';
 import { DutyGoalSettings } from '../types';
 import { AcademicYearSemesterInput } from './AcademicYearSemesterInput';
 
@@ -50,6 +51,13 @@ export const DutyGoalModal: React.FC<DutyGoalModalProps> = ({ onClose, onGoalUpd
       if (trimmedSem) {
         await settingsService.registerSemesterOption(trimmedSem, 'Admin');
       }
+      updatesService.recordLiveSystemChange({
+        title: `Duty Goal & Clearance Targets Updated (${Math.max(1, defaultGoal)}h)`,
+        category: 'policy',
+        summary: `Updated target hours — Standard: ${Math.max(1, defaultGoal)}h, Scholar: ${Math.max(1, scholarGoal)}h, Volunteer: ${Math.max(1, volunteerGoal)}h, Intern: ${Math.max(1, internGoal)}h, Both: ${Math.max(1, bothGoal)}h${trimmedSem ? ` for ${trimmedSem}` : ''}.`,
+        affectedAreas: ['Duty Goal Config (/src/components/DutyGoalModal.tsx)'],
+        author: 'Admin',
+      }).catch((err) => console.warn('Deferred live goal update:', err));
       if (onGoalUpdated) {
         onGoalUpdated(Math.max(1, defaultGoal));
       }
