@@ -171,6 +171,62 @@ export function suggestNextSemester(current?: string): string {
   return composeSemesterString(academicYear, '2nd Semester');
 }
 
+function getSemesterSortWeight(semester?: string): number {
+  const trimmed = (semester || '').trim();
+  if (!trimmed) return -1;
+  const { academicYear, term } = parseSemesterParts(trimmed);
+  const yearMatch = academicYear.match(/^(\d{4})/);
+  const startYear = yearMatch ? parseInt(yearMatch[1], 10) : 0;
+
+  let termRank = 5;
+  if (/1st\s*(?:sem|term)|first\s*(?:sem|term)/i.test(term)) termRank = 1;
+  else if (/2nd\s*(?:sem|term)|second\s*(?:sem|term)/i.test(term)) termRank = 2;
+  else if (/3rd\s*(?:sem|term)|third\s*(?:sem|term)/i.test(term)) termRank = 3;
+  else if (/summer|midyear|short/i.test(term)) termRank = 4;
+
+  return startYear * 10 + termRank;
+}
+
+/**
+ * Chronologically compares two semester strings (e.g. "AY 2026-2027 1st Semester" vs "2nd Semester").
+ * Blank/missing semesters are always placed at the end regardless of direction.
+ */
+export function compareSemesters(
+  a?: string,
+  b?: string,
+  direction: 'asc' | 'desc' = 'desc'
+): number {
+  const cleanA = (a || '').trim();
+  const cleanB = (b || '').trim();
+  if (!cleanA && !cleanB) return 0;
+  if (!cleanA) return 1;
+  if (!cleanB) return -1;
+
+  const weightA = getSemesterSortWeight(cleanA);
+  const weightB = getSemesterSortWeight(cleanB);
+  if (weightA !== weightB) {
+    return direction === 'asc' ? weightA - weightB : weightB - weightA;
+  }
+  return direction === 'asc'
+    ? cleanA.localeCompare(cleanB)
+    : cleanB.localeCompare(cleanA);
+}
+
+/**
+ * Merges system semester presets with any extra discovered semesters (from scholars/logs/archives),
+ * returning a deduplicated list sorted chronologically (newest first).
+ */
+export function collectAllSemesterOptions(extras: (string | undefined)[] = []): string[] {
+  const merged = new Set<string>();
+  settingsService.getSemesters().forEach((s) => {
+    if (s?.trim()) merged.add(s.trim());
+  });
+  extras.forEach((s) => {
+    if (s?.trim()) merged.add(s.trim());
+  });
+  return Array.from(merged).sort((a, b) => compareSemesters(a, b, 'desc'));
+}
+
 export const DEFAULT_DUTY_SETTINGS: DutyGoalSettings = {
   defaultGoalHours: 50,
   scholarGoalHours: 50,

@@ -23,6 +23,7 @@ import { ExportMetadata, Scholar, ScholarArchivedDutySummary, ScholarDutySession
 import { attendanceService, formatDateDisplay } from '../services/attendanceService';
 import { adminLogService } from '../services/adminLogService';
 import { pdfReportService } from '../services/pdfReportService';
+import { collectAllSemesterOptions, compareSemesters } from '../services/settingsService';
 import { maskStudentId } from '../utils/privacyHelper';
 import { ExportDetailsModal } from './ExportDetailsModal';
 
@@ -44,6 +45,8 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedScholarId, setSelectedScholarId] = useState<string | null>(null);
   const [affiliationFilter, setAffiliationFilter] = useState<'all' | 'Scholar' | 'Volunteer' | 'Intern' | 'Both'>('all');
+  const [semesterFilter, setSemesterFilter] = useState<string>('all');
+  const [sortBy, setSortBy] = useState<'hours' | 'recent' | 'semester-desc' | 'semester-asc' | 'name'>('hours');
   const [pendingExportSummary, setPendingExportSummary] = useState<ScholarArchivedDutySummary | null>(null);
   const [isExportingArchivedPdf, setIsExportingArchivedPdf] = useState<boolean>(false);
   const [selectedBatchId, setSelectedBatchId] = useState<string>('all');
@@ -54,19 +57,49 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
   // Compute all archived duty summaries per person
   const allArchivedSummaries = attendanceService.getArchivedDutySummariesPerPerson(scholars);
 
-  // Filter summaries based on query and affiliation
-  const filteredSummaries = allArchivedSummaries.filter((s) => {
-    if (affiliationFilter !== 'all' && s.affiliationType !== affiliationFilter) {
-      return false;
-    }
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase().trim();
-    return (
-      s.name.toLowerCase().includes(q) ||
-      s.studentId.toLowerCase().includes(q) ||
-      s.program.toLowerCase().includes(q)
-    );
-  });
+  const archivedSemesterOptions = collectAllSemesterOptions([
+    ...allArchivedSummaries.flatMap((s) => s.batches.map((b) => b.semester)),
+    ...allArchivedSummaries.flatMap((s) => s.allSessions.map((sess) => sess.semester)),
+    ...scholars.map((sc) => sc.dutySemester),
+  ]);
+
+  // Filter and sort summaries
+  const filteredSummaries = allArchivedSummaries
+    .filter((s) => {
+      if (affiliationFilter !== 'all' && s.affiliationType !== affiliationFilter) {
+        return false;
+      }
+      if (semesterFilter !== 'all') {
+        const hasBatchSem = s.batches.some((b) => b.semester === semesterFilter);
+        const hasSessionSem = s.allSessions.some((sess) => sess.semester === semesterFilter);
+        const scholarSem = scholars.find((sc) => sc.id === s.scholarId)?.dutySemester;
+        if (!hasBatchSem && !hasSessionSem && scholarSem !== semesterFilter) {
+          return false;
+        }
+      }
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase().trim();
+      return (
+        s.name.toLowerCase().includes(q) ||
+        s.studentId.toLowerCase().includes(q) ||
+        s.program.toLowerCase().includes(q) ||
+        s.batches.some((b) => (b.semester || '').toLowerCase().includes(q))
+      );
+    })
+    .sort((a, b) => {
+      if (sortBy === 'hours') return b.totalArchivedMinutes - a.totalArchivedMinutes;
+      if (sortBy === 'recent') return (b.lastDate || '').localeCompare(a.lastDate || '');
+      if (sortBy === 'name') return a.name.localeCompare(b.name);
+      if (sortBy === 'semester-desc' || sortBy === 'semester-asc') {
+        const dir = sortBy === 'semester-asc' ? 'asc' : 'desc';
+        const semA = a.batches[0]?.semester || scholars.find((sc) => sc.id === a.scholarId)?.dutySemester;
+        const semB = b.batches[0]?.semester || scholars.find((sc) => sc.id === b.scholarId)?.dutySemester;
+        const cmp = compareSemesters(semA, semB, dir);
+        if (cmp !== 0) return cmp;
+        return b.totalArchivedMinutes - a.totalArchivedMinutes;
+      }
+      return 0;
+    });
 
   // Selected scholar inspection
   const selectedSummary = selectedScholarId
@@ -293,7 +326,7 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
             />
           </div>
 
-          <div className="flex items-center gap-2 text-xs font-mono">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
             <span className="text-neutral-500">Role:</span>
             <select
               value={affiliationFilter}
@@ -305,6 +338,33 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
               <option value="Volunteer">Volunteers Only</option>
               <option value="Intern">Interns Only</option>
               <option value="Both">Both (Scholar &amp; Volunteer)</option>
+            </select>
+
+            <span className="text-neutral-500 ml-1">Semester:</span>
+            <select
+              value={semesterFilter}
+              onChange={(e) => setSemesterFilter(e.target.value)}
+              className="bg-neutral-950 border border-neutral-800 text-neutral-300 rounded-xl px-2.5 py-1.5 text-xs font-mono focus:outline-none max-w-[200px]"
+            >
+              <option value="all">All Semesters</option>
+              {archivedSemesterOptions.map((sem) => (
+                <option key={sem} value={sem}>
+                  {sem}
+                </option>
+              ))}
+            </select>
+
+            <span className="text-neutral-500 ml-1">Sort:</span>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as any)}
+              className="bg-neutral-950 border border-neutral-800 text-neutral-300 rounded-xl px-2.5 py-1.5 text-xs font-mono focus:outline-none"
+            >
+              <option value="hours">Most Hours</option>
+              <option value="recent">Most Recent</option>
+              <option value="semester-desc">Semester (Newest)</option>
+              <option value="semester-asc">Semester (Oldest)</option>
+              <option value="name">Name (A → Z)</option>
             </select>
           </div>
         </div>

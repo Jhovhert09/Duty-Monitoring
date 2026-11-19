@@ -9,7 +9,7 @@ import {
 import { cleanObjectForFirestore, db } from '../firebase';
 import { AttendanceFilter, AttendanceLog, DailyScholarDutyTotal, DutyAction, ExportMetadata, ScanResult, Scholar, ScholarDutySession, ScholarDutySummary, ScholarArchivedDutySummary, ScholarArchivedBatch } from '../types';
 import { rosterService } from './rosterService';
-import { settingsService } from './settingsService';
+import { compareSemesters, settingsService } from './settingsService';
 
 const COLLECTION_NAME = 'attendance_logs';
 const LOCAL_STORAGE_KEY = 'osc_duty_attendance_logs_cache_v2';
@@ -1536,7 +1536,18 @@ class AttendanceService {
     weekAgoObj.setDate(weekAgoObj.getDate() - 7);
     const weekAgo = weekAgoObj.toISOString().split('T')[0];
 
-    return all.filter((log) => {
+    const fallbackSemester = settingsService.getSettings().semesterTitle || 'AY 2026-2027 1st Semester';
+    const scholarSemesterCache = new Map<string, string>();
+    const resolveLogSemester = (log: AttendanceLog): string => {
+      if (log.semester?.trim()) return log.semester.trim();
+      if (!scholarSemesterCache.has(log.scholarId)) {
+        const s = rosterService.getScholarById(log.scholarId);
+        scholarSemesterCache.set(log.scholarId, (s?.dutySemester || fallbackSemester).trim());
+      }
+      return scholarSemesterCache.get(log.scholarId) || fallbackSemester;
+    };
+
+    const filtered = all.filter((log) => {
       // Exclude archived duty hours unless filter explicitly requests including them
       if (!filter.includeArchived && log.isArchived) return false;
 
@@ -1559,10 +1570,15 @@ class AttendanceService {
       // Scholar filter
       if (filter.scholarId !== 'all' && log.scholarId !== filter.scholarId) return false;
 
-      // Affiliation filter (Scholar / Volunteer / Both)
+      // Affiliation filter (Scholar / Volunteer / Intern / Both)
       if (filter.affiliation && filter.affiliation !== 'all') {
         const logAffiliation = log.affiliationType || 'Scholar';
         if (logAffiliation !== filter.affiliation) return false;
+      }
+
+      // Semester filter
+      if (filter.semester && filter.semester !== 'all') {
+        if (resolveLogSemester(log) !== filter.semester) return false;
       }
 
       // Action filter
@@ -1575,10 +1591,32 @@ class AttendanceService {
         const matchStudentId = log.studentId.toLowerCase().includes(q);
         const matchNotes = (log.notes || '').toLowerCase().includes(q);
         const matchAffiliation = (log.affiliationType || '').toLowerCase().includes(q);
-        if (!matchName && !matchStudentId && !matchNotes && !matchAffiliation) return false;
+        const matchSem = resolveLogSemester(log).toLowerCase().includes(q);
+        if (!matchName && !matchStudentId && !matchNotes && !matchAffiliation && !matchSem) return false;
       }
 
       return true;
+    });
+
+    const sortBy = filter.sortBy || 'recent';
+    if (sortBy === 'recent') return filtered;
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'oldest') {
+        return new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime();
+      }
+      if (sortBy === 'semester-desc' || sortBy === 'semester-asc') {
+        const dir = sortBy === 'semester-asc' ? 'asc' : 'desc';
+        const cmp = compareSemesters(resolveLogSemester(a), resolveLogSemester(b), dir);
+        if (cmp !== 0) return cmp;
+        return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
+      }
+      if (sortBy === 'name') {
+        const cmp = a.scholarName.localeCompare(b.scholarName);
+        if (cmp !== 0) return cmp;
+        return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
+      }
+      return 0;
     });
   }
 
@@ -1659,7 +1697,8 @@ class AttendanceService {
     period: 'all' | 'today' | 'this-week' | 'this-month' | 'custom' = 'all',
     customStart?: string,
     customEnd?: string,
-    includeArchived = false
+    includeArchived = false,
+    semesterFilter?: string
   ): ScholarDutySummary[] {
     const today = getTodayDateString();
     const currentMonth = today.substring(0, 7);
@@ -1668,9 +1707,16 @@ class AttendanceService {
     weekAgoObj.setDate(weekAgoObj.getDate() - 7);
     const weekAgoStr = weekAgoObj.toISOString().split('T')[0];
 
+    const fallbackSemester = settingsService.getSettings().semesterTitle || 'AY 2026-2027 1st Semester';
+    const scholarById = new Map<string, Scholar>(scholars.map((s) => [s.id, s]));
+
     const filteredLogs = this.logs.filter((log) => {
       // Exclude archived/reset duty hours unless explicitly requested
       if (!includeArchived && log.isArchived) return false;
+      if (semesterFilter && semesterFilter !== 'all') {
+        const logSem = (log.semester || scholarById.get(log.scholarId)?.dutySemester || fallbackSemester).trim();
+        if (logSem !== semesterFilter) return false;
+      }
       if (period === 'today') return log.date === today;
       if (period === 'this-week') return log.date >= weekAgoStr;
       if (period === 'this-month') return log.date.startsWith(currentMonth);
@@ -1750,6 +1796,7 @@ class AttendanceService {
             durationDisplay: durationDisplay || `${Math.floor(duration / 60)}h ${duration % 60}m`,
             lunchDeductedMinutes: lunchDeducted,
             method: log.method,
+            semester: log.semester || scholar.dutySemester,
             notes: log.notes,
           });
 
@@ -1783,6 +1830,7 @@ class AttendanceService {
         isCurrentlyOnDuty,
         activeSince,
         confidential: scholar.confidential,
+        dutySemester: scholar.dutySemester,
         sessions,
       };
     }).sort((a, b) => b.totalMinutes - a.totalMinutes);
@@ -1794,7 +1842,8 @@ class AttendanceService {
   public getDailyDutyTotals(
     scholarsList?: Scholar[],
     logsList?: AttendanceLog[],
-    includeArchived = false
+    includeArchived = false,
+    sortBy: 'recent' | 'oldest' | 'semester-desc' | 'semester-asc' | 'name' = 'recent'
   ): DailyScholarDutyTotal[] {
     const scholars = scholarsList || rosterService.getScholars();
     const allLogs = logsList || this.getLogs();
@@ -1878,12 +1927,19 @@ class AttendanceService {
         // fallback
       }
 
+      const fallbackSem = settingsService.getSettings().semesterTitle;
+      const resolvedSemester =
+        dayLogs.find((l) => l.semester?.trim())?.semester?.trim() ||
+        scholar?.dutySemester?.trim() ||
+        fallbackSem;
+
       results.push({
         scholarId,
         studentId,
         scholarName,
         program,
         affiliationType,
+        semester: resolvedSemester,
         date,
         formattedDate,
         shiftsCount,
@@ -1897,6 +1953,25 @@ class AttendanceService {
     });
 
     return results.sort((a, b) => {
+      if (sortBy === 'semester-desc' || sortBy === 'semester-asc') {
+        const semDiff = compareSemesters(
+          a.semester,
+          b.semester,
+          sortBy === 'semester-desc' ? 'desc' : 'asc'
+        );
+        if (semDiff !== 0) return semDiff;
+        if (b.date !== a.date) return b.date.localeCompare(a.date);
+        return a.scholarName.localeCompare(b.scholarName);
+      }
+      if (sortBy === 'oldest') {
+        if (a.date !== b.date) return a.date.localeCompare(b.date);
+        return a.scholarName.localeCompare(b.scholarName);
+      }
+      if (sortBy === 'name') {
+        const nameDiff = a.scholarName.localeCompare(b.scholarName);
+        if (nameDiff !== 0) return nameDiff;
+        return b.date.localeCompare(a.date);
+      }
       if (b.date !== a.date) return b.date.localeCompare(a.date);
       return a.scholarName.localeCompare(b.scholarName);
     });

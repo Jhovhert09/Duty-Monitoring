@@ -83,8 +83,10 @@ export interface AttendanceFilter {
   customEndDate?: string;
   scholarId: string; // 'all' or specific ID
   affiliation?: 'all' | AffiliationType;
+  semester?: string; // 'all' or specific semester string
   action: 'all' | 'TIME IN' | 'TIME OUT';
   searchQuery: string;
+  sortBy?: 'recent' | 'oldest' | 'semester-desc' | 'semester-asc' | 'name';
   includeArchived?: boolean; // When true, includes archived/reset duty hours in filtered results
 }
 
@@ -117,6 +119,7 @@ export interface ScholarDutySummary {
   isCurrentlyOnDuty: boolean;
   activeSince?: string;
   confidential?: boolean;
+  dutySemester?: string;
   sessions: ScholarDutySession[];
 }
 
@@ -156,6 +159,7 @@ export interface DailyScholarDutyTotal {
   scholarName: string;
   program: string;
   affiliationType: AffiliationType;
+  semester?: string;
   date: string;
   formattedDate: string;
   shiftsCount: number;

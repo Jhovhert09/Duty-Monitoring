@@ -63,7 +63,7 @@ import { downloadScholarBadgePNG } from '../utils/badgeImageGenerator';
 import { attendanceService, getTodayDateString } from '../services/attendanceService';
 import { pdfReportService } from '../services/pdfReportService';
 import { rosterService } from '../services/rosterService';
-import { settingsService } from '../services/settingsService';
+import { collectAllSemesterOptions, compareSemesters, settingsService } from '../services/settingsService';
 import { adminAuthService } from '../services/adminAuthService';
 import { adminLogService } from '../services/adminLogService';
 import { syncService, SyncPing } from '../services/syncService';
@@ -151,8 +151,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const [filter, setFilter] = useState<AttendanceFilter>({
     date: 'today',
     scholarId: 'all',
+    semester: 'all',
     action: 'all',
     searchQuery: '',
+    sortBy: 'recent',
   });
 
   // Modals
@@ -180,9 +182,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   // Roster Tab Filtering & Search
   const [rosterAffiliationFilter, setRosterAffiliationFilter] = useState<'all' | AffiliationType>('all');
   const [rosterStatusFilter, setRosterStatusFilter] = useState<'all' | 'active' | 'confidential' | 'hidden' | 'archived'>('all');
+  const [rosterSemesterFilter, setRosterSemesterFilter] = useState<string>('all');
   const [rosterSearch, setRosterSearch] = useState<string>('');
   const [rosterSortBy, setRosterSortBy] = useState<
-    'name-asc' | 'name-desc' | 'id-asc' | 'id-desc' | 'hours-desc' | 'recent'
+    'name-asc' | 'name-desc' | 'id-asc' | 'id-desc' | 'semester-desc' | 'semester-asc' | 'hours-desc' | 'recent'
   >('name-asc');
   const [rosterViewMode, setRosterViewMode] = useState<'grid' | 'table'>('grid');
   const [cardFlipEnabled, setCardFlipEnabled] = useState<boolean>(true);
@@ -555,8 +558,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   };
 
   const dailyTotals = React.useMemo(() => {
-    return attendanceService.getDailyDutyTotals(scholars, logs);
-  }, [scholars, logs]);
+    return attendanceService.getDailyDutyTotals(scholars, logs, filter.includeArchived, filter.sortBy);
+  }, [scholars, logs, filter.includeArchived, filter.sortBy]);
 
   const handleExportCSV = () => {
     setPendingAttendanceExport('csv');
@@ -575,6 +578,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
       map[scholar.id] = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
     });
     return map;
+  }, [scholars, logs]);
+
+  // Available semesters across settings, scholars, and logs
+  const availableSemesterFilters = React.useMemo(() => {
+    const allLogs = attendanceService.getLogs();
+    return collectAllSemesterOptions([
+      ...scholars.map((s) => s.dutySemester),
+      ...allLogs.map((l) => l.semester),
+      ...logs.map((l) => l.semester),
+    ]);
   }, [scholars, logs]);
 
   // Metrics
@@ -1248,15 +1261,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
             )}
 
             {/* Filter Bar */}
-            <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
+            <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-wrap gap-2.5 items-center">
               {/* Search */}
-              <div className="relative sm:col-span-2 lg:col-span-3 min-w-0">
+              <div className="relative flex-1 min-w-[200px]">
                 <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={filter.searchQuery}
                   onChange={(e) => setFilter({ ...filter, searchQuery: e.target.value })}
-                  placeholder="Search scholar name or student ID..."
+                  placeholder="Search scholar name, ID, or semester..."
                   className="w-full bg-neutral-950 border border-neutral-800 rounded-xl pl-9 pr-3 py-2 text-xs text-neutral-200 font-sans focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -1265,7 +1278,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
               <select
                 value={filter.date}
                 onChange={(e) => setFilter({ ...filter, date: e.target.value })}
-                className="w-full min-w-0 lg:col-span-2 bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
+                className="min-w-[140px] bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
               >
                 <option value="today">Date: Today</option>
                 <option value="yesterday">Date: Yesterday</option>
@@ -1277,7 +1290,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
               <select
                 value={filter.scholarId}
                 onChange={(e) => setFilter({ ...filter, scholarId: e.target.value })}
-                className="w-full min-w-0 lg:col-span-2 bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-sans focus:outline-none focus:border-emerald-500"
+                className="min-w-[150px] max-w-[200px] bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-sans focus:outline-none focus:border-emerald-500"
               >
                 <option value="all">All Duty Scholars</option>
                 {scholars.map((s) => (
@@ -1291,7 +1304,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
               <select
                 value={filter.affiliation || 'all'}
                 onChange={(e) => setFilter({ ...filter, affiliation: e.target.value as 'all' | AffiliationType })}
-                className="w-full min-w-0 lg:col-span-2 bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
+                className="min-w-[130px] bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
               >
                 <option value="all">Role: All Roles</option>
                 <option value="Scholar">Scholars Only</option>
@@ -1300,21 +1313,64 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                 <option value="Both">Both (Scholar &amp; Volunteer)</option>
               </select>
 
+              {/* Semester Filter */}
+              <select
+                value={filter.semester || 'all'}
+                onChange={(e) => setFilter({ ...filter, semester: e.target.value })}
+                className="min-w-[160px] max-w-[215px] bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-cyan-500"
+              >
+                <option value="all">Semester: All</option>
+                {availableSemesterFilters.map((sem) => (
+                  <option key={sem} value={sem}>
+                    {sem}
+                  </option>
+                ))}
+              </select>
+
               {/* Time In / Time Out Filter */}
               <select
                 value={filter.action}
                 onChange={(e) => setFilter({ ...filter, action: e.target.value as 'all' | 'TIME IN' | 'TIME OUT' })}
-                className="w-full min-w-0 lg:col-span-2 bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
+                className="min-w-[140px] bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
               >
                 <option value="all">Time In &amp; Out: All</option>
                 <option value="TIME IN">Time In Only</option>
                 <option value="TIME OUT">Time Out Only</option>
               </select>
 
+              {/* Sort Order Selector */}
+              <select
+                value={filter.sortBy || 'recent'}
+                onChange={(e) =>
+                  setFilter({
+                    ...filter,
+                    sortBy: e.target.value as AttendanceFilter['sortBy'],
+                  })
+                }
+                className="min-w-[165px] bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-cyan-500"
+                title="Sort attendance records"
+              >
+                <option value="recent">Sort: Newest First</option>
+                <option value="oldest">Sort: Oldest First</option>
+                <option value="semester-desc">Sort: Semester (Newest)</option>
+                <option value="semester-asc">Sort: Semester (Oldest)</option>
+                <option value="name">Sort: Scholar Name (A→Z)</option>
+              </select>
+
               <button
                 type="button"
-                onClick={() => setFilter({ date: 'all', scholarId: 'all', affiliation: 'all', action: 'all', searchQuery: '' })}
-                className="sm:col-span-2 lg:col-span-1 text-center lg:text-right px-2 py-2 text-xs font-mono text-neutral-400 hover:text-neutral-200 cursor-pointer whitespace-nowrap"
+                onClick={() =>
+                  setFilter({
+                    date: 'all',
+                    scholarId: 'all',
+                    affiliation: 'all',
+                    semester: 'all',
+                    action: 'all',
+                    searchQuery: '',
+                    sortBy: 'recent',
+                  })
+                }
+                className="px-2.5 py-2 text-xs font-mono text-neutral-400 hover:text-neutral-200 cursor-pointer whitespace-nowrap"
               >
                 Reset
               </button>
@@ -1524,6 +1580,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                                 <span className="text-neutral-400 font-mono text-[10px] truncate max-w-[150px]">
                                   {log.program || log.assignedShift || 'OSC Duty'}
                                 </span>
+                                {log.semester && (
+                                  <span className="px-1.5 py-0.2 rounded bg-cyan-950/60 border border-cyan-500/30 text-cyan-300 font-mono text-[9px] truncate max-w-[175px]">
+                                    {log.semester}
+                                  </span>
+                                )}
                               </div>
                             </td>
 
@@ -1672,12 +1733,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                 const aff = s.affiliationType || 'Scholar';
                 if (aff !== rosterAffiliationFilter) return false;
               }
+              if (rosterSemesterFilter !== 'all') {
+                if ((s.dutySemester || '').trim() !== rosterSemesterFilter) return false;
+              }
               if (rosterSearch.trim()) {
                 const q = rosterSearch.toLowerCase().trim();
                 return (
                   s.name.toLowerCase().includes(q) ||
                   s.studentId.toLowerCase().includes(q) ||
-                  (s.program || '').toLowerCase().includes(q)
+                  (s.program || '').toLowerCase().includes(q) ||
+                  (s.dutySemester || '').toLowerCase().includes(q)
                 );
               }
               return true;
@@ -1694,6 +1759,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
               }
               if (rosterSortBy === 'id-desc') {
                 return b.studentId.localeCompare(a.studentId, undefined, { numeric: true, sensitivity: 'base' });
+              }
+              if (rosterSortBy === 'semester-desc' || rosterSortBy === 'semester-asc') {
+                const dir = rosterSortBy === 'semester-asc' ? 'asc' : 'desc';
+                const cmp = compareSemesters(a.dutySemester, b.dutySemester, dir);
+                if (cmp !== 0) return cmp;
+                return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
               }
               if (rosterSortBy === 'hours-desc') {
                 const allLogs = attendanceService.getLogs();
@@ -2069,19 +2140,41 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                     </button>
                   </div>
 
-                  {(rosterSearch || rosterAffiliationFilter !== 'all' || rosterStatusFilter !== 'all') && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRosterSearch('');
-                        setRosterAffiliationFilter('all');
-                        setRosterStatusFilter('all');
-                      }}
-                      className="text-xs font-mono text-neutral-400 hover:text-neutral-200 cursor-pointer"
-                    >
-                      Reset Filter
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 text-xs font-mono">
+                      <span className="text-[11px] text-neutral-400">Semester:</span>
+                      <select
+                        value={rosterSemesterFilter}
+                        onChange={(e) => setRosterSemesterFilter(e.target.value)}
+                        className="bg-neutral-950 border border-neutral-800 text-neutral-200 rounded-lg px-2.5 py-1 text-xs font-mono focus:outline-none focus:border-cyan-500 max-w-[210px] cursor-pointer"
+                      >
+                        <option value="all">All Semesters</option>
+                        {availableSemesterFilters.map((sem) => (
+                          <option key={sem} value={sem}>
+                            {sem}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {(rosterSearch ||
+                      rosterAffiliationFilter !== 'all' ||
+                      rosterStatusFilter !== 'all' ||
+                      rosterSemesterFilter !== 'all') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRosterSearch('');
+                          setRosterAffiliationFilter('all');
+                          setRosterStatusFilter('all');
+                          setRosterSemesterFilter('all');
+                        }}
+                        className="text-xs font-mono text-neutral-400 hover:text-neutral-200 cursor-pointer"
+                      >
+                        Reset Filter
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Arrangement / Sort Controls & View Mode */}
@@ -2152,12 +2245,46 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                       </span>
                     </button>
 
+                    {/* By Semester Toggle Button */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRosterSortBy((prev) => (prev === 'semester-desc' ? 'semester-asc' : 'semester-desc'));
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-mono font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                        rosterSortBy === 'semester-desc' || rosterSortBy === 'semester-asc'
+                          ? 'bg-cyan-600 text-white font-semibold shadow-sm'
+                          : 'bg-neutral-950 text-neutral-300 hover:text-white border border-neutral-800'
+                      }`}
+                      title="Arrange roster by Assigned Shift Semester (Click to toggle Newest or Oldest first)"
+                    >
+                      <Calendar className="w-3.5 h-3.5 text-cyan-200" />
+                      <span>By Semester</span>
+                      <span
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                          rosterSortBy === 'semester-desc' || rosterSortBy === 'semester-asc'
+                            ? 'bg-cyan-800 text-cyan-100'
+                            : 'bg-neutral-800 text-neutral-400'
+                        }`}
+                      >
+                        {rosterSortBy === 'semester-asc' ? 'Oldest' : 'Newest'}
+                      </span>
+                    </button>
+
                     {/* Quick selector dropdown */}
                     <select
                       value={rosterSortBy}
                       onChange={(e) =>
                         setRosterSortBy(
-                          e.target.value as 'name-asc' | 'name-desc' | 'id-asc' | 'id-desc' | 'hours-desc' | 'recent'
+                          e.target.value as
+                            | 'name-asc'
+                            | 'name-desc'
+                            | 'id-asc'
+                            | 'id-desc'
+                            | 'semester-desc'
+                            | 'semester-asc'
+                            | 'hours-desc'
+                            | 'recent'
                         )
                       }
                       className="bg-neutral-950 border border-neutral-800 text-neutral-300 text-xs font-mono rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-emerald-500 cursor-pointer"
@@ -2167,6 +2294,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                       <option value="name-desc">Alphabetical (Z → A)</option>
                       <option value="id-asc">ID Number (Ascending: 0 → 9)</option>
                       <option value="id-desc">ID Number (Descending: 9 → 0)</option>
+                      <option value="semester-desc">Semester (Newest First)</option>
+                      <option value="semester-asc">Semester (Oldest First)</option>
                       <option value="hours-desc">Duty Hours (Highest First)</option>
                       <option value="recent">Recently Registered First</option>
                     </select>
@@ -2273,10 +2402,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                       {rosterSortBy === 'name-desc' && <ArrowUpAZ className="w-3.5 h-3.5" />}
                       {rosterSortBy === 'id-asc' && <ArrowDown01 className="w-3.5 h-3.5" />}
                       {rosterSortBy === 'id-desc' && <ArrowUp10 className="w-3.5 h-3.5" />}
+                      {(rosterSortBy === 'semester-desc' || rosterSortBy === 'semester-asc') && (
+                        <Calendar className="w-3.5 h-3.5 text-cyan-400" />
+                      )}
                       {rosterSortBy === 'name-asc' && 'Alphabetical (A → Z)'}
                       {rosterSortBy === 'name-desc' && 'Alphabetical (Z → A)'}
                       {rosterSortBy === 'id-asc' && 'ID Number (Ascending: 0 → 9)'}
                       {rosterSortBy === 'id-desc' && 'ID Number (Descending: 9 → 0)'}
+                      {rosterSortBy === 'semester-desc' && 'Shift Semester (Newest First)'}
+                      {rosterSortBy === 'semester-asc' && 'Shift Semester (Oldest First)'}
                       {rosterSortBy === 'hours-desc' && 'Accrued Duty Hours (Highest First)'}
                       {rosterSortBy === 'recent' && 'Recently Registered First'}
                     </span>

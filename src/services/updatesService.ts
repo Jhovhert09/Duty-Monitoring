@@ -12,9 +12,30 @@ const COLLECTION_NAME = 'system_updates';
 const LOCAL_STORAGE_KEY = 'osc_system_updates_cache_v1';
 const DISMISSED_BUILTINS_KEY = 'osc_dismissed_builtin_updates_v1';
 const BUILTIN_REV_KEY = 'osc_system_updates_builtin_rev';
-const CURRENT_BUILTIN_REV = 4;
+const CURRENT_BUILTIN_REV = 5;
 
 export const INITIAL_SYSTEM_ITEMS: SystemUpdateItem[] = [
+  {
+    id: 'upd-semester-filter-sort',
+    title: 'Semester Filtering & Chronological Sorting Across Reports, Logs & Roster',
+    category: 'feature',
+    date: 'November 18, 2026',
+    version: 'v3.0',
+    summary:
+      'Added dedicated Semester filters and chronological Semester sorting (Newest/Oldest First) across Duty Hours Reports, Attendance Logs, Scholar Roster, and Archived Repository.',
+    details: [
+      'Duty Hours Report: Filter duty hours and exports by Academic Year & Semester and sort by Semester (Newest or Oldest First), with active semester pills shown per student.',
+      'Attendance Logs: Filter clock-in/out logs by Semester and sort chronologically by Semester, Date, or Name.',
+      'Scholar Roster: Filter by assigned shift semester and arrange students with a 1-click "By Semester" toggle alongside Alphabetical and ID Number sorting.',
+      'Archived Repository: Filter and sort historical semester rollover transcripts by Academic Year & Term.',
+    ],
+    affectedAreas: [
+      'Duty Hours Report (/src/components/DutyHoursReport.tsx)',
+      'Admin Portal Logs & Roster (/src/components/AdminPortal.tsx)',
+      'Archived Hours Repository (/src/components/ArchivedHoursRepositoryModal.tsx)',
+      'Attendance & Settings Services (/src/services/attendanceService.ts, /src/services/settingsService.ts)',
+    ],
+  },
   {
     id: 'upd-compact-recorded-dtr-export',
     title: 'Compact Single-Page DTR Export (Recorded Duty Days Only Across Months)',

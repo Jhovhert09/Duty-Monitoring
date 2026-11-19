@@ -32,7 +32,7 @@ import {
 import { RunningNeonCard } from './RunningNeonCard';
 import { attendanceService, formatDateDisplay } from '../services/attendanceService';
 import { pdfReportService } from '../services/pdfReportService';
-import { settingsService } from '../services/settingsService';
+import { collectAllSemesterOptions, compareSemesters, settingsService } from '../services/settingsService';
 import { adminLogService } from '../services/adminLogService';
 import { maskStudentId } from '../utils/privacyHelper';
 import { AttendanceLog, ExportMetadata, Scholar, ScholarDutySummary } from '../types';
@@ -60,6 +60,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
   const [customEnd, setCustomEnd] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [affiliationFilter, setAffiliationFilter] = useState<'all' | 'Scholar' | 'Volunteer' | 'Intern' | 'Both'>('all');
+  const [semesterFilter, setSemesterFilter] = useState<string>('all');
   const [targetGoalHours, setTargetGoalHours] = useState<number>(() => {
     return settingsService.getSettings().defaultGoalHours || 50;
   });
@@ -70,13 +71,22 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
   const [targetScholarForReset, setTargetScholarForReset] = useState<string | null>(null);
   const [includeArchivedHours, setIncludeArchivedHours] = useState<boolean>(false);
   const [selectedScholarSummary, setSelectedScholarSummary] = useState<ScholarDutySummary | null>(null);
-  const [sortBy, setSortBy] = useState<'hours' | 'shifts' | 'name'>('hours');
+  const [sortBy, setSortBy] = useState<'hours' | 'shifts' | 'name' | 'semester-desc' | 'semester-asc'>('hours');
   const [includeHidden, setIncludeHidden] = useState<boolean>(false);
   const hiddenCount = scholars.filter((s) => !!s.hidden).length;
 
   const displayScholars = React.useMemo(() => {
     return includeHidden ? scholars : scholars.filter((s) => !s.hidden);
   }, [scholars, includeHidden]);
+
+  const semesterOptions = React.useMemo(() => {
+    const allLogs = attendanceService.getLogs();
+    return collectAllSemesterOptions([
+      ...scholars.map((s) => s.dutySemester),
+      ...allLogs.map((l) => l.semester),
+      ...logs.map((l) => l.semester),
+    ]);
+  }, [scholars, logs]);
 
   // Real-time synchronization of Duty Goal settings across devices
   useEffect(() => {
@@ -94,7 +104,8 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
     period,
     customStart,
     customEnd,
-    includeArchivedHours
+    includeArchivedHours,
+    semesterFilter
   );
 
   // Filter and Sort
@@ -104,18 +115,30 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
         const aff = s.affiliationType || 'Scholar';
         if (aff !== affiliationFilter) return false;
       }
+      if (semesterFilter !== 'all') {
+        const matchesAssignedSem = s.dutySemester === semesterFilter;
+        const hasSessionInSem = s.sessions.some((sess) => sess.semester === semesterFilter);
+        if (!matchesAssignedSem && !hasSessionInSem) return false;
+      }
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase().trim();
       return (
         s.name.toLowerCase().includes(q) ||
         s.studentId.toLowerCase().includes(q) ||
-        (s.program || '').toLowerCase().includes(q)
+        (s.program || '').toLowerCase().includes(q) ||
+        (s.dutySemester || '').toLowerCase().includes(q)
       );
     })
     .sort((a, b) => {
       if (sortBy === 'hours') return b.totalMinutes - a.totalMinutes;
       if (sortBy === 'shifts') return b.completedShiftsCount - a.completedShiftsCount;
       if (sortBy === 'name') return a.name.localeCompare(b.name);
+      if (sortBy === 'semester-desc' || sortBy === 'semester-asc') {
+        const dir = sortBy === 'semester-asc' ? 'asc' : 'desc';
+        const cmp = compareSemesters(a.dutySemester, b.dutySemester, dir);
+        if (cmp !== 0) return cmp;
+        return b.totalMinutes - a.totalMinutes;
+      }
       return 0;
     });
 
@@ -632,15 +655,33 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           </div>
 
           <div className="flex items-center gap-1 text-xs font-mono">
+            <span className="text-neutral-500">Semester:</span>
+            <select
+              value={semesterFilter}
+              onChange={(e) => setSemesterFilter(e.target.value)}
+              className="bg-neutral-950 border border-neutral-800 text-neutral-300 rounded-lg px-2 py-1 text-xs font-mono focus:outline-none max-w-[200px]"
+            >
+              <option value="all">All Semesters</option>
+              {semesterOptions.map((sem) => (
+                <option key={sem} value={sem}>
+                  {sem}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1 text-xs font-mono">
             <span className="text-neutral-500">Sort:</span>
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as 'hours' | 'shifts' | 'name')}
+              onChange={(e) => setSortBy(e.target.value as 'hours' | 'shifts' | 'name' | 'semester-desc' | 'semester-asc')}
               className="bg-neutral-950 border border-neutral-800 text-neutral-300 rounded-lg px-2 py-1 text-xs font-mono focus:outline-none"
             >
               <option value="hours">Highest Hours</option>
               <option value="shifts">Most Shifts</option>
               <option value="name">Scholar Name</option>
+              <option value="semester-desc">Semester (Newest First)</option>
+              <option value="semester-asc">Semester (Oldest First)</option>
             </select>
           </div>
 
@@ -867,6 +908,11 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                           <span className="text-neutral-400 font-mono text-[10px] truncate max-w-[140px] print:text-neutral-700">
                             {summary.program || 'OSC Duty'}
                           </span>
+                          {summary.dutySemester && (
+                            <span className="px-1.5 py-0.5 rounded bg-cyan-950/60 border border-cyan-500/30 text-cyan-300 font-mono text-[9px] truncate max-w-[175px] print:hidden">
+                              {summary.dutySemester}
+                            </span>
+                          )}
                         </div>
                       </td>
 
