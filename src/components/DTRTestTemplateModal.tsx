@@ -54,6 +54,7 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
 
   const [includeTestWatermark, setIncludeTestWatermark] = useState<boolean>(true);
   const [includeLunchColumn, setIncludeLunchColumn] = useState<boolean>(true);
+  const [onlyRecordedDays, setOnlyRecordedDays] = useState<boolean>(false);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [pendingExportFormat, setPendingExportFormat] = useState<'pdf' | 'csv' | null>(null);
@@ -64,6 +65,8 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
     }
     return null;
   }, [mode, profileSource, scholars, selectedScholarId]);
+
+  const effectiveOnlyRecordedDays = mode === 'blank' ? false : onlyRecordedDays;
 
   const templateOptions: DTRTemplateOptions = useMemo(
     () => ({
@@ -77,6 +80,7 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
       placeholderGoalHours,
       includeTestWatermark,
       includeLunchColumn,
+      onlyRecordedDays: effectiveOnlyRecordedDays,
     }),
     [
       mode,
@@ -89,6 +93,7 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
       placeholderGoalHours,
       includeTestWatermark,
       includeLunchColumn,
+      effectiveOnlyRecordedDays,
     ]
   );
 
@@ -196,7 +201,10 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <button
                 type="button"
-                onClick={() => setMode('sample')}
+                onClick={() => {
+                  setMode('sample');
+                  setOnlyRecordedDays(false);
+                }}
                 className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                   mode === 'sample'
                     ? 'bg-cyan-950/60 border-cyan-400 text-cyan-100 shadow-md'
@@ -214,7 +222,10 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
 
               <button
                 type="button"
-                onClick={() => setMode('blank')}
+                onClick={() => {
+                  setMode('blank');
+                  setOnlyRecordedDays(false);
+                }}
                 className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                   mode === 'blank'
                     ? 'bg-emerald-950/60 border-emerald-400 text-emerald-100 shadow-md'
@@ -235,6 +246,7 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
                 onClick={() => {
                   setMode('scholar_logs');
                   setProfileSource('scholar');
+                  setOnlyRecordedDays(true);
                 }}
                 className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                   mode === 'scholar_logs'
@@ -409,6 +421,18 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
                 />
                 <span>Show Lunch Deduction Column (12PM–1PM)</span>
               </label>
+
+              {mode !== 'blank' && (
+                <label className="flex items-center gap-2 cursor-pointer text-neutral-300">
+                  <input
+                    type="checkbox"
+                    checked={onlyRecordedDays}
+                    onChange={(e) => setOnlyRecordedDays(e.target.checked)}
+                    className="rounded border-neutral-700 bg-neutral-900 text-cyan-500 focus:ring-cyan-500"
+                  />
+                  <span>Only Recorded Duty Days (Compact)</span>
+                </label>
+              )}
             </div>
           </div>
 
@@ -417,7 +441,13 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
             <div className="px-4 py-2.5 bg-neutral-900/90 border-b border-neutral-800 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-mono text-neutral-200 font-semibold">
                 <FileCheck2 className="w-4 h-4 text-emerald-400" />
-                <span>Live DTR Preview ({previewData.monthLabel} • {previewData.daysInMonth} Days)</span>
+                <span>
+                  Live DTR Preview ({previewData.monthLabel} •{' '}
+                  {previewData.compactRecordedOnly
+                    ? `${previewData.rows.length} Recorded Day${previewData.rows.length === 1 ? '' : 's'}`
+                    : `${previewData.daysInMonth} Days`}
+                  )
+                </span>
               </div>
               <div className="flex items-center gap-3 text-[11px] font-mono">
                 <span className="text-neutral-400">
@@ -433,7 +463,7 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
               <table className="w-full text-left border-collapse text-[11px] font-mono">
                 <thead className="sticky top-0 bg-neutral-900 text-neutral-400 border-b border-neutral-800">
                   <tr>
-                    <th className="py-2 px-2.5">Day</th>
+                    <th className="py-2 px-2.5">{previewData.compactRecordedOnly ? 'Date' : 'Day'}</th>
                     <th className="py-2 px-2">Wkday</th>
                     <th className="py-2 px-2">AM In</th>
                     <th className="py-2 px-2">AM Out</th>
@@ -445,37 +475,50 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-800/60">
-                  {previewData.rows.slice(0, 10).map((row) => (
-                    <tr
-                      key={row.day}
-                      className={row.isWeekend ? 'bg-neutral-900/50 text-neutral-500' : 'text-neutral-200'}
-                    >
-                      <td className="py-1.5 px-2.5 font-bold">{String(row.day).padStart(2, '0')}</td>
-                      <td className="py-1.5 px-2">{row.weekday}</td>
-                      <td className="py-1.5 px-2 text-emerald-300">{row.amIn || '—'}</td>
-                      <td className="py-1.5 px-2 text-sky-300">{row.amOut || '—'}</td>
-                      <td className="py-1.5 px-2 text-emerald-300">{row.pmIn || '—'}</td>
-                      <td className="py-1.5 px-2 text-sky-300">{row.pmOut || '—'}</td>
-                      {includeLunchColumn && (
-                        <td className="py-1.5 px-2 text-amber-400">
-                          {row.lunchDeductedMins > 0 ? `${row.lunchDeductedMins}m` : '—'}
-                        </td>
-                      )}
-                      <td className="py-1.5 px-2 font-bold text-emerald-400">
-                        {row.netDisplay || '—'}
-                      </td>
-                      <td className="py-1.5 px-2.5 text-neutral-400 truncate max-w-[140px]">
-                        {row.remarks || '—'}
+                  {previewData.rows.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={includeLunchColumn ? 9 : 8}
+                        className="py-4 px-3 text-center text-neutral-500 italic"
+                      >
+                        No recorded duty logs found for {previewData.monthLabel}. Switch month or uncheck Compact mode to view blank days.
                       </td>
                     </tr>
-                  ))}
-                  {previewData.daysInMonth > 10 && (
+                  ) : (
+                    previewData.rows.slice(0, 10).map((row) => (
+                      <tr
+                        key={row.dateStr}
+                        className={row.isWeekend ? 'bg-neutral-900/50 text-neutral-500' : 'text-neutral-200'}
+                      >
+                        <td className="py-1.5 px-2.5 font-bold">
+                          {previewData.compactRecordedOnly ? row.dateLabel || row.dateStr : String(row.day).padStart(2, '0')}
+                        </td>
+                        <td className="py-1.5 px-2">{row.weekday}</td>
+                        <td className="py-1.5 px-2 text-emerald-300">{row.amIn || '—'}</td>
+                        <td className="py-1.5 px-2 text-sky-300">{row.amOut || '—'}</td>
+                        <td className="py-1.5 px-2 text-emerald-300">{row.pmIn || '—'}</td>
+                        <td className="py-1.5 px-2 text-sky-300">{row.pmOut || '—'}</td>
+                        {includeLunchColumn && (
+                          <td className="py-1.5 px-2 text-amber-400">
+                            {row.lunchDeductedMins > 0 ? `${row.lunchDeductedMins}m` : '—'}
+                          </td>
+                        )}
+                        <td className="py-1.5 px-2 font-bold text-emerald-400">
+                          {row.netDisplay || '—'}
+                        </td>
+                        <td className="py-1.5 px-2.5 text-neutral-400 truncate max-w-[140px]">
+                          {row.remarks || '—'}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                  {previewData.rows.length > 10 && (
                     <tr>
                       <td
                         colSpan={includeLunchColumn ? 9 : 8}
                         className="py-2 px-3 text-center text-neutral-500 italic bg-neutral-950/60"
                       >
-                        ... plus Days 11–{previewData.daysInMonth} and official certification &amp; signatory blocks in exported file
+                        ... plus {previewData.rows.length - 10} more day{previewData.rows.length - 10 === 1 ? '' : 's'} and official certification &amp; signatory blocks in exported file
                       </td>
                     </tr>
                   )}

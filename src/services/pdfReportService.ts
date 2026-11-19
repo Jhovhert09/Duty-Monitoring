@@ -75,11 +75,13 @@ export interface DTRTemplateOptions {
   placeholderGoalHours?: number;
   includeTestWatermark?: boolean;
   includeLunchColumn?: boolean;
+  onlyRecordedDays?: boolean;
 }
 
 export interface DTRDayRow {
   day: number;
   dateStr: string;
+  dateLabel?: string;
   weekday: string;
   isWeekend: boolean;
   amIn: string;
@@ -94,8 +96,11 @@ export interface DTRDayRow {
 
 export interface DTRTemplateData {
   monthLabel: string;
+  periodPrefix?: 'Month:' | 'Period:';
   yearMonth: string;
   daysInMonth: number;
+  compactRecordedOnly?: boolean;
+  spansMultipleYears?: boolean;
   scholarName: string;
   studentId: string;
   affiliation: string;
@@ -122,6 +127,60 @@ function formatShortTime(timeStr: string): string {
   if (!timeStr || timeStr === '—') return '';
   // Convert "08:00:00 AM" -> "08:00 AM" for clean compact DTR cells
   return timeStr.replace(/:(\d{2})\s*(AM|PM)/i, ' $2').trim();
+}
+
+function formatCompactDateLabel(year: number, monthIndex: number, day: number, includeYear = false): string {
+  const d = new Date(year, monthIndex, day);
+  const mon = d.toLocaleDateString('en-US', { month: 'short' });
+  const dayPad = String(day).padStart(2, '0');
+  return includeYear ? `${mon} ${dayPad}, ${String(year).slice(-2)}` : `${mon} ${dayPad}`;
+}
+
+function formatMonthPeriodLabel(sortedMonths: string[]): { label: string; prefix: 'Month:' | 'Period:'; spansMultipleYears: boolean } {
+  if (sortedMonths.length === 0) {
+    const now = new Date();
+    return {
+      label: now.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+      prefix: 'Month:',
+      spansMultipleYears: false,
+    };
+  }
+  if (sortedMonths.length === 1) {
+    const [yrStr, moStr] = sortedMonths[0].split('-');
+    const year = parseInt(yrStr, 10);
+    const monthIndex = parseInt(moStr, 10) - 1;
+    return {
+      label: new Date(year, monthIndex, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+      prefix: 'Month:',
+      spansMultipleYears: false,
+    };
+  }
+  const first = sortedMonths[0];
+  const last = sortedMonths[sortedMonths.length - 1];
+  const [y1Str, m1Str] = first.split('-');
+  const [y2Str, m2Str] = last.split('-');
+  const y1 = parseInt(y1Str, 10);
+  const m1 = parseInt(m1Str, 10) - 1;
+  const y2 = parseInt(y2Str, 10);
+  const m2 = parseInt(m2Str, 10) - 1;
+
+  const spansMultipleYears = y1 !== y2;
+  if (!spansMultipleYears) {
+    const m1Name = new Date(y1, m1, 1).toLocaleDateString('en-US', { month: sortedMonths.length === 2 ? 'long' : 'short' });
+    const m2Name = new Date(y2, m2, 1).toLocaleDateString('en-US', { month: sortedMonths.length === 2 ? 'long' : 'short' });
+    return {
+      label: `${m1Name} – ${m2Name} ${y1}`,
+      prefix: 'Period:',
+      spansMultipleYears: false,
+    };
+  }
+  const startText = new Date(y1, m1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+  const endText = new Date(y2, m2, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+  return {
+    label: `${startText} – ${endText}`,
+    prefix: 'Period:',
+    spansMultipleYears: true,
+  };
 }
 
 export function buildDTRTemplateData(options: DTRTemplateOptions): DTRTemplateData {
@@ -288,6 +347,7 @@ export function buildDTRTemplateData(options: DTRTemplateOptions): DTRTemplateDa
     rows.push({
       day,
       dateStr,
+      dateLabel: formatCompactDateLabel(year, monthIndex, day, false),
       weekday,
       isWeekend,
       amIn,
@@ -301,6 +361,14 @@ export function buildDTRTemplateData(options: DTRTemplateOptions): DTRTemplateDa
     });
   }
 
+  const compactRecordedOnly =
+    options.mode !== 'blank' &&
+    (options.onlyRecordedDays !== undefined ? options.onlyRecordedDays : options.mode === 'scholar_logs');
+
+  const finalRows = compactRecordedOnly
+    ? rows.filter((r) => Boolean(r.amIn || r.amOut || r.pmIn || r.pmOut || r.netMinutes > 0 || r.netDisplay))
+    : rows;
+
   const totalH = Math.floor(totalNetMinutes / 60);
   const totalM = totalNetMinutes % 60;
   const totalNetHoursDisplay = options.mode === 'blank'
@@ -309,8 +377,11 @@ export function buildDTRTemplateData(options: DTRTemplateOptions): DTRTemplateDa
 
   return {
     monthLabel,
+    periodPrefix: 'Month:',
     yearMonth: normalizedYM,
     daysInMonth,
+    compactRecordedOnly,
+    spansMultipleYears: false,
     scholarName,
     studentId,
     affiliation,
@@ -318,7 +389,7 @@ export function buildDTRTemplateData(options: DTRTemplateOptions): DTRTemplateDa
     unit,
     assignedShift,
     targetGoalHours,
-    rows,
+    rows: finalRows,
     totalRenderedDays,
     totalLunchMinutes,
     totalNetMinutes,
@@ -329,7 +400,8 @@ export function buildDTRTemplateData(options: DTRTemplateOptions): DTRTemplateDa
 
 /**
  * Converts a ScholarDutySummary's recorded sessions (across one or more months)
- * into monthly DTRTemplateData sheets matching the official Test DTR Form No. 48 layout.
+ * into a consolidated DTRTemplateData sheet showing ONLY days with recorded duty shifts
+ * so multi-month exports stay compact and avoid empty calendar pages.
  */
 function buildDTRTemplateDatasetsFromSummary(
   summary: ScholarDutySummary,
@@ -355,10 +427,14 @@ function buildDTRTemplateDatasetsFromSummary(
   const sessions = summary.sessions || [];
   const monthSet = new Set<string>();
   const semesterCounts = new Map<string, number>();
+  const sessionsByDate = new Map<string, typeof sessions>();
 
   sessions.forEach((s) => {
     if (s.date && /^\d{4}-\d{2}/.test(s.date)) {
       monthSet.add(s.date.slice(0, 7));
+      const list = sessionsByDate.get(s.date) || [];
+      list.push(s);
+      sessionsByDate.set(s.date, list);
     }
     if (s.semester) {
       semesterCounts.set(s.semester, (semesterCounts.get(s.semester) || 0) + 1);
@@ -377,195 +453,176 @@ function buildDTRTemplateDatasetsFromSummary(
   }
 
   const sortedMonths = Array.from(monthSet).sort((a, b) => a.localeCompare(b));
+  const { label: periodLabel, prefix: periodPrefix, spansMultipleYears } = formatMonthPeriodLabel(sortedMonths);
+  const sortedDates = Array.from(sessionsByDate.keys()).sort((a, b) => a.localeCompare(b));
 
-  const datasets: DTRTemplateData[] = sortedMonths.map((ym) => {
-    const [yrStr, moStr] = ym.split('-');
+  const rows: DTRDayRow[] = [];
+  let totalRenderedDays = 0;
+  let totalLunchMinutes = 0;
+  let totalNetMinutes = 0;
+
+  sortedDates.forEach((dateStr) => {
+    const [yrStr, moStr, dyStr] = dateStr.split('-');
     const year = parseInt(yrStr, 10);
     const monthIndex = parseInt(moStr, 10) - 1;
-    const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-    const monthLabel = new Date(year, monthIndex, 1).toLocaleDateString('en-US', {
-      month: 'long',
-      year: 'numeric',
+    const day = parseInt(dyStr, 10);
+    if (!year || monthIndex < 0 || !day) return;
+
+    const dateObj = new Date(year, monthIndex, day);
+    const dayOfWeek = dateObj.getDay();
+    const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+    const weekday = dateObj.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase();
+    const daySessions = sessionsByDate.get(dateStr) || [];
+    if (daySessions.length === 0) return;
+
+    const amIns: string[] = [];
+    const amOuts: string[] = [];
+    const pmIns: string[] = [];
+    const pmOuts: string[] = [];
+    const notesSet = new Set<string>();
+    let lunchDeductedMins = 0;
+    let netMinutes = 0;
+    let hasActiveDuty = false;
+
+    daySessions.forEach((s) => {
+      let resolvedIn = s.timeIn;
+      let resolvedOut = s.timeOut;
+      let durationMins = s.durationMinutes || 0;
+      let lunchMins = s.lunchDeductedMinutes || 0;
+
+      if (s.logId) {
+        const matchedLog = allLogs.find((l) => l.id === s.logId);
+        if (matchedLog) {
+          const details = attendanceService.getLogTimeDetails(matchedLog);
+          if (details.timeIn && details.timeIn !== '—') resolvedIn = details.timeIn;
+          if (details.timeOut && details.timeOut !== '—') resolvedOut = details.timeOut;
+          if (details.durationMinutes > 0) durationMins = details.durationMinutes;
+          lunchMins = details.lunchDeductedMinutes;
+        }
+      }
+
+      // Official duty start is 8:00 AM if missing or identical to Time Out
+      if (!resolvedIn || resolvedIn === '—') {
+        const outD = parseTimeToDate(s.date, resolvedOut || '');
+        if (outD && durationMins > 0) {
+          const startMs = new Date(outD.getTime() - (durationMins + lunchMins) * 60 * 1000);
+          resolvedIn = formatTimeDisplay(startMs);
+        } else if (outD) {
+          const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), 8, 0, 0);
+          resolvedIn = formatTimeDisplay(inD);
+        } else {
+          resolvedIn = '08:00:00 AM';
+        }
+      }
+
+      if (resolvedIn && resolvedOut && resolvedIn === resolvedOut) {
+        const outD = parseTimeToDate(s.date, resolvedOut);
+        if (outD) {
+          const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), 8, 0, 0);
+          resolvedIn = formatTimeDisplay(inD);
+        }
+      }
+
+      if (resolvedIn && resolvedOut && resolvedIn !== '—' && resolvedOut !== '—' && resolvedIn !== resolvedOut) {
+        const calc = calculateDutyDuration(resolvedIn, resolvedOut, resolvedIn, resolvedOut);
+        if (calc.minutes > 0) {
+          durationMins = calc.minutes;
+          lunchMins = calc.lunchDeductedMinutes;
+        }
+      } else if (!resolvedOut || resolvedOut === '—') {
+        hasActiveDuty = true;
+      }
+
+      const inMins = parseTimeToMinutes(resolvedIn);
+      const outMins = parseTimeToMinutes(resolvedOut || '');
+
+      if (resolvedIn && resolvedIn !== '—') {
+        if (inMins !== null && inMins < 750) {
+          amIns.push(formatShortTime(resolvedIn));
+          if (outMins !== null && outMins <= 780 && resolvedOut && resolvedOut !== '—') {
+            amOuts.push(formatShortTime(resolvedOut));
+          } else if (outMins !== null && outMins > 780 && resolvedOut && resolvedOut !== '—') {
+            amOuts.push('12:00 PM');
+            pmIns.push('01:00 PM');
+            pmOuts.push(formatShortTime(resolvedOut));
+          }
+        } else {
+          pmIns.push(formatShortTime(resolvedIn));
+          if (resolvedOut && resolvedOut !== '—') {
+            pmOuts.push(formatShortTime(resolvedOut));
+          }
+        }
+      }
+
+      lunchDeductedMins += lunchMins;
+      netMinutes += durationMins;
+      if (s.notes) notesSet.add(s.notes);
     });
 
-    const sessionsByDate = new Map<string, typeof sessions>();
-    sessions
-      .filter((s) => s.date && s.date.startsWith(ym))
-      .forEach((s) => {
-        const list = sessionsByDate.get(s.date) || [];
-        list.push(s);
-        sessionsByDate.set(s.date, list);
-      });
+    const amIn = amIns[0] || '';
+    const amOut = amOuts[amOuts.length - 1] || '';
+    const pmIn = pmIns[0] || '';
+    const pmOut = pmOuts[pmOuts.length - 1] || '';
+    const netDisplay =
+      netMinutes > 0
+        ? formatDurationCompact(netMinutes)
+        : hasActiveDuty
+        ? 'On Duty'
+        : '';
+    const remarks =
+      notesSet.size > 0
+        ? Array.from(notesSet).join('; ')
+        : `${daySessions.length} shift(s)`;
 
-    const rows: DTRDayRow[] = [];
-    let totalRenderedDays = 0;
-    let totalLunchMinutes = 0;
-    let totalNetMinutes = 0;
-
-    for (let day = 1; day <= daysInMonth; day++) {
-      const dateObj = new Date(year, monthIndex, day);
-      const dayOfWeek = dateObj.getDay();
-      const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
-      const weekday = dateObj.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase();
-      const dateStr = `${ym}-${String(day).padStart(2, '0')}`;
-
-      const daySessions = sessionsByDate.get(dateStr) || [];
-      let amIn = '';
-      let amOut = '';
-      let pmIn = '';
-      let pmOut = '';
-      let lunchDeductedMins = 0;
-      let netMinutes = 0;
-      let netDisplay = '';
-      let remarks = '';
-
-      if (daySessions.length === 0) {
-        remarks = isWeekend ? weekday : '';
-      } else {
-        const amIns: string[] = [];
-        const amOuts: string[] = [];
-        const pmIns: string[] = [];
-        const pmOuts: string[] = [];
-        const notesSet = new Set<string>();
-        let hasActiveDuty = false;
-
-        daySessions.forEach((s) => {
-          let resolvedIn = s.timeIn;
-          let resolvedOut = s.timeOut;
-          let durationMins = s.durationMinutes || 0;
-          let lunchMins = s.lunchDeductedMinutes || 0;
-
-          if (s.logId) {
-            const matchedLog = allLogs.find((l) => l.id === s.logId);
-            if (matchedLog) {
-              const details = attendanceService.getLogTimeDetails(matchedLog);
-              if (details.timeIn && details.timeIn !== '—') resolvedIn = details.timeIn;
-              if (details.timeOut && details.timeOut !== '—') resolvedOut = details.timeOut;
-              if (details.durationMinutes > 0) durationMins = details.durationMinutes;
-              lunchMins = details.lunchDeductedMinutes;
-            }
-          }
-
-          // Official duty start is 8:00 AM if missing or identical to Time Out
-          if (!resolvedIn || resolvedIn === '—') {
-            const outD = parseTimeToDate(s.date, resolvedOut || '');
-            if (outD && durationMins > 0) {
-              const startMs = new Date(outD.getTime() - (durationMins + lunchMins) * 60 * 1000);
-              resolvedIn = formatTimeDisplay(startMs);
-            } else if (outD) {
-              const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), 8, 0, 0);
-              resolvedIn = formatTimeDisplay(inD);
-            } else {
-              resolvedIn = '08:00:00 AM';
-            }
-          }
-
-          if (resolvedIn && resolvedOut && resolvedIn === resolvedOut) {
-            const outD = parseTimeToDate(s.date, resolvedOut);
-            if (outD) {
-              const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), 8, 0, 0);
-              resolvedIn = formatTimeDisplay(inD);
-            }
-          }
-
-          if (resolvedIn && resolvedOut && resolvedIn !== '—' && resolvedOut !== '—' && resolvedIn !== resolvedOut) {
-            const calc = calculateDutyDuration(resolvedIn, resolvedOut, resolvedIn, resolvedOut);
-            if (calc.minutes > 0) {
-              durationMins = calc.minutes;
-              lunchMins = calc.lunchDeductedMinutes;
-            }
-          } else if (!resolvedOut || resolvedOut === '—') {
-            hasActiveDuty = true;
-          }
-
-          const inMins = parseTimeToMinutes(resolvedIn);
-          const outMins = parseTimeToMinutes(resolvedOut || '');
-
-          if (resolvedIn && resolvedIn !== '—') {
-            if (inMins !== null && inMins < 750) {
-              amIns.push(formatShortTime(resolvedIn));
-              if (outMins !== null && outMins <= 780 && resolvedOut && resolvedOut !== '—') {
-                amOuts.push(formatShortTime(resolvedOut));
-              } else if (outMins !== null && outMins > 780 && resolvedOut && resolvedOut !== '—') {
-                amOuts.push('12:00 PM');
-                pmIns.push('01:00 PM');
-                pmOuts.push(formatShortTime(resolvedOut));
-              }
-            } else {
-              pmIns.push(formatShortTime(resolvedIn));
-              if (resolvedOut && resolvedOut !== '—') {
-                pmOuts.push(formatShortTime(resolvedOut));
-              }
-            }
-          }
-
-          lunchDeductedMins += lunchMins;
-          netMinutes += durationMins;
-          if (s.notes) notesSet.add(s.notes);
-        });
-
-        amIn = amIns[0] || '';
-        amOut = amOuts[amOuts.length - 1] || '';
-        pmIn = pmIns[0] || '';
-        pmOut = pmOuts[pmOuts.length - 1] || '';
-        netDisplay =
-          netMinutes > 0
-            ? formatDurationCompact(netMinutes)
-            : hasActiveDuty
-            ? 'On Duty'
-            : '';
-        remarks =
-          notesSet.size > 0
-            ? Array.from(notesSet).join('; ')
-            : `${daySessions.length} shift(s)`;
-      }
-
-      if (netMinutes > 0) {
-        totalRenderedDays++;
-        totalLunchMinutes += lunchDeductedMins;
-        totalNetMinutes += netMinutes;
-      }
-
-      rows.push({
-        day,
-        dateStr,
-        weekday,
-        isWeekend,
-        amIn,
-        amOut,
-        pmIn,
-        pmOut,
-        lunchDeductedMins,
-        netMinutes,
-        netDisplay,
-        remarks,
-      });
+    if (netMinutes > 0) {
+      totalRenderedDays++;
+      totalLunchMinutes += lunchDeductedMins;
+      totalNetMinutes += netMinutes;
     }
 
-    const totalH = Math.floor(totalNetMinutes / 60);
-    const totalM = totalNetMinutes % 60;
-
-    return {
-      monthLabel,
-      yearMonth: ym,
-      daysInMonth,
-      scholarName,
-      studentId,
-      affiliation,
-      program,
-      unit,
-      assignedShift,
-      targetGoalHours,
-      rows,
-      totalRenderedDays,
-      totalLunchMinutes,
-      totalNetMinutes,
-      totalNetHoursDisplay: `${totalH}h ${totalM}m`,
-      mode: 'scholar_logs',
-    };
+    rows.push({
+      day,
+      dateStr,
+      dateLabel: formatCompactDateLabel(year, monthIndex, day, spansMultipleYears),
+      weekday,
+      isWeekend,
+      amIn,
+      amOut,
+      pmIn,
+      pmOut,
+      lunchDeductedMins,
+      netMinutes,
+      netDisplay,
+      remarks,
+    });
   });
 
-  return { datasets, semesterTitle: derivedSemester };
+  const totalH = Math.floor(totalNetMinutes / 60);
+  const totalM = totalNetMinutes % 60;
+
+  const consolidatedDataset: DTRTemplateData = {
+    monthLabel: periodLabel,
+    periodPrefix,
+    yearMonth: sortedMonths.join('_'),
+    daysInMonth: rows.length,
+    compactRecordedOnly: true,
+    spansMultipleYears,
+    scholarName,
+    studentId,
+    affiliation,
+    program,
+    unit,
+    assignedShift,
+    targetGoalHours,
+    rows,
+    totalRenderedDays,
+    totalLunchMinutes,
+    totalNetMinutes,
+    totalNetHoursDisplay: `${totalH}h ${totalM}m`,
+    mode: 'scholar_logs',
+  };
+
+  return { datasets: [consolidatedDataset], semesterTitle: derivedSemester };
 }
 
 /**
@@ -660,7 +717,7 @@ async function renderUnifiedDTRDocument(
     doc.setFontSize(7.5);
     doc.setTextColor(55, 70, 80);
     doc.text(
-      `Month: ${data.monthLabel.toUpperCase()}`,
+      `${data.periodPrefix || 'Month:'} ${data.monthLabel.toUpperCase()}`,
       pageWidth - 15,
       includeWatermark ? 23.5 : 19.5,
       { align: 'right' }
@@ -714,11 +771,21 @@ async function renderUnifiedDTRDocument(
     doc.text(`${data.targetGoalHours} Hours / Cycle`, rightColX + 25, infoY + 10.2);
 
     // -------------------------------------------------------------
-    // 3. 31-DAY DTR SCHEDULE TABLE (COMPACT TO FIT SINGLE PORTRAIT A4)
+    // 3. DTR SCHEDULE TABLE (COMPACT RECORDED DAYS OR 31-DAY FORM)
     // -------------------------------------------------------------
+    const useDateLabel = Boolean(data.compactRecordedOnly);
+    const firstColHeader = useDateLabel ? 'Date' : 'Day';
+    const firstColWidth = useDateLabel
+      ? data.spansMultipleYears
+        ? 19
+        : 16
+      : includeLunch
+      ? 10
+      : 11;
+
     const columns = includeLunch
       ? [
-          { header: 'Day', dataKey: 'day' },
+          { header: firstColHeader, dataKey: 'day' },
           { header: 'Wkday', dataKey: 'weekday' },
           { header: 'A.M. Arrival', dataKey: 'amIn' },
           { header: 'A.M. Departure', dataKey: 'amOut' },
@@ -729,7 +796,7 @@ async function renderUnifiedDTRDocument(
           { header: 'Remarks / Initials', dataKey: 'remarks' },
         ]
       : [
-          { header: 'Day', dataKey: 'day' },
+          { header: firstColHeader, dataKey: 'day' },
           { header: 'Wkday', dataKey: 'weekday' },
           { header: 'A.M. Arrival', dataKey: 'amIn' },
           { header: 'A.M. Departure', dataKey: 'amOut' },
@@ -739,29 +806,79 @@ async function renderUnifiedDTRDocument(
           { header: 'Remarks / Initials', dataKey: 'remarks' },
         ];
 
-    const bodyRows = data.rows.map((r) => ({
-      day: String(r.day).padStart(2, '0'),
-      weekday: r.weekday,
-      amIn: r.amIn,
-      amOut: r.amOut,
-      pmIn: r.pmIn,
-      pmOut: r.pmOut,
-      lunch: r.lunchDeductedMins > 0 ? `${r.lunchDeductedMins}m` : '',
-      net: r.netDisplay,
-      remarks: r.remarks,
-    }));
+    const bodyRows =
+      data.rows.length > 0
+        ? data.rows.map((r) => ({
+            day: useDateLabel ? r.dateLabel || r.dateStr : String(r.day).padStart(2, '0'),
+            weekday: r.weekday,
+            amIn: r.amIn,
+            amOut: r.amOut,
+            pmIn: r.pmIn,
+            pmOut: r.pmOut,
+            lunch: r.lunchDeductedMins > 0 ? `${r.lunchDeductedMins}m` : '',
+            net: r.netDisplay,
+            remarks: r.remarks,
+          }))
+        : [
+            {
+              day: '—',
+              weekday: '—',
+              amIn: '',
+              amOut: '',
+              pmIn: '',
+              pmOut: '',
+              lunch: '',
+              net: '0h 0m',
+              remarks: 'No recorded duty shifts for this period',
+            },
+          ];
 
     const colStyles: Record<string, any> = includeLunch
+      ? useDateLabel
+        ? data.spansMultipleYears
+          ? {
+              day: { halign: 'center', cellWidth: firstColWidth, fontStyle: 'bold' },
+              weekday: { halign: 'center', cellWidth: 12 },
+              amIn: { halign: 'center', cellWidth: 20 },
+              amOut: { halign: 'center', cellWidth: 21 },
+              pmIn: { halign: 'center', cellWidth: 20 },
+              pmOut: { halign: 'center', cellWidth: 21 },
+              lunch: { halign: 'center', cellWidth: 13, textColor: [180, 95, 20] },
+              net: { halign: 'center', cellWidth: 20, fontStyle: 'bold', textColor: [16, 110, 80] },
+              remarks: { cellWidth: 40 },
+            }
+          : {
+              day: { halign: 'center', cellWidth: firstColWidth, fontStyle: 'bold' },
+              weekday: { halign: 'center', cellWidth: 12 },
+              amIn: { halign: 'center', cellWidth: 21 },
+              amOut: { halign: 'center', cellWidth: 22 },
+              pmIn: { halign: 'center', cellWidth: 21 },
+              pmOut: { halign: 'center', cellWidth: 22 },
+              lunch: { halign: 'center', cellWidth: 13, textColor: [180, 95, 20] },
+              net: { halign: 'center', cellWidth: 21, fontStyle: 'bold', textColor: [16, 110, 80] },
+              remarks: { cellWidth: 38 },
+            }
+        : {
+            day: { halign: 'center', cellWidth: 10, fontStyle: 'bold' },
+            weekday: { halign: 'center', cellWidth: 13 },
+            amIn: { halign: 'center', cellWidth: 22 },
+            amOut: { halign: 'center', cellWidth: 23 },
+            pmIn: { halign: 'center', cellWidth: 22 },
+            pmOut: { halign: 'center', cellWidth: 23 },
+            lunch: { halign: 'center', cellWidth: 14, textColor: [180, 95, 20] },
+            net: { halign: 'center', cellWidth: 21, fontStyle: 'bold', textColor: [16, 110, 80] },
+            remarks: { cellWidth: 38 },
+          }
+      : useDateLabel
       ? {
-          day: { halign: 'center', cellWidth: 10, fontStyle: 'bold' },
+          day: { halign: 'center', cellWidth: data.spansMultipleYears ? 20 : 17, fontStyle: 'bold' },
           weekday: { halign: 'center', cellWidth: 13 },
-          amIn: { halign: 'center', cellWidth: 22 },
-          amOut: { halign: 'center', cellWidth: 23 },
-          pmIn: { halign: 'center', cellWidth: 22 },
-          pmOut: { halign: 'center', cellWidth: 23 },
-          lunch: { halign: 'center', cellWidth: 14, textColor: [180, 95, 20] },
-          net: { halign: 'center', cellWidth: 21, fontStyle: 'bold', textColor: [16, 110, 80] },
-          remarks: { cellWidth: 38 },
+          amIn: { halign: 'center', cellWidth: data.spansMultipleYears ? 22 : 23 },
+          amOut: { halign: 'center', cellWidth: 24 },
+          pmIn: { halign: 'center', cellWidth: data.spansMultipleYears ? 22 : 23 },
+          pmOut: { halign: 'center', cellWidth: 24 },
+          net: { halign: 'center', cellWidth: data.spansMultipleYears ? 21 : 22, fontStyle: 'bold', textColor: [16, 110, 80] },
+          remarks: { cellWidth: 40 },
         }
       : {
           day: { halign: 'center', cellWidth: 11, fontStyle: 'bold' },
@@ -782,8 +899,8 @@ async function renderUnifiedDTRDocument(
       styles: {
         font: 'helvetica',
         fontSize: 6.8,
-        cellPadding: 1.15,
-        minCellHeight: 4.9,
+        cellPadding: useDateLabel && bodyRows.length <= 24 ? 1.45 : 1.15,
+        minCellHeight: useDateLabel && bodyRows.length <= 24 ? 5.6 : 4.9,
         textColor: [30, 40, 48],
         lineColor: [205, 214, 218],
         lineWidth: 0.15,
@@ -810,17 +927,18 @@ async function renderUnifiedDTRDocument(
           }
         }
       },
-      margin: { left: 12, right: 12, bottom: 48 },
+      margin: { left: 12, right: 12, bottom: 53 },
     });
 
     // -------------------------------------------------------------
-    // 4. TOTALS SUMMARY BAR & ATTESTATION / SIGNATURES
+    // 4. TOTALS SUMMARY BAR & ATTESTATION / SIGNATURES (BOTTOM-ANCHORED)
     // -------------------------------------------------------------
     const finalY = (doc as any).lastAutoTable?.finalY || 222;
-    let footerStartY = finalY + 3;
-    if (footerStartY > pageHeight - 50) {
+    const anchoredBottomY = pageHeight - 50;
+    let footerStartY = anchoredBottomY;
+    if (finalY + 3 > anchoredBottomY) {
       doc.addPage();
-      footerStartY = 18;
+      footerStartY = anchoredBottomY;
     }
 
     // Totals summary bar

@@ -12,9 +12,27 @@ const COLLECTION_NAME = 'system_updates';
 const LOCAL_STORAGE_KEY = 'osc_system_updates_cache_v1';
 const DISMISSED_BUILTINS_KEY = 'osc_dismissed_builtin_updates_v1';
 const BUILTIN_REV_KEY = 'osc_system_updates_builtin_rev';
-const CURRENT_BUILTIN_REV = 3;
+const CURRENT_BUILTIN_REV = 4;
 
 export const INITIAL_SYSTEM_ITEMS: SystemUpdateItem[] = [
+  {
+    id: 'upd-compact-recorded-dtr-export',
+    title: 'Compact Single-Page DTR Export (Recorded Duty Days Only Across Months)',
+    category: 'export',
+    date: 'November 18, 2026',
+    version: 'v3.0',
+    summary:
+      'Exported student DTRs now include only dates that have actual recorded duty sessions and consolidate multi-month duty records onto a single compact sheet to eliminate blank calendar rows and unnecessary extra pages.',
+    details: [
+      'Recorded-Days-Only Filtering: Empty days without duty logs are omitted on exported student DTRs and archived transcripts so shifts are displayed cleanly back-to-back.',
+      'Multi-Month Single-Page Consolidation: Shifts spanning two or more months (e.g., October and November) combine chronologically with clear Date labels ("Oct 28", "Nov 05") and a Period header onto one compact Portrait A4 page whenever space permits.',
+      'Preserved Blank Printable Form: The Blank Printable Form option in DTR Test Templates keeps the full 1–31 calendar grid for manual paper sign-offs, plus an optional Compact toggle for Test Previews.',
+    ],
+    affectedAreas: [
+      'PDF Report Service (/src/services/pdfReportService.ts)',
+      'DTR Test Template Modal (/src/components/DTRTestTemplateModal.tsx)',
+    ],
+  },
   {
     id: 'upd-realtime-updates-today',
     title: 'Real-Time System Updates Sync & Today’s Live Changelog Feed',
