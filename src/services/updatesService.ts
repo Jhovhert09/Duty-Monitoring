@@ -12,9 +12,27 @@ const COLLECTION_NAME = 'system_updates';
 const LOCAL_STORAGE_KEY = 'osc_system_updates_cache_v1';
 const DISMISSED_BUILTINS_KEY = 'osc_dismissed_builtin_updates_v1';
 const BUILTIN_REV_KEY = 'osc_system_updates_builtin_rev';
-const CURRENT_BUILTIN_REV = 5;
+const CURRENT_BUILTIN_REV = 6;
 
 export const INITIAL_SYSTEM_ITEMS: SystemUpdateItem[] = [
+  {
+    id: 'upd-balanced-stat-cards',
+    title: 'Balanced Attendance Stat Cards & Synchronized Live On-Duty Metrics',
+    category: 'bugfix',
+    date: 'November 22, 2026',
+    version: 'v3.0',
+    summary:
+      'Synchronized Currently on Duty, Total Records, Active / Completed counts, and Duty Hours Rendered so all summary cards remain balanced and strictly exclude archived logs and inactive accounts.',
+    details: [
+      'Archived Log & Account Exclusion: getScholarLogsToday and getScholarsCurrentlyOnDuty now strictly ignore archived logs and archived, hidden, or inactive roster accounts.',
+      'Filter-Synchronized On-Duty Count: The Currently on Duty card and live clocked-in banner now match active scholar, role, semester, and search filters.',
+      'Mutually Exclusive Shift Counts: Active and Completed shift counts are strictly partitioned so Active + Completed always equals Total Records.',
+    ],
+    affectedAreas: [
+      'Admin Portal Metrics (/src/components/AdminPortal.tsx)',
+      'Attendance Service (/src/services/attendanceService.ts)',
+    ],
+  },
   {
     id: 'upd-semester-filter-sort',
     title: 'Semester Filtering & Chronological Sorting Across Reports, Logs & Roster',

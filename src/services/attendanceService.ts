@@ -563,10 +563,10 @@ class AttendanceService {
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }
 
-  public getScholarLogsToday(scholarId: string): AttendanceLog[] {
+  public getScholarLogsToday(scholarId: string, includeArchived = false): AttendanceLog[] {
     const today = getTodayDateString();
     return this.logs
-      .filter((log) => log.scholarId === scholarId && log.date === today)
+      .filter((log) => log.scholarId === scholarId && log.date === today && (includeArchived || !log.isArchived))
       .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
   }
 
@@ -629,7 +629,12 @@ class AttendanceService {
 
     // 2. Check if scholar currently has an active / open TIME IN record for today
     const openLogIndex = this.logs.findIndex(
-      (l) => l.scholarId === scholar.id && l.date === today && l.action === 'TIME IN' && (!l.timeOut || l.timeOut === '—' || l.timeOut === l.timeIn)
+      (l) =>
+        !l.isArchived &&
+        l.scholarId === scholar.id &&
+        l.date === today &&
+        l.action === 'TIME IN' &&
+        (!l.timeOut || l.timeOut === '—' || l.timeOut === l.timeIn)
     );
 
     let resultingLog: AttendanceLog;
@@ -740,19 +745,28 @@ class AttendanceService {
     scholarId: string;
     scholarName: string;
     studentId: string;
+    affiliationType: 'Scholar' | 'Volunteer' | 'Intern' | 'Both';
+    semester: string;
     timeInDisplay: string;
     timestamp: string;
   }[] {
     const scholars = rosterService.getScholars();
+    const fallbackSemester = settingsService.getSettings().semesterTitle || 'AY 2026-2027 1st Semester';
+    const seenScholarIds = new Set<string>();
     const activeOnDuty: {
       scholarId: string;
       scholarName: string;
       studentId: string;
+      affiliationType: 'Scholar' | 'Volunteer' | 'Intern' | 'Both';
+      semester: string;
       timeInDisplay: string;
       timestamp: string;
     }[] = [];
 
     scholars.forEach((scholar) => {
+      if (seenScholarIds.has(scholar.id)) return;
+      if (scholar.archived || scholar.hidden || !scholar.active) return;
+
       const logsToday = this.getScholarLogsToday(scholar.id);
       if (logsToday.length > 0) {
         const lastLog = logsToday[logsToday.length - 1];
@@ -760,10 +774,13 @@ class AttendanceService {
           lastLog.action === 'TIME IN' &&
           (!lastLog.timeOut || lastLog.timeOut === '—' || lastLog.timeOut === lastLog.timeIn)
         ) {
+          seenScholarIds.add(scholar.id);
           activeOnDuty.push({
             scholarId: scholar.id,
             scholarName: scholar.name,
             studentId: scholar.studentId,
+            affiliationType: scholar.affiliationType || lastLog.affiliationType || 'Scholar',
+            semester: lastLog.semester?.trim() || scholar.dutySemester?.trim() || fallbackSemester,
             timeInDisplay: lastLog.timeIn || lastLog.timeDisplay,
             timestamp: lastLog.timestamp,
           });
@@ -944,6 +961,7 @@ class AttendanceService {
     // Look for an existing open TIME IN record for this scholar on the same date to avoid creating duplicate rows
     const existingInLog = this.logs.find(
       (l) =>
+        !l.isArchived &&
         l.scholarId === scholar.id &&
         l.date === entry.date &&
         l.action === 'TIME IN' &&
@@ -1474,7 +1492,7 @@ class AttendanceService {
 
       if (!timeOut || timeOut === timeIn) {
         const scholarLogs = this.logs
-          .filter((l) => l.scholarId === log.scholarId && l.date === log.date)
+          .filter((l) => l.scholarId === log.scholarId && l.date === log.date && (!!log.isArchived || !l.isArchived))
           .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
 
         const thisIdx = scholarLogs.findIndex((l) => l.id === log.id);

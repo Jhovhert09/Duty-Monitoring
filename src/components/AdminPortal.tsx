@@ -144,7 +144,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   const [scholars, setScholars] = useState<Scholar[]>([]);
   const [logs, setLogs] = useState<AttendanceLog[]>([]);
   const [onDutyScholars, setOnDutyScholars] = useState<
-    { scholarId: string; scholarName: string; studentId: string; timeInDisplay: string; timestamp: string }[]
+    {
+      scholarId: string;
+      scholarName: string;
+      studentId: string;
+      affiliationType: AffiliationType;
+      semester: string;
+      timeInDisplay: string;
+      timestamp: string;
+    }[]
   >([]);
 
   // Filter State
@@ -590,13 +598,42 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
     ]);
   }, [scholars, logs]);
 
-  // Metrics
+  // Metrics (mutually exclusive & filter-balanced)
   const totalLogsCount = logs.length;
-  const timeInCount = logs.filter((l) => l.action === 'TIME IN' || !l.timeOut || l.timeOut === '—').length;
-  const timeOutCount = logs.filter((l) => l.action === 'TIME OUT' || (l.timeOut && l.timeOut !== '—')).length;
+  const isCompletedLog = (l: AttendanceLog): boolean => {
+    if (l.action === 'TIME OUT') return true;
+    return Boolean(l.timeOut && l.timeOut.trim() !== '' && l.timeOut !== '—' && l.timeOut !== l.timeIn);
+  };
+  const timeOutCount = logs.filter(isCompletedLog).length;
+  const timeInCount = totalLogsCount - timeOutCount;
   const totalDurationMinutes = logs.reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
   const totalHours = Math.floor(totalDurationMinutes / 60);
   const remainingMins = totalDurationMinutes % 60;
+
+  const hasNonDateScopeFilter =
+    filter.scholarId !== 'all' ||
+    (!!filter.affiliation && filter.affiliation !== 'all') ||
+    (!!filter.semester && filter.semester !== 'all') ||
+    filter.searchQuery.trim().length > 0;
+
+  const filteredOnDutyScholars = React.useMemo(() => {
+    return onDutyScholars.filter((s) => {
+      if (filter.scholarId !== 'all' && s.scholarId !== filter.scholarId) return false;
+      if (filter.affiliation && filter.affiliation !== 'all' && s.affiliationType !== filter.affiliation) {
+        return false;
+      }
+      if (filter.semester && filter.semester !== 'all' && s.semester !== filter.semester) return false;
+      if (filter.searchQuery.trim()) {
+        const q = filter.searchQuery.toLowerCase().trim();
+        const matchName = s.scholarName.toLowerCase().includes(q);
+        const matchId = s.studentId.toLowerCase().includes(q);
+        const matchRole = s.affiliationType.toLowerCase().includes(q);
+        const matchSem = s.semester.toLowerCase().includes(q);
+        if (!matchName && !matchId && !matchRole && !matchSem) return false;
+      }
+      return true;
+    });
+  }, [onDutyScholars, filter]);
 
   // -------------------------------------------------------------
   // LOGIN SCREEN (If not authenticated)
@@ -1191,10 +1228,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   Currently on Duty
                 </span>
                 <span className="text-2xl font-bold font-mono text-emerald-400 mt-1">
-                  {onDutyScholars.length}
+                  {filteredOnDutyScholars.length}
                 </span>
                 <span className="text-[11px] text-neutral-500 font-mono mt-1">
-                  Active scholars at desk
+                  {hasNonDateScopeFilter ? 'Active today (matching filters)' : 'Active scholars at desk'}
                 </span>
               </RunningNeonCard>
 
@@ -1226,13 +1263,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   {totalHours}h {remainingMins}m
                 </span>
                 <span className="text-[11px] text-neutral-500 font-mono mt-1">
-                  Shift total (excl. 12PM–1PM lunch)
+                  Completed shifts (excl. 12PM–1PM lunch)
                 </span>
               </RunningNeonCard>
             </div>
 
             {/* Currently on Duty Live Banner with Running Neon Light Beam */}
-            {onDutyScholars.length > 0 && (
+            {filteredOnDutyScholars.length > 0 && (
               <RunningNeonCard
                 variant="emerald"
                 enabled={neonRunningEnabled}
@@ -1246,7 +1283,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {onDutyScholars.map((s) => (
+                  {filteredOnDutyScholars.map((s) => (
                     <div
                       key={s.scholarId}
                       className="px-3 py-1.5 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-mono flex items-center gap-2"
