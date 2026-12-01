@@ -2,9 +2,12 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   onSnapshot,
+  query,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { cleanObjectForFirestore, db } from '../firebase';
@@ -112,6 +115,7 @@ function normalizeId(str: string): string {
 
 class RosterService {
   private scholars: Scholar[] = [];
+  private docIdByScholarId = new Map<string, string>();
   private listeners: ((scholars: Scholar[]) => void)[] = [];
   private unsubscribeFirestore: (() => void) | null = null;
   private isInitialized = false;
@@ -127,7 +131,7 @@ class RosterService {
         const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
         if (cached) {
           const parsed = JSON.parse(cached) as Scholar[];
-          if (Array.isArray(parsed) && parsed.length > 0) {
+          if (Array.isArray(parsed)) {
             this.scholars = parsed;
             return;
           }
@@ -157,19 +161,28 @@ class RosterService {
       this.unsubscribeFirestore = onSnapshot(
         colRef,
         async (snapshot) => {
-          if (snapshot.empty && !this.isInitialized) {
+          const hasExplicitEmptyCache =
+            typeof window !== 'undefined' && localStorage.getItem(LOCAL_STORAGE_KEY) === '[]';
+          if (snapshot.empty && !this.isInitialized && !hasExplicitEmptyCache) {
             await this.seedDefaultsToCloud();
             return;
           }
 
           const cloudScholars: Scholar[] = [];
+          const nextDocMap = new Map<string, string>();
           snapshot.forEach((d) => {
             const data = d.data() as Scholar;
-            cloudScholars.push(data);
+            const resolvedId = data.id || d.id;
+            nextDocMap.set(resolvedId, d.id);
+            cloudScholars.push({
+              ...data,
+              id: resolvedId,
+            });
           });
 
           // The centralized cloud Firestore database is the single source of truth across all devices
           cloudScholars.sort((a, b) => a.name.localeCompare(b.name));
+          this.docIdByScholarId = nextDocMap;
           this.scholars = cloudScholars;
           this.persistLocal();
           this.isInitialized = true;
@@ -229,10 +242,12 @@ class RosterService {
   }
 
   public getScholarById(id: string): Scholar | undefined {
-    return (
-      this.scholars.find((s) => s.id === id) ||
-      DEFAULT_SCHOLARS.find((s) => s.id === id)
-    );
+    const found = this.scholars.find((s) => s.id === id);
+    if (found) return found;
+    if (!this.isInitialized && this.scholars.length === 0) {
+      return DEFAULT_SCHOLARS.find((s) => s.id === id);
+    }
+    return undefined;
   }
 
   /**
@@ -253,11 +268,9 @@ class RosterService {
     cleanStr = cleanStr.replace(/^["']|["']$/g, '').trim();
 
     const allCandidates = [...this.scholars];
-    DEFAULT_SCHOLARS.forEach((ds) => {
-      if (!allCandidates.some((c) => c.id === ds.id)) {
-        allCandidates.push(ds);
-      }
-    });
+    if (!this.isInitialized && allCandidates.length === 0) {
+      allCandidates.push(...DEFAULT_SCHOLARS);
+    }
 
     const normalizedScan = normalizeId(cleanStr);
 
@@ -518,14 +531,35 @@ class RosterService {
   }
 
   public async deleteScholar(id: string): Promise<void> {
+    const mappedDocId = this.docIdByScholarId.get(id);
+    this.isInitialized = true;
     this.scholars = this.scholars.filter((s) => s.id !== id);
+    this.docIdByScholarId.delete(id);
     this.persistLocal();
     this.notifyListeners();
 
+    const docIdsToDelete = new Set<string>([id]);
+    if (mappedDocId) {
+      docIdsToDelete.add(mappedDocId);
+    }
+
     try {
-      await deleteDoc(doc(db, COLLECTION_NAME, id));
-    } catch (error) {
-      console.warn('Firestore deleteScholar notice:', error);
+      const matchingSnap = await getDocs(
+        query(collection(db, COLLECTION_NAME), where('id', '==', id))
+      );
+      matchingSnap.forEach((d) => {
+        docIdsToDelete.add(d.id);
+      });
+    } catch (queryErr) {
+      console.warn('Firestore query for scholar doc notice:', queryErr);
+    }
+
+    for (const targetDocId of docIdsToDelete) {
+      try {
+        await deleteDoc(doc(db, COLLECTION_NAME, targetDocId));
+      } catch (error) {
+        console.warn(`Firestore deleteScholar notice (${targetDocId}):`, error);
+      }
     }
   }
 }

@@ -122,7 +122,8 @@ export const EditLogModal: React.FC<EditLogModalProps> = ({ log, onClose, onUpda
                 Edit Record &amp; Set Duration
               </h3>
               <p className="text-[11px] text-neutral-400 font-mono">
-                {log.scholarName} ({log.studentId}) • {log.method === 'QR_SCAN' ? 'QR Station Scan' : 'Manual Entry'}
+                {log.scholarName} ({log.studentId}) •{' '}
+                {log.method === 'QR_SCAN' ? 'QR Station Scan' : 'Manual Entry'}
               </p>
             </div>
           </div>

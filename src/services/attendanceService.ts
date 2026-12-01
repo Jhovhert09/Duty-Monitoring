@@ -572,17 +572,21 @@ class AttendanceService {
 
   /**
    * Centralized QR Attendance Scan Processor
-   * - Finds scholar by QR (supports JSON, ID, Student Number, or URL)
+   * - Finds scholar by QR payload
    * - Automatically decides TIME IN or TIME OUT
    * - Cleans undefined values so Firestore never errors out
    * - Immediately commits locally and writes to Cloud Firestore
    */
-  public async processScan(qrString: string): Promise<ScanResult> {
+  public async processScan(
+    qrString: string,
+    method: 'QR_SCAN' = 'QR_SCAN'
+  ): Promise<ScanResult> {
     const scholar = rosterService.findScholarByQR(qrString);
 
     if (!scholar) {
       return {
         success: false,
+        method,
         errorMessage: 'Invalid Scholar QR Code. Not registered in OSC Duty Roster.',
       };
     }
@@ -590,6 +594,7 @@ class AttendanceService {
     if (scholar.archived) {
       return {
         success: false,
+        method,
         errorMessage: `QR Code Invalid: Account for "${scholar.name}" is ARCHIVED. Duty logs cannot be recorded while archived. Please unarchive this account in the Scholar Roster to resume duty.`,
       };
     }
@@ -597,6 +602,7 @@ class AttendanceService {
     if (scholar.hidden) {
       return {
         success: false,
+        method,
         errorMessage: `Account for "${scholar.name}" is TEMPORARILY HIDDEN on the system. Please unhide this account in the Admin Portal to record duty attendance.`,
       };
     }
@@ -604,6 +610,7 @@ class AttendanceService {
     if (!scholar.active) {
       return {
         success: false,
+        method,
         errorMessage: `Scholar ${scholar.name} is currently inactive or on leave.`,
       };
     }
@@ -622,6 +629,7 @@ class AttendanceService {
       if (timeDiffMs < 5000) {
         return {
           success: false,
+          method,
           errorMessage: `Attendance already recorded just moments ago (${lastScanLog.timeDisplay}). Please wait a few moments before scanning again.`,
         };
       }
@@ -662,6 +670,7 @@ class AttendanceService {
         durationMinutes: calc.minutes,
         durationDisplay: calc.display,
         lunchDeductedMinutes: calc.lunchDeductedMinutes,
+        method,
         timeDisplay: outDisp,
         timestamp: now.toISOString(),
       };
@@ -709,7 +718,7 @@ class AttendanceService {
         durationMinutes: 0,
         durationDisplay: '',
         lunchDeductedMinutes: 0,
-        method: 'QR_SCAN',
+        method,
       };
 
       // Immediately record in-memory and local storage
@@ -730,6 +739,7 @@ class AttendanceService {
       success: true,
       scholar,
       action,
+      method,
       timestamp: now.toISOString(),
       timeDisplay,
       timeIn: resultingLog.timeIn || timeIn,
@@ -1599,6 +1609,11 @@ class AttendanceService {
         if (resolveLogSemester(log) !== filter.semester) return false;
       }
 
+      // Method filter (QR_SCAN / MANUAL_ENTRY / ADMIN_OVERRIDE)
+      if (filter.method && filter.method !== 'all') {
+        if (log.method !== filter.method) return false;
+      }
+
       // Action filter
       if (filter.action !== 'all' && log.action !== filter.action) return false;
 
@@ -1610,7 +1625,8 @@ class AttendanceService {
         const matchNotes = (log.notes || '').toLowerCase().includes(q);
         const matchAffiliation = (log.affiliationType || '').toLowerCase().includes(q);
         const matchSem = resolveLogSemester(log).toLowerCase().includes(q);
-        if (!matchName && !matchStudentId && !matchNotes && !matchAffiliation && !matchSem) return false;
+        const matchMethod = log.method.toLowerCase().includes(q);
+        if (!matchName && !matchStudentId && !matchNotes && !matchAffiliation && !matchSem && !matchMethod) return false;
       }
 
       return true;

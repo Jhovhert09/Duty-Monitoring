@@ -18,6 +18,7 @@ import {
   Activity,
   Clock,
   Zap,
+  Check,
 } from 'lucide-react';
 import { RunningNeonCard } from './RunningNeonCard';
 import { audioService } from '../services/audioService';
@@ -149,25 +150,25 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
   const handleDecodedCode = async (decodedText: string) => {
     if (!decodedText || !decodedText.trim()) return;
     const now = Date.now();
+    const trimmedCode = decodedText.trim();
 
-    // Debounce: prevent same code multiple rapid triggers within 3 seconds
+    // Debounce: prevent same code multiple rapid triggers within 2.8 seconds
     if (
       isProcessing ||
-      (decodedText === lastScannedCodeRef.current && now - lastScanTimestampRef.current < 2800) ||
+      (trimmedCode === lastScannedCodeRef.current && now - lastScanTimestampRef.current < 2800) ||
       now - lastScanTimestampRef.current < 1200
     ) {
       return;
     }
 
-    lastScannedCodeRef.current = decodedText;
+    lastScannedCodeRef.current = trimmedCode;
     lastScanTimestampRef.current = now;
     setIsProcessing(true);
 
     try {
-      const result = await attendanceService.processScan(decodedText);
+      const result = await attendanceService.processScan(trimmedCode, 'QR_SCAN');
 
       if (result.success && result.scholar) {
-        // Play appropriate chime
         if (soundEnabled) {
           if (result.action === 'TIME IN') {
             audioService.playTimeInChime();
@@ -180,7 +181,6 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
         setActiveAlert(result);
         setCountdown(3);
 
-        // Countdown interval
         if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
         countdownIntervalRef.current = setInterval(() => {
           setCountdown((prev) => {
@@ -192,13 +192,11 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
           });
         }, 1000);
 
-        // Auto dismiss after 2.8 seconds
         if (alertTimeoutRef.current) clearTimeout(alertTimeoutRef.current);
         alertTimeoutRef.current = setTimeout(() => {
           dismissAlert();
         }, 2800);
       } else {
-        // Unrecognized or invalid QR code
         if (soundEnabled) {
           audioService.playErrorTone();
         }
@@ -604,13 +602,13 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
           <div className="flex items-center gap-2 flex-wrap">
             <span>OSC Front Desk Kiosk</span>
             <span className="hidden sm:inline">•</span>
-            <span className="hidden sm:inline">Hold QR steady to record attendance</span>
+            <span className="hidden sm:inline">Hold QR steady in front of camera to record attendance</span>
           </div>
 
           {/* HIDDEN HOTSPOT ACCESS: Clicking the bottom-right status dot/indicator opens admin portal */}
           <button
             type="button"
-            onClick={onOpenAdmin}
+            onClick={() => onOpenAdmin()}
             title="System Status Indicator"
             aria-label="Admin Portal Hotspot"
             className="group flex items-center gap-2 text-neutral-500 hover:text-neutral-400 transition-colors cursor-pointer focus:outline-none ml-auto sm:ml-0"
@@ -662,9 +660,11 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
 
             {/* RECORDED STATUS & EXACT TIMINGS: TIME IN & TIME OUT */}
             <div className="space-y-3 w-full max-w-lg">
-              <span className="inline-block px-5 py-1.5 rounded-full text-xs md:text-sm font-bold tracking-widest font-mono uppercase bg-white/20 text-white backdrop-blur-sm border border-white/30">
-                {activeAlert.action === 'TIME IN' ? 'TIME IN RECORDED' : 'TIME OUT RECORDED'}
-              </span>
+              <div className="flex items-center justify-center gap-2 flex-wrap">
+                <span className="inline-block px-5 py-1.5 rounded-full text-xs md:text-sm font-bold tracking-widest font-mono uppercase bg-white/20 text-white backdrop-blur-sm border border-white/30">
+                  {activeAlert.action === 'TIME IN' ? 'TIME IN RECORDED' : 'TIME OUT RECORDED'}
+                </span>
+              </div>
               <h2 className="text-5xl md:text-6xl font-extrabold tracking-tight text-white font-mono drop-shadow-md">
                 {activeAlert.action}
               </h2>
@@ -866,30 +866,30 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
           </div>
 
           {/* Drawer Tabs */}
-          <div className="flex gap-2 my-3">
+          <div className="flex gap-1.5 my-3">
             <button
               type="button"
               onClick={() => setDrawerTab('simulator')}
-              className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+              className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
                 drawerTab === 'simulator'
                   ? 'bg-emerald-600 text-white shadow'
                   : 'bg-neutral-950 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              Instant Logger
+              QR Logger
             </button>
             <button
               type="button"
               onClick={() => setDrawerTab('live-feed')}
-              className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+              className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
                 drawerTab === 'live-feed'
                   ? 'bg-emerald-600 text-white shadow'
                   : 'bg-neutral-950 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
               }`}
             >
               <Activity className="w-3.5 h-3.5" />
-              Live Stream ({recentLogs.length})
+              Live ({recentLogs.length})
             </button>
           </div>
 
@@ -1100,6 +1100,15 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
                               {log.durationDisplay}
                             </div>
                           )}
+                          <span
+                            className={`text-[9px] font-mono px-1.5 py-0.2 rounded border ${
+                              log.method === 'QR_SCAN'
+                                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                            }`}
+                          >
+                            {log.method === 'QR_SCAN' ? 'QR Scan' : 'Manual'}
+                          </span>
                         </div>
                       </div>
                     );

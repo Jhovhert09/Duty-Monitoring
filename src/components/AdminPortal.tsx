@@ -92,7 +92,10 @@ interface AdminPortalProps {
   onSimulateScanFromAdmin: (payload: string) => void;
 }
 
-export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSimulateScanFromAdmin }) => {
+export const AdminPortal: React.FC<AdminPortalProps> = ({
+  onBackToScanner,
+  onSimulateScanFromAdmin,
+}) => {
   // Authentication State
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     return adminAuthService.isAuthenticated();
@@ -160,6 +163,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
     date: 'today',
     scholarId: 'all',
     semester: 'all',
+    method: 'all',
     action: 'all',
     searchQuery: '',
     sortBy: 'recent',
@@ -184,6 +188,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   });
   const [confirmDeleteLogId, setConfirmDeleteLogId] = useState<string | null>(null);
   const [confirmDeleteScholarId, setConfirmDeleteScholarId] = useState<string | null>(null);
+  const [isDeletingScholar, setIsDeletingScholar] = useState<boolean>(false);
   const [logsViewMode, setLogsViewMode] = useState<'itemized' | 'dailyTotals'>('itemized');
   const [editingLog, setEditingLog] = useState<AttendanceLog | null>(null);
 
@@ -425,11 +430,32 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
   };
 
   const handleDeleteScholar = async (id: string) => {
+    const targetScholar = scholars.find((s) => s.id === id);
+    setIsDeletingScholar(true);
     try {
       await rosterService.deleteScholar(id);
       setConfirmDeleteScholarId(null);
+      if (pinnedFlippedCardId === id) setPinnedFlippedCardId(null);
+      if (hoveredCardId === id) setHoveredCardId(null);
+      if (filter.scholarId === id) {
+        setFilter((prev) => ({ ...prev, scholarId: 'all' }));
+      }
+      await adminLogService.recordLog(
+        'SCHOLAR_DELETED',
+        `Deleted Scholar Account: ${targetScholar?.name || id}`,
+        `Permanently deleted scholar account "${targetScholar?.name || id}" (Student ID: ${targetScholar?.studentId || 'Unknown'}, Internal ID: ${id}) from the OSC Duty Roster.`,
+        'WARNING'
+      );
+      setRosterActionNotice(
+        `Scholar account "${targetScholar?.name || id}" has been permanently deleted from the roster.`
+      );
+      setTimeout(() => setRosterActionNotice(null), 4500);
     } catch (err) {
       console.error('Failed to delete scholar:', err);
+      setRosterActionNotice('Failed to delete scholar account. Please try again.');
+      setTimeout(() => setRosterActionNotice(null), 4500);
+    } finally {
+      setIsDeletingScholar(false);
     }
   };
 
@@ -516,6 +542,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
 
     if (filter.affiliation && filter.affiliation !== 'all') {
       scopeDesc += ` • ${filter.affiliation}s`;
+    }
+    if (filter.semester && filter.semester !== 'all') {
+      scopeDesc += ` • ${filter.semester}`;
+    }
+    if (filter.method && filter.method !== 'all') {
+      scopeDesc += ` • ${filter.method === 'QR_SCAN' ? 'QR Scan' : filter.method === 'MANUAL_ENTRY' ? 'Manual Entry' : 'Admin Override'}`;
     }
     if (filter.action && filter.action !== 'all') {
       scopeDesc += ` • ${filter.action}`;
@@ -1364,6 +1396,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                 ))}
               </select>
 
+              {/* Log Method Filter (QR / Manual) */}
+              <select
+                value={filter.method || 'all'}
+                onChange={(e) =>
+                  setFilter({
+                    ...filter,
+                    method: e.target.value as AttendanceFilter['method'],
+                  })
+                }
+                className="min-w-[140px] bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-200 font-mono focus:outline-none focus:border-emerald-500"
+              >
+                <option value="all">Method: All</option>
+                <option value="QR_SCAN">QR Scan Only</option>
+                <option value="MANUAL_ENTRY">Manual Entry Only</option>
+                <option value="ADMIN_OVERRIDE">Admin Override</option>
+              </select>
+
               {/* Time In / Time Out Filter */}
               <select
                 value={filter.action}
@@ -1402,6 +1451,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                     scholarId: 'all',
                     affiliation: 'all',
                     semester: 'all',
+                    method: 'all',
                     action: 'all',
                     searchQuery: '',
                     sortBy: 'recent',
@@ -1675,6 +1725,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
                           <td className="py-3 px-4 font-mono text-[11px] text-neutral-400 whitespace-nowrap">
                             {log.method === 'QR_SCAN' ? (
                               <span className="text-emerald-400">QR Scan</span>
+                            ) : log.method === 'ADMIN_OVERRIDE' ? (
+                              <span className="text-sky-400 font-semibold">Override</span>
                             ) : (
                               <span className="text-amber-400 font-semibold">Manual</span>
                             )}
@@ -3891,6 +3943,89 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToScanner, onSim
           </RunningNeonCard>
         </div>
       )}
+
+      {/* Account Permanent Deletion Confirmation Modal */}
+      {confirmDeleteScholarId && (() => {
+        const scholarToDelete = scholars.find((s) => s.id === confirmDeleteScholarId);
+        if (!scholarToDelete) return null;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
+            <RunningNeonCard
+              variant="purple"
+              roundedClassName="rounded-3xl"
+              innerRoundedClassName="rounded-[22px]"
+              borderThickness="2px"
+              className="w-full max-w-md max-h-[92dvh] shadow-2xl"
+              innerClassName="p-5 sm:p-6 flex flex-col bg-neutral-900/95 max-h-[92dvh] overflow-y-auto"
+            >
+              <div className="flex items-center gap-3 pb-3 border-b border-neutral-800">
+                <div className="w-10 h-10 rounded-xl bg-red-500/20 border border-red-500/40 flex items-center justify-center text-red-400 shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-neutral-100 font-sans">
+                    Delete Scholar Account
+                  </h3>
+                  <p className="text-xs text-red-400 font-mono">
+                    Permanent roster removal
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-4 p-3.5 rounded-xl bg-neutral-950/80 border border-neutral-800 space-y-2 text-xs font-mono">
+                <div className="flex items-center justify-between text-neutral-300">
+                  <span className="text-neutral-500">Scholar Name:</span>
+                  <span className="font-bold text-neutral-100 font-sans text-sm">
+                    {scholarToDelete.name}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-neutral-300">
+                  <span className="text-neutral-500">Student ID:</span>
+                  <span className="text-neutral-200">{scholarToDelete.studentId}</span>
+                </div>
+                <div className="flex items-center justify-between text-neutral-300">
+                  <span className="text-neutral-500">Role / Program:</span>
+                  <span className="text-emerald-400 font-semibold">
+                    {scholarToDelete.affiliationType || 'Scholar'} • {scholarToDelete.program || 'OSC Duty'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="mt-3.5 p-3 rounded-xl bg-red-950/35 border border-red-800/50 text-[11px] font-mono text-red-200/90 space-y-1.5">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-semibold text-red-300">Permanent Action Warning:</p>
+                    <p>• This account will be <strong>permanently deleted</strong> from the Scholar Roster across all devices.</p>
+                    <p>• Duty kiosk QR scanning for this account will stop immediately.</p>
+                    <p>• If you only want to deactivate access while keeping the profile, use <strong>Archive</strong> instead.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-5 pt-3 border-t border-neutral-800 flex items-center justify-end gap-2.5 font-mono text-xs">
+                <button
+                  type="button"
+                  disabled={isDeletingScholar}
+                  onClick={() => setConfirmDeleteScholarId(null)}
+                  className="px-4 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeletingScholar}
+                  onClick={() => handleDeleteScholar(scholarToDelete.id)}
+                  className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-lg shadow-red-950/40 disabled:opacity-50"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>{isDeletingScholar ? 'Deleting...' : 'Confirm Delete Account'}</span>
+                </button>
+              </div>
+            </RunningNeonCard>
+          </div>
+        );
+      })()}
 
       {/* Archive or Reset Duty Hours & Semester Modal */}
       {showArchiveResetModal && (

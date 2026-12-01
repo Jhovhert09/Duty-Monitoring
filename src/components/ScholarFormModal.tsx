@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, UserPlus, Upload, Trash2, Camera, User, Check, Sparkles, ChevronDown, Target, Clock, ShieldCheck, EyeOff, Archive, ArchiveRestore, Calendar } from 'lucide-react';
 import { rosterService } from '../services/rosterService';
 import { settingsService } from '../services/settingsService';

@@ -12,9 +12,31 @@ const COLLECTION_NAME = 'system_updates';
 const LOCAL_STORAGE_KEY = 'osc_system_updates_cache_v1';
 const DISMISSED_BUILTINS_KEY = 'osc_dismissed_builtin_updates_v1';
 const BUILTIN_REV_KEY = 'osc_system_updates_builtin_rev';
-const CURRENT_BUILTIN_REV = 6;
+const CURRENT_BUILTIN_REV = 10;
+const DEPRECATED_BUILTIN_IDS = new Set([
+  'upd-direct-nfc-card-registry',
+  'upd-nfc-reader-timekeeping',
+]);
 
 export const INITIAL_SYSTEM_ITEMS: SystemUpdateItem[] = [
+  {
+    id: 'upd-scholar-delete-fix',
+    title: 'Scholar Account Permanent Deletion Confirmation & Cloud Cleanup Fix',
+    category: 'bugfix',
+    date: 'November 30, 2026',
+    version: 'v3.0',
+    summary:
+      'Fixed permanent scholar account deletion in the Scholar Roster so clicking Delete opens a confirmation modal, deletes matching Firestore documents reliably, records an audit entry, and prevents deleted accounts from reappearing.',
+    details: [
+      'Confirmation Modal Wired Up: Clicking Delete on any Scholar Card or Roster Table row now opens a dedicated confirmation modal displaying the student details before permanently removing the account.',
+      'Cloud & Local Sync Cleanup: deleteScholar now removes both mapped Firestore document IDs and matching id-field records, clears stale default fallbacks, and preserves intentional empty rosters.',
+      'Audit & Filter Cleanup: Records SCHOLAR_DELETED in Admin Logs, displays confirmation feedback, and resets active scholar filters if the deleted student was selected.',
+    ],
+    affectedAreas: [
+      'Admin Portal Roster (/src/components/AdminPortal.tsx)',
+      'Roster Service (/src/services/rosterService.ts)',
+    ],
+  },
   {
     id: 'upd-balanced-stat-cards',
     title: 'Balanced Attendance Stat Cards & Synchronized Live On-Duty Metrics',
@@ -581,8 +603,10 @@ class UpdatesService {
     const itemsToSyncToCloud: SystemUpdateItem[] = [];
     const seenIds = new Set<string>();
 
-    const updatedExisting = existingItems.map((item) => {
-      seenIds.add(item.id);
+    const updatedExisting = existingItems
+      .filter((item) => !DEPRECATED_BUILTIN_IDS.has(item.id))
+      .map((item) => {
+        seenIds.add(item.id);
       const latestBuiltIn = BUILTIN_ITEM_MAP.get(item.id);
       if (
         refreshUneditedBuiltIns &&
@@ -653,6 +677,12 @@ class UpdatesService {
                 ...data,
                 id: docSnap.id,
               });
+            });
+            const deprecatedCloudIds = cloudItems
+              .filter((item) => DEPRECATED_BUILTIN_IDS.has(item.id))
+              .map((item) => item.id);
+            deprecatedCloudIds.forEach((depId) => {
+              deleteDoc(doc(db, COLLECTION_NAME, depId)).catch(() => {});
             });
             const refreshBuiltIns = this.shouldUpgradeBuiltInDefinitions();
             const { merged, itemsToSyncToCloud } = this.mergeWithBuiltIns(

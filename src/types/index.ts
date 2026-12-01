@@ -73,6 +73,7 @@ export interface ScanResult {
   dateDisplay?: string;
   durationDisplay?: string;
   lunchDeductedMinutes?: number;
+  method?: 'QR_SCAN' | 'MANUAL_ENTRY' | 'ADMIN_OVERRIDE';
   log?: AttendanceLog;
   errorMessage?: string;
 }
@@ -84,6 +85,7 @@ export interface AttendanceFilter {
   scholarId: string; // 'all' or specific ID
   affiliation?: 'all' | AffiliationType;
   semester?: string; // 'all' or specific semester string
+  method?: 'all' | 'QR_SCAN' | 'MANUAL_ENTRY' | 'ADMIN_OVERRIDE';
   action: 'all' | 'TIME IN' | 'TIME OUT';
   searchQuery: string;
   sortBy?: 'recent' | 'oldest' | 'semester-desc' | 'semester-asc' | 'name';
