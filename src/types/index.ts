@@ -193,7 +193,7 @@ export interface SystemOrganizationConfig {
   institutionName: string; // e.g. "Central University / College"
   officeName: string; // e.g. "Office of Strategic Communications"
   officeCode: string; // e.g. "OSC"
-  dutyStationTitle: string; // e.g. "OSC Duty Scholar Attendance Station"
+  dutyStationTitle: string; // e.g. "OSC Duty Attendance Monitoring"
 }
 
 export interface DutyGoalSettings {

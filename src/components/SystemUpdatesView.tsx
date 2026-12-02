@@ -166,7 +166,7 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400 font-mono">
-              <span className="text-emerald-400 font-semibold">OSC Duty Scholar System</span>
+              <span className="text-emerald-400 font-semibold">OSC Duty Attendance Monitoring</span>
               <span aria-hidden="true">·</span>
               <span>Real-Time Changelog</span>
               <span aria-hidden="true">·</span>
@@ -182,7 +182,7 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
             </h2>
             <p className="text-sm text-neutral-400 mt-1 max-w-3xl">
               Live, customizable record of updates, functional enhancements, and policy revisions applied to
-              the OSC Duty Scholar Attendance &amp; ID Tracking System.
+              the OSC Duty Attendance Monitoring system.
             </p>
           </div>
 

@@ -32,7 +32,7 @@ export const DEFAULT_ORG_CONFIG: SystemOrganizationConfig = {
   institutionName: 'Office of Scholar Care (OSC)',
   officeName: 'Office of Strategic Communications',
   officeCode: 'OSC',
-  dutyStationTitle: 'OSC Duty Scholar Attendance Station',
+  dutyStationTitle: 'OSC Duty Attendance Monitoring',
 };
 
 export const DEFAULT_PROGRAMS: string[] = [
@@ -255,13 +255,43 @@ class SettingsService {
     this.initFirestoreListener();
   }
 
+  private normalizeLegacyBranding(data: Partial<DutyGoalSettings>): {
+    normalized: DutyGoalSettings;
+    migrated: boolean;
+  } {
+    const merged: DutyGoalSettings = {
+      ...DEFAULT_DUTY_SETTINGS,
+      ...data,
+      orgConfig: {
+        ...DEFAULT_ORG_CONFIG,
+        ...(data.orgConfig || {}),
+      },
+    };
+    const legacyTitles = new Set([
+      'OSC Duty Scholar Attendance Station',
+      'OSC Duty Scholar Attendance',
+    ]);
+    if (merged.orgConfig && legacyTitles.has(merged.orgConfig.dutyStationTitle.trim())) {
+      merged.orgConfig = {
+        ...merged.orgConfig,
+        dutyStationTitle: 'OSC Duty Attendance Monitoring',
+      };
+      return { normalized: merged, migrated: true };
+    }
+    return { normalized: merged, migrated: false };
+  }
+
   private loadFromCache() {
     if (typeof window === 'undefined') return;
     try {
       const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
       if (cached) {
-        const parsed = JSON.parse(cached);
-        this.settings = { ...DEFAULT_DUTY_SETTINGS, ...parsed };
+        const parsed = JSON.parse(cached) as Partial<DutyGoalSettings>;
+        const { normalized, migrated } = this.normalizeLegacyBranding(parsed);
+        this.settings = normalized;
+        if (migrated) {
+          this.saveToCache(normalized);
+        }
       }
     } catch (e) {
       console.warn('Failed to load duty settings from local cache:', e);
@@ -286,12 +316,15 @@ class SettingsService {
         (snap) => {
           if (snap.exists()) {
             const data = snap.data() as Partial<DutyGoalSettings>;
-            this.settings = {
-              ...DEFAULT_DUTY_SETTINGS,
-              ...data,
-            };
+            const { normalized, migrated } = this.normalizeLegacyBranding(data);
+            this.settings = normalized;
             this.saveToCache(this.settings);
             this.notify();
+            if (migrated) {
+              this.saveSettingsToFirestore(this.settings).catch((err) =>
+                console.warn('Legacy branding migration sync deferred:', err)
+              );
+            }
           } else {
             // Seed initial duty goal settings to Firestore if not yet set
             this.saveSettingsToFirestore(DEFAULT_DUTY_SETTINGS).catch((err) =>

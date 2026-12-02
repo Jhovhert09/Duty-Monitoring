@@ -692,7 +692,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   OSC Admin Access
                 </h2>
                 <p className="text-xs text-neutral-400 font-mono">
-                  Duty Scholar Attendance Control
+                  OSC Duty Attendance Monitoring
                 </p>
               </div>
             </div>
@@ -826,10 +826,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
             <div className="min-w-0">
               <h1 className="text-xs sm:text-sm font-bold text-neutral-100 font-mono uppercase tracking-wide truncate">
-                OSC Administration &amp; Reporting Portal
+                OSC Duty Attendance Monitoring
               </h1>
               <p className="text-[11px] sm:text-xs text-neutral-400 font-mono truncate">
-                Office of Strategic Communications Duty Monitoring
+                Administration &amp; Reporting Portal • Office of Strategic Communications
               </p>
             </div>
           </div>

@@ -1097,7 +1097,7 @@ export const pdfReportService = {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(16, 120, 85);
-    doc.text('OFFICE OF STRATEGIC COMMUNICATIONS (OSC) • DUTY SCHOLARS MANAGEMENT SYSTEM', 18, 16);
+    doc.text('OFFICE OF STRATEGIC COMMUNICATIONS (OSC) • OSC DUTY ATTENDANCE MONITORING', 18, 16);
 
     doc.setFontSize(14);
     doc.setTextColor(24, 34, 40);
@@ -1480,7 +1480,7 @@ export const pdfReportService = {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(16, 120, 85);
-    doc.text('OFFICE OF STRATEGIC COMMUNICATIONS (OSC) • ATTENDANCE STATION & CLEARANCE SYSTEM', 18, 16);
+    doc.text('OFFICE OF STRATEGIC COMMUNICATIONS (OSC) • OSC DUTY ATTENDANCE MONITORING', 18, 16);
 
     doc.setFontSize(13.5);
     doc.setTextColor(24, 34, 40);

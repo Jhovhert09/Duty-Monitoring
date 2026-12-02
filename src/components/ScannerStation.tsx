@@ -396,7 +396,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
             <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
             <div className="min-w-0">
               <h1 className="text-xs sm:text-sm font-semibold tracking-wider text-neutral-200 uppercase font-mono truncate">
-                {orgConfig.dutyStationTitle || `${orgConfig.officeCode} Duty Scholar Attendance Station`}
+                {orgConfig.dutyStationTitle || `${orgConfig.officeCode} Duty Attendance Monitoring`}
               </h1>
               <p className="text-[11px] sm:text-xs text-neutral-500 font-mono truncate">
                 Station 01 • {orgConfig.officeName}

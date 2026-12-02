@@ -117,7 +117,7 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
   );
   const [dutyStationTitle, setDutyStationTitle] = useState(
     currentSettings.orgConfig?.dutyStationTitle ||
-      'OSC Duty Scholar Attendance Station'
+      'OSC Duty Attendance Monitoring'
   );
 
   // Catalog (Programs, Shifts, Units)
@@ -215,7 +215,7 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
           institutionName:
             institutionName.trim() || 'Office of Scholar Care (OSC)',
           dutyStationTitle:
-            dutyStationTitle.trim() || 'OSC Duty Scholar Attendance Station',
+            dutyStationTitle.trim() || 'OSC Duty Attendance Monitoring',
         },
         availablePrograms: programs,
         availableShifts: shifts,
@@ -275,7 +275,7 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
       setOfficeName('Office of Strategic Communications');
       setOfficeCode('OSC');
       setInstitutionName('Office of Scholar Care (OSC)');
-      setDutyStationTitle('OSC Duty Scholar Attendance Station');
+      setDutyStationTitle('OSC Duty Attendance Monitoring');
       setPrograms(DEFAULT_DUTY_SETTINGS.availablePrograms || []);
       setShifts(DEFAULT_DUTY_SETTINGS.availableShifts || []);
       setUnits(DEFAULT_DUTY_SETTINGS.availableUnits || []);
@@ -897,13 +897,13 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
 
                 <div className="space-y-1.5">
                   <label className="text-neutral-300 font-semibold uppercase text-[11px]">
-                    Scanner Station Display Title
+                    System / Station Display Title
                   </label>
                   <input
                     type="text"
                     value={dutyStationTitle}
                     onChange={(e) => setDutyStationTitle(e.target.value)}
-                    placeholder="e.g. OSC Duty Scholar Attendance Station"
+                    placeholder="e.g. OSC Duty Attendance Monitoring"
                     className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-neutral-100 focus:outline-none focus:border-emerald-500"
                   />
                 </div>

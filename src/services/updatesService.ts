@@ -12,13 +12,32 @@ const COLLECTION_NAME = 'system_updates';
 const LOCAL_STORAGE_KEY = 'osc_system_updates_cache_v1';
 const DISMISSED_BUILTINS_KEY = 'osc_dismissed_builtin_updates_v1';
 const BUILTIN_REV_KEY = 'osc_system_updates_builtin_rev';
-const CURRENT_BUILTIN_REV = 10;
+const CURRENT_BUILTIN_REV = 11;
 const DEPRECATED_BUILTIN_IDS = new Set([
   'upd-direct-nfc-card-registry',
   'upd-nfc-reader-timekeeping',
 ]);
 
 export const INITIAL_SYSTEM_ITEMS: SystemUpdateItem[] = [
+  {
+    id: 'upd-system-rename-osc-monitoring',
+    title: 'System Rebranded to "OSC Duty Attendance Monitoring"',
+    category: 'general',
+    date: 'December 1, 2026',
+    version: 'v3.0',
+    summary:
+      'Updated the official system name across the browser title, Scanner Station header, Admin Portal header & login screen, System Settings, System Updates, and exported PDF report headers to "OSC Duty Attendance Monitoring".',
+    details: [
+      'Unified Display Branding: Updated page title, kiosk header, admin login/dashboard headers, and System Updates banner to "OSC Duty Attendance Monitoring".',
+      'Automatic Settings Migration: Seamlessly upgrades legacy default station titles in local cache and Firestore settings to "OSC Duty Attendance Monitoring".',
+      'PDF Report Headers: Synchronized report headers with "OSC DUTY ATTENDANCE MONITORING".',
+    ],
+    affectedAreas: [
+      'HTML Metadata & Settings Service (/index.html, /src/services/settingsService.ts)',
+      'Kiosk & Admin Portal Headers (/src/components/ScannerStation.tsx, /src/components/AdminPortal.tsx)',
+      'System Settings, Updates & PDF Reports (/src/components/SystemSettingsModal.tsx, /src/components/SystemUpdatesView.tsx, /src/services/pdfReportService.ts)',
+    ],
+  },
   {
     id: 'upd-scholar-delete-fix',
     title: 'Scholar Account Permanent Deletion Confirmation & Cloud Cleanup Fix',
