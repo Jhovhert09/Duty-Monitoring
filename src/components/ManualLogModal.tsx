@@ -55,6 +55,19 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
     return scholarLogs.length > 0 ? scholarLogs[scholarLogs.length - 1] : null;
   }, [scholarId, date]);
 
+  useEffect(() => {
+    if (entryMode === 'TIME_OUT') {
+      if (existingTimeInToday) {
+        const d = parseTimeToDate(date, existingTimeInToday.timeIn || existingTimeInToday.timeDisplay);
+        if (d && !isNaN(d.getTime())) {
+          setTimeIn(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
+          return;
+        }
+      }
+      setTimeIn('08:00');
+    }
+  }, [entryMode, existingTimeInToday, date]);
+
   // Automatic live duration calculation
   const calculatedDuration = useMemo(() => {
     try {
@@ -135,6 +148,14 @@ export const ManualLogModal: React.FC<ManualLogModalProps> = ({ scholars, onClos
       } else if (entryMode === 'TIME_OUT') {
         const fallbackIn = '08:00';
         const effectiveInTime = timeIn || (existingTimeInToday ? existingTimeInToday.timeDisplay : fallbackIn);
+        const start = parseTimeToDate(date, effectiveInTime);
+        const end = parseTimeToDate(date, singleTime);
+        if (!start || !end || end.getTime() <= start.getTime()) {
+          throw new Error('Please ensure Clock Out time is later than Clock In time.');
+        }
+        if (!calculatedDuration || calculatedDuration.minutes <= 0) {
+          throw new Error('Official duty starts at 08:00 AM. Clock Out time must be after 08:00 AM to credit duty duration.');
+        }
 
         // Always create a complete shift record so duration is never blank
         await attendanceService.addManualShift({

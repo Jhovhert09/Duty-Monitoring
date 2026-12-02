@@ -2,7 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import JSZip from 'jszip';
 import { AffiliationType, AttendanceLog, DailyScholarDutyTotal, ExportMetadata, Scholar, ScholarDutySummary } from '../types';
-import { attendanceService, calculateDutyDuration, formatTimeDisplay, parseTimeToDate, parseTimeToMinutes } from './attendanceService';
+import { attendanceService, calculateDutyDuration, formatTimeDisplay, OFFICIAL_DUTY_START_MINUTES, parseTimeToDate, parseTimeToMinutes } from './attendanceService';
 import { rosterService } from './rosterService';
 import { settingsService } from './settingsService';
 import { maskStudentId } from '../utils/privacyHelper';
@@ -297,11 +297,15 @@ export function buildDTRTemplateData(options: DTRTemplateOptions): DTRTemplateDa
         const pmIns: string[] = [];
         const pmOuts: string[] = [];
         const notesSet = new Set<string>();
+        let hasEarlyIn = false;
 
         dayLogs.forEach((log) => {
           const details = attendanceService.getLogTimeDetails(log);
           const inMins = parseTimeToMinutes(details.timeIn);
           const outMins = parseTimeToMinutes(details.timeOut);
+          if (inMins !== null && inMins < OFFICIAL_DUTY_START_MINUTES) {
+            hasEarlyIn = true;
+          }
 
           if (details.timeIn && details.timeIn !== '—') {
             if (inMins !== null && inMins < 750) {
@@ -333,8 +337,17 @@ export function buildDTRTemplateData(options: DTRTemplateOptions): DTRTemplateDa
         amOut = amOuts[amOuts.length - 1] || '';
         pmIn = pmIns[0] || '';
         pmOut = pmOuts[pmOuts.length - 1] || '';
-        netDisplay = netMinutes > 0 ? formatDurationCompact(netMinutes) : (dayLogs.some((l) => !l.timeOut) ? 'On Duty' : '');
-        remarks = notesSet.size > 0 ? Array.from(notesSet).join('; ') : `${dayLogs.length} shift(s)`;
+        const hasActiveOnDay = dayLogs.some((l) => !l.timeOut);
+        netDisplay = netMinutes > 0
+          ? formatDurationCompact(netMinutes)
+          : hasActiveOnDay
+          ? 'On Duty'
+          : '0m';
+        const baseRemark = notesSet.size > 0 ? Array.from(notesSet).join('; ') : `${dayLogs.length} shift(s)`;
+        remarks =
+          hasEarlyIn && !/8:00/i.test(baseRemark)
+            ? `${baseRemark} (Counted from 8:00 AM)`
+            : baseRemark;
       }
     }
 
@@ -483,6 +496,7 @@ function buildDTRTemplateDatasetsFromSummary(
     let lunchDeductedMins = 0;
     let netMinutes = 0;
     let hasActiveDuty = false;
+    let hasEarlyIn = false;
 
     daySessions.forEach((s) => {
       let resolvedIn = s.timeIn;
@@ -496,7 +510,7 @@ function buildDTRTemplateDatasetsFromSummary(
           const details = attendanceService.getLogTimeDetails(matchedLog);
           if (details.timeIn && details.timeIn !== '—') resolvedIn = details.timeIn;
           if (details.timeOut && details.timeOut !== '—') resolvedOut = details.timeOut;
-          if (details.durationMinutes > 0) durationMins = details.durationMinutes;
+          durationMins = details.durationMinutes;
           lunchMins = details.lunchDeductedMinutes;
         }
       }
@@ -525,16 +539,17 @@ function buildDTRTemplateDatasetsFromSummary(
 
       if (resolvedIn && resolvedOut && resolvedIn !== '—' && resolvedOut !== '—' && resolvedIn !== resolvedOut) {
         const calc = calculateDutyDuration(resolvedIn, resolvedOut, resolvedIn, resolvedOut);
-        if (calc.minutes > 0) {
-          durationMins = calc.minutes;
-          lunchMins = calc.lunchDeductedMinutes;
-        }
+        durationMins = calc.minutes;
+        lunchMins = calc.lunchDeductedMinutes;
       } else if (!resolvedOut || resolvedOut === '—') {
         hasActiveDuty = true;
       }
 
       const inMins = parseTimeToMinutes(resolvedIn);
       const outMins = parseTimeToMinutes(resolvedOut || '');
+      if (inMins !== null && inMins < OFFICIAL_DUTY_START_MINUTES) {
+        hasEarlyIn = true;
+      }
 
       if (resolvedIn && resolvedIn !== '—') {
         if (inMins !== null && inMins < 750) {
@@ -568,11 +583,15 @@ function buildDTRTemplateDatasetsFromSummary(
         ? formatDurationCompact(netMinutes)
         : hasActiveDuty
         ? 'On Duty'
-        : '';
-    const remarks =
+        : '0m';
+    const baseRemark =
       notesSet.size > 0
         ? Array.from(notesSet).join('; ')
         : `${daySessions.length} shift(s)`;
+    const remarks =
+      hasEarlyIn && !/8:00/i.test(baseRemark)
+        ? `${baseRemark} (Counted from 8:00 AM)`
+        : baseRemark;
 
     if (netMinutes > 0) {
       totalRenderedDays++;
@@ -698,7 +717,7 @@ async function renderUnifiedDTRDocument(
     doc.setFontSize(7.5);
     doc.setTextColor(90, 105, 115);
     doc.text(
-      `${activeTermText}  |  Policy: 12:00 PM – 1:00 PM Lunch Break Excluded`,
+      `${activeTermText}  |  Duty Start: 8:00 AM (Early In)  |  12:00 PM – 1:00 PM Lunch Excluded`,
       headerTextX,
       25
     );
@@ -1108,7 +1127,7 @@ export const pdfReportService = {
     doc.setTextColor(90, 105, 115);
     const periodDisplay = period === 'all' ? 'All Historic Records' : period.replace('-', ' ').toUpperCase();
     doc.text(
-      `Reporting Scope: ${periodDisplay}  |  Duty Goal: ${systemTargetGoalHours}h  |  Policy: 12:00 PM – 1:00 PM Lunch Break strictly deducted from duty totals`,
+      `Reporting Scope: ${periodDisplay}  |  Duty Goal: ${systemTargetGoalHours}h  |  Start: 8:00 AM (Early In)  |  12:00 PM – 1:00 PM Lunch Excluded`,
       18,
       29
     );
@@ -1490,7 +1509,7 @@ export const pdfReportService = {
     doc.setFontSize(8);
     doc.setTextColor(85, 100, 110);
     doc.text(
-      `Filter Scope: ${filterScopeText}  |  Policy: 12:00 PM – 1:00 PM Lunch Break strictly excluded from duty totals  |  Generated: ${generatedAt}`,
+      `Filter Scope: ${filterScopeText}  |  Start: 8:00 AM (Early In)  |  12:00 PM – 1:00 PM Lunch Excluded  |  Generated: ${generatedAt}`,
       18,
       29
     );
@@ -1943,6 +1962,14 @@ export const pdfReportService = {
         : 'None (no overlap)';
 
       const isConf = !!allRosterScholars.find((sc) => sc.id === log.scholarId)?.confidential;
+      const baseNotes = log.notes || '';
+      const resolvedNotes =
+        times.anchoredToOfficialStart && !/8:00/i.test(baseNotes)
+          ? baseNotes
+            ? `${baseNotes} (Counted from 8:00 AM)`
+            : 'Counted from 8:00 AM'
+          : baseNotes || '—';
+
       return {
         index: (idx + 1).toString(),
         date: log.date,
@@ -1952,10 +1979,10 @@ export const pdfReportService = {
         program: log.program || log.assignedShift || 'OSC Duty',
         timeIn: times.timeIn,
         timeOut: times.timeOut || (times.isOnDuty ? 'ACTIVE ON DUTY' : '—'),
-        duration: log.durationDisplay || times.durationDisplay || (times.isOnDuty ? 'In Progress' : '—'),
+        duration: times.durationDisplay || log.durationDisplay || (times.isOnDuty ? 'In Progress' : '—'),
         lunch: lunchText,
         method: log.method === 'QR_SCAN' ? 'QR Station' : 'Manual',
-        notes: log.notes || '—',
+        notes: resolvedNotes,
       };
     });
 
@@ -2271,7 +2298,7 @@ export const pdfReportService = {
       `Classification,${escapeCsv(data.affiliation)}`,
       `Program / Academic Course,${escapeCsv(data.program)}`,
       `Target Duty Goal,${escapeCsv(`${data.targetGoalHours} Hours`)}`,
-      `Lunch Break Policy,${escapeCsv('12:00 PM - 1:00 PM strictly excluded from duty hours')}`,
+      `Duty Schedule Policy,${escapeCsv('8:00 AM official start for early clock-ins (<8:00 AM); 12:00 PM - 1:00 PM lunch break excluded')}`,
       '',
       [
         'Day',

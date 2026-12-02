@@ -20,7 +20,12 @@ import {
   Loader2,
 } from 'lucide-react';
 import { ExportMetadata, Scholar, ScholarArchivedDutySummary, ScholarDutySession } from '../types';
-import { attendanceService, formatDateDisplay } from '../services/attendanceService';
+import {
+  attendanceService,
+  formatDateDisplay,
+  OFFICIAL_DUTY_START_MINUTES,
+  parseTimeToMinutes,
+} from '../services/attendanceService';
 import { adminLogService } from '../services/adminLogService';
 import { pdfReportService } from '../services/pdfReportService';
 import { collectAllSemesterOptions, compareSemesters } from '../services/settingsService';
@@ -680,6 +685,17 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
                           <span>In: <strong className="text-emerald-400">{session.timeIn}</strong></span>
                           <span>•</span>
                           <span>Out: <strong className="text-teal-300">{session.timeOut}</strong></span>
+                          {(() => {
+                            const inMin = parseTimeToMinutes(session.timeIn);
+                            if (inMin !== null && inMin < OFFICIAL_DUTY_START_MINUTES) {
+                              return (
+                                <span className="text-cyan-300 bg-cyan-950/50 px-1.5 py-0.2 rounded text-[10px] border border-cyan-700/40">
+                                  ✓ Counted from 8:00 AM
+                                </span>
+                              );
+                            }
+                            return null;
+                          })()}
                           {session.lunchDeductedMinutes && session.lunchDeductedMinutes > 0 ? (
                             <span className="text-amber-300 bg-amber-950/40 px-1.5 py-0.2 rounded text-[10px] border border-amber-800/40">
                               ✓ {session.lunchDeductedMinutes}m lunch break excluded

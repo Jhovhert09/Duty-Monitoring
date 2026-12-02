@@ -60,7 +60,12 @@ import {
 import { RunningNeonCard } from './RunningNeonCard';
 import { generateQRDataUrl } from '../utils/qrGenerator';
 import { downloadScholarBadgePNG } from '../utils/badgeImageGenerator';
-import { attendanceService, getTodayDateString } from '../services/attendanceService';
+import {
+  attendanceService,
+  getTodayDateString,
+  OFFICIAL_DUTY_START_MINUTES,
+  parseTimeToMinutes,
+} from '../services/attendanceService';
 import { pdfReportService } from '../services/pdfReportService';
 import { rosterService } from '../services/rosterService';
 import { collectAllSemesterOptions, compareSemesters, settingsService } from '../services/settingsService';
@@ -1315,16 +1320,25 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {filteredOnDutyScholars.map((s) => (
-                    <div
-                      key={s.scholarId}
-                      className="px-3 py-1.5 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-mono flex items-center gap-2"
-                    >
-                      <span className="font-semibold text-neutral-200">{s.scholarName}</span>
-                      <span className="text-neutral-500">({s.studentId})</span>
-                      <span className="text-emerald-400">In at {s.timeInDisplay}</span>
-                    </div>
-                  ))}
+                  {filteredOnDutyScholars.map((s) => {
+                    const inMin = parseTimeToMinutes(s.timeInDisplay);
+                    const isEarly = inMin !== null && inMin < OFFICIAL_DUTY_START_MINUTES;
+                    return (
+                      <div
+                        key={s.scholarId}
+                        className="px-3 py-1.5 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-mono flex items-center gap-2 flex-wrap"
+                      >
+                        <span className="font-semibold text-neutral-200">{s.scholarName}</span>
+                        <span className="text-neutral-500">({s.studentId})</span>
+                        <span className="text-emerald-400">In at {s.timeInDisplay}</span>
+                        {isEarly && (
+                          <span className="px-1.5 py-0.5 rounded bg-cyan-950/70 border border-cyan-500/40 text-cyan-300 text-[10px] font-semibold">
+                            Starts 8:00 AM
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </RunningNeonCard>
             )}
@@ -1493,8 +1507,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
               <div className="text-[11px] font-mono text-neutral-500">
                 {logsViewMode === 'dailyTotals'
-                  ? 'Total per day hours strictly exclude 12:00 PM – 1:00 PM lunch'
-                  : 'Real-time verified QR & manual attendance records'}
+                  ? 'Early clock-ins (<8:00 AM) start at 8:00 AM • 12:00 PM – 1:00 PM lunch excluded'
+                  : 'Early clock-ins (<8:00 AM) count from 8:00 AM to Time Out'}
               </div>
             </div>
 
@@ -1557,7 +1571,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               <span className="text-neutral-400">{d.program}</span>
                             </td>
                             <td className="py-3 px-4 font-mono font-bold text-emerald-400 whitespace-nowrap">
-                              {d.firstTimeIn}
+                              <div>{d.firstTimeIn}</div>
+                              {(() => {
+                                const firstMin = parseTimeToMinutes(d.firstTimeIn);
+                                if (firstMin !== null && firstMin < OFFICIAL_DUTY_START_MINUTES) {
+                                  return (
+                                    <div className="text-[10px] font-normal text-cyan-300/90 mt-0.5">
+                                      ✓ Counted from 8:00 AM
+                                    </div>
+                                  );
+                                }
+                                return null;
+                              })()}
                             </td>
                             <td className="py-3 px-4 font-mono font-bold text-teal-400 whitespace-nowrap">
                               {d.lastTimeOut}
@@ -1708,16 +1733,25 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
                             <td className="py-3 px-4 font-mono text-neutral-300 whitespace-nowrap">
                               {(timeDetails.durationDisplay || log.durationDisplay) ? (
-                                <div className="flex flex-col">
+                                <div className="flex flex-col gap-0.5">
                                   <span className="text-teal-400 font-semibold">
                                     {timeDetails.durationDisplay || log.durationDisplay}
                                   </span>
+                                  {timeDetails.anchoredToOfficialStart && (
+                                    <span className="text-[10px] text-cyan-300/90 font-mono">
+                                      ✓ Counted from 8:00 AM
+                                    </span>
+                                  )}
                                   {(timeDetails.lunchDeductedMinutes || log.lunchDeductedMinutes) ? (
                                     <span className="text-[10px] text-amber-400/80 font-mono">
                                       {(timeDetails.lunchDeductedMinutes || log.lunchDeductedMinutes)}m lunch excluded
                                     </span>
                                   ) : null}
                                 </div>
+                              ) : timeDetails.anchoredToOfficialStart ? (
+                                <span className="text-[10px] text-cyan-300/90 font-mono">
+                                  Starts 8:00 AM
+                                </span>
                               ) : (
                                 <span className="text-neutral-600">—</span>
                               )}

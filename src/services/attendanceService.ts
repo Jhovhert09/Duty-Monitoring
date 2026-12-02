@@ -81,8 +81,8 @@ export function parseTimeToMinutes(timeStr: string | null | undefined): number |
     const d = new Date(trimmed);
     if (!isNaN(d.getTime())) {
       const localH = d.getHours();
-      // If local hours represent a daytime shift
-      if (localH >= 7 && localH <= 21) {
+      // If local hours represent a daytime or early-morning shift
+      if (localH >= 5 && localH <= 22) {
         return localH * 60 + d.getMinutes() + (d.getSeconds() / 60);
       }
       // PHT (UTC+8) fallback when running in UTC container / headless server
@@ -478,7 +478,11 @@ class AttendanceService {
       } else if (log.timeIn && log.timeOut && log.timeIn !== log.timeOut) {
         // Ensure any QR scan log with timeIn & timeOut also has accurate net duration
         const calc = calculateDutyDuration(log.timeIn, log.timeOut, log.timeIn, log.timeOut);
-        if (calc.minutes !== log.durationMinutes || calc.lunchDeductedMinutes !== log.lunchDeductedMinutes) {
+        if (
+          calc.minutes !== log.durationMinutes ||
+          calc.lunchDeductedMinutes !== log.lunchDeductedMinutes ||
+          calc.display !== log.durationDisplay
+        ) {
           deduplicated[i] = {
             ...log,
             durationMinutes: calc.minutes,
@@ -1459,6 +1463,7 @@ class AttendanceService {
     durationMinutes: number;
     durationDisplay: string;
     lunchDeductedMinutes: number;
+    anchoredToOfficialStart: boolean;
     isOnDuty: boolean;
   } {
     let timeIn = log.timeIn;
@@ -1534,20 +1539,26 @@ class AttendanceService {
       }
     }
 
+    const resolvedIn = timeIn || log.timeDisplay;
+    const inMinutes = parseTimeToMinutes(resolvedIn);
+    let anchoredToOfficialStart = inMinutes !== null && inMinutes < OFFICIAL_DUTY_START_MINUTES;
+
     // Always recalculate net duration and 12PM-1PM lunch deduction if both times are known
     if (timeIn && timeOut && timeIn !== timeOut && timeIn !== '—' && timeOut !== '—') {
       const calc = calculateDutyDuration(timeIn, timeOut, timeIn, timeOut);
       durationMinutes = calc.minutes;
       durationDisplay = calc.display;
       lunchDeductedMinutes = calc.lunchDeductedMinutes;
+      anchoredToOfficialStart = calc.anchoredToOfficialStart;
     }
 
     return {
-      timeIn: timeIn || log.timeDisplay,
+      timeIn: resolvedIn,
       timeOut,
       durationMinutes,
       durationDisplay,
       lunchDeductedMinutes,
+      anchoredToOfficialStart,
       isOnDuty,
     };
   }

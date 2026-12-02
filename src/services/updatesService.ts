@@ -12,13 +12,32 @@ const COLLECTION_NAME = 'system_updates';
 const LOCAL_STORAGE_KEY = 'osc_system_updates_cache_v1';
 const DISMISSED_BUILTINS_KEY = 'osc_dismissed_builtin_updates_v1';
 const BUILTIN_REV_KEY = 'osc_system_updates_builtin_rev';
-const CURRENT_BUILTIN_REV = 11;
+const CURRENT_BUILTIN_REV = 12;
 const DEPRECATED_BUILTIN_IDS = new Set([
   'upd-direct-nfc-card-registry',
   'upd-nfc-reader-timekeeping',
 ]);
 
 export const INITIAL_SYSTEM_ITEMS: SystemUpdateItem[] = [
+  {
+    id: 'upd-early-clockin-8am-start',
+    title: '8:00 AM Official Duty Start for Early Clock-Ins (< 8:00 AM)',
+    category: 'policy',
+    date: 'December 2, 2026',
+    version: 'v3.0',
+    summary:
+      'Enforced and surfaced the official 8:00 AM duty start rule across all calculations, logs, reports, and PDF/DTR exports: when a scholar clocks in earlier than 8:00 AM, duty duration starts counting at 8:00 AM until Time Out; clock-ins at 8:00 AM or later count from actual Time In.',
+    details: [
+      'Early Clock-In Anchoring (< 8:00 AM Only): Shifts with Time In earlier than 8:00 AM automatically compute duration from 08:00 AM to Time Out (still excluding 12:00 PM – 1:00 PM lunch), while shifts starting at or after 8:00 AM count from their exact Time In.',
+      'Pre-8:00 AM & DTR Recalculation Fix: Fixed edge cases in DTR PDF export and log standardization so shifts ending before 8:00 AM consistently show 0m instead of stale durations, and synced Time Out manual entries with existing Time In logs.',
+      'Transparent Indicators Across Views & PDFs: Added "Counted from 8:00 AM" badges in Attendance Logs, Daily Totals, On-Duty Banner, Scanner Station Sidebar, Duty Hours Breakdown, Archived Repository, and DTR/Audit PDF remarks.',
+    ],
+    affectedAreas: [
+      'Attendance Calculation Service (/src/services/attendanceService.ts)',
+      'Admin Portal, Scanner Station, Reports & Modals (/src/components/AdminPortal.tsx, /src/components/ScannerStation.tsx, /src/components/DutyHoursReport.tsx, /src/components/ManualLogModal.tsx, /src/components/ArchivedHoursRepositoryModal.tsx)',
+      'PDF & DTR Exports (/src/services/pdfReportService.ts)',
+    ],
+  },
   {
     id: 'upd-system-rename-osc-monitoring',
     title: 'System Rebranded to "OSC Duty Attendance Monitoring"',

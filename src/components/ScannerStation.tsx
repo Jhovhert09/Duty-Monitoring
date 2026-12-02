@@ -1095,10 +1095,15 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
                             )}
                           </div>
 
-                          {log.durationDisplay && (
+                          {(timeDetails.durationDisplay || log.durationDisplay) && (
                             <div className="text-[10px] text-teal-400 font-mono font-bold mt-0.5">
-                              {log.durationDisplay}
+                              {timeDetails.durationDisplay || log.durationDisplay}
                             </div>
+                          )}
+                          {timeDetails.anchoredToOfficialStart && (
+                            <span className="text-[9px] font-mono text-cyan-300 bg-cyan-950/60 px-1.5 py-0.2 rounded border border-cyan-500/30">
+                              Counted from 8:00 AM
+                            </span>
                           )}
                           <span
                             className={`text-[9px] font-mono px-1.5 py-0.2 rounded border ${
