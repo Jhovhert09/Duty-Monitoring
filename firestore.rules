@@ -2,6 +2,60 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isValidAccessAccountId(id) {
+      return id is string && id.size() > 0 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAdminAccessAccount(data, accountId) {
+      return data.keys().hasAll([
+        'id',
+        'username',
+        'displayName',
+        'role',
+        'passwordHash',
+        'salt',
+        'active',
+        'createdAt',
+        'createdBy',
+        'updatedAt',
+        'updatedBy'
+      ])
+      && data.keys().hasOnly([
+        'id',
+        'username',
+        'displayName',
+        'role',
+        'department',
+        'notes',
+        'passwordHash',
+        'salt',
+        'active',
+        'createdAt',
+        'createdBy',
+        'updatedAt',
+        'updatedBy',
+        'lastLoginAt',
+        'failedAttempts',
+        'lockoutUntil'
+      ])
+      && data.id == accountId
+      && data.username is string && data.username.size() >= 3 && data.username.size() <= 64
+      && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 128
+      && data.role in ['Co-Admin', 'Duty Officer', 'Staff Monitor']
+      && data.passwordHash is string && data.passwordHash.size() >= 8 && data.passwordHash.size() <= 256
+      && data.salt is string && data.salt.size() >= 8 && data.salt.size() <= 64
+      && data.active is bool
+      && data.createdAt is string && data.createdAt.size() <= 64
+      && data.createdBy is string && data.createdBy.size() <= 64
+      && data.updatedAt is string && data.updatedAt.size() <= 64
+      && data.updatedBy is string && data.updatedBy.size() <= 64
+      && (!('department' in data) || (data.department is string && data.department.size() <= 128))
+      && (!('notes' in data) || (data.notes is string && data.notes.size() <= 512))
+      && (!('lastLoginAt' in data) || data.lastLoginAt == null || (data.lastLoginAt is string && data.lastLoginAt.size() <= 64))
+      && (!('failedAttempts' in data) || data.failedAttempts is number)
+      && (!('lockoutUntil' in data) || data.lockoutUntil == null || (data.lockoutUntil is string && data.lockoutUntil.size() <= 64));
+    }
+
     // Connection testing endpoint
     match /test/{testId} {
       allow read, write: if true;
@@ -35,6 +89,19 @@ service cloud.firestore {
     // Administrative audit logs with device specifications and geolocation
     match /admin_logs/{logId} {
       allow read, write: if true;
+    }
+
+    // Delegated account access credentials (schema-validated, isolated from master admin credentials)
+    match /admin_access_accounts/{accountId} {
+      allow get: if isValidAccessAccountId(accountId);
+      allow list: if true;
+      allow create: if isValidAccessAccountId(accountId) && isValidAdminAccessAccount(request.resource.data, accountId);
+      allow update: if isValidAccessAccountId(accountId)
+        && isValidAdminAccessAccount(request.resource.data, accountId)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.username == resource.data.username
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isValidAccessAccountId(accountId);
     }
   }
 }

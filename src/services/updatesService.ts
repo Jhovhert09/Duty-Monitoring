@@ -12,13 +12,33 @@ const COLLECTION_NAME = 'system_updates';
 const LOCAL_STORAGE_KEY = 'osc_system_updates_cache_v1';
 const DISMISSED_BUILTINS_KEY = 'osc_dismissed_builtin_updates_v1';
 const BUILTIN_REV_KEY = 'osc_system_updates_builtin_rev';
-const CURRENT_BUILTIN_REV = 12;
+const CURRENT_BUILTIN_REV = 15;
 const DEPRECATED_BUILTIN_IDS = new Set([
   'upd-direct-nfc-card-registry',
   'upd-nfc-reader-timekeeping',
 ]);
 
 export const INITIAL_SYSTEM_ITEMS: SystemUpdateItem[] = [
+  {
+    id: 'upd-isolated-access-accounts',
+    title: 'Scoped Account Access Credentials (Logs, Duty Hours Export & Add Scholar)',
+    category: 'feature',
+    date: 'December 2, 2026',
+    version: 'v3.0',
+    summary:
+      'Master Administrators can create, manage, enable/disable, reset passwords for, and delete separate Account Access Credentials without affecting Master Admin login credentials. Delegated access accounts are scoped to Attendance Logs, Exporting Total Duty Hours, and adding new Scholar Roster entries (with deletion protected).',
+    details: [
+      'Strict Least-Privilege Scope: Account Access Credentials can view/filter/export Attendance Logs, view/export Total Duty Hours (PDF, ZIP, CSV, Print), and add new Scholar Roster entries + view/print QR badges, while deleting or altering existing scholars, Visual Analytics, Admin Logs, System Settings, Goal Adjustments, and Archiving/Resets remain Master Admin only.',
+      'Complete Credential & Session Isolation: Access accounts are stored in an independent Cloud Firestore collection with unique 128-bit salts and salted SHA-256 hashes, leaving Master Admin credentials completely untouched.',
+      'Per-Account Rate-Limit & Real-Time Revocation: Failed sign-in lockouts track per account, confidential PII stays locked to Masked for delegated sessions, and disabled accounts are signed out automatically.',
+    ],
+    affectedAreas: [
+      'Auth & Credential Service (/src/services/adminAuthService.ts)',
+      'Admin Portal & Duty Hours Report (/src/components/AdminPortal.tsx, /src/components/DutyHoursReport.tsx)',
+      'Access Credentials & Security Modals (/src/components/AdminCredentialsModal.tsx, /src/components/SystemSettingsModal.tsx)',
+      'Firestore Blueprint & Security Rules (/firebase-blueprint.json, /firestore.rules)',
+    ],
+  },
   {
     id: 'upd-early-clockin-8am-start',
     title: '8:00 AM Official Duty Start for Early Clock-Ins (< 8:00 AM)',

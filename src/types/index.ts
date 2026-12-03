@@ -250,11 +250,36 @@ export interface AdminCredentials {
   lockoutUntil?: string | null;
 }
 
+export type AccessAccountRole = 'Co-Admin' | 'Duty Officer' | 'Staff Monitor';
+
+export interface AdminAccessAccount {
+  id: string;
+  username: string;
+  displayName: string;
+  role: AccessAccountRole;
+  department?: string;
+  notes?: string;
+  passwordHash: string;
+  salt: string;
+  active: boolean;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  updatedBy: string;
+  lastLoginAt?: string | null;
+  failedAttempts?: number;
+  lockoutUntil?: string | null;
+}
+
 export type AdminActionType =
   | 'LOGIN_SUCCESS'
   | 'LOGIN_FAILED'
   | 'LOGOUT'
   | 'CREDENTIALS_CHANGED'
+  | 'ACCESS_ACCOUNT_CREATED'
+  | 'ACCESS_ACCOUNT_UPDATED'
+  | 'ACCESS_ACCOUNT_STATUS_TOGGLED'
+  | 'ACCESS_ACCOUNT_DELETED'
   | 'SCHOLAR_CREATED'
   | 'SCHOLAR_UPDATED'
   | 'SCHOLAR_DELETED'

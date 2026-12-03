@@ -1,16 +1,51 @@
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  setDoc,
+} from 'firebase/firestore';
 import { cleanObjectForFirestore, db } from '../firebase';
-import { AdminCredentials } from '../types';
+import {
+  AccessAccountRole,
+  AdminAccessAccount,
+  AdminCredentials,
+} from '../types';
 
 const COLLECTION_NAME = 'system_settings';
 const DOC_ID = 'admin_credentials';
+const ACCESS_ACCOUNTS_COLLECTION = 'admin_access_accounts';
 const LOCAL_STORAGE_KEY = 'osc_admin_credentials_v1';
+const ACCESS_ACCOUNTS_LOCAL_KEY = 'osc_admin_access_accounts_v1';
 const SESSION_AUTH_KEY = 'osc_admin_auth';
 const SESSION_USER_KEY = 'osc_admin_user';
+const SESSION_TYPE_KEY = 'osc_admin_account_type'; // 'master' | 'access'
+const SESSION_ACCOUNT_ID_KEY = 'osc_admin_account_id';
+const SESSION_ROLE_KEY = 'osc_admin_role';
 
-// Fallback initial default credentials
+// Fallback initial default credentials for Primary Master Admin
 export const DEFAULT_ADMIN_USERNAME = 'oscadmin';
 export const DEFAULT_ADMIN_PASSWORD_INITIAL = 'oscDuty2026!';
+
+export type AdminAccountSessionType = 'master' | 'access';
+
+export interface CreateAccessAccountInput {
+  username: string;
+  displayName: string;
+  role: AccessAccountRole;
+  department?: string;
+  notes?: string;
+  password: string;
+}
+
+export interface UpdateAccessAccountInput {
+  displayName?: string;
+  role?: AccessAccountRole;
+  department?: string;
+  notes?: string;
+  active?: boolean;
+  newPassword?: string;
+}
 
 // Helper to compute SHA-256 hex string with salt
 export async function hashPasswordWithSalt(password: string, salt: string): Promise<string> {
@@ -59,14 +94,21 @@ class AdminAuthService {
     lockoutUntil: null,
   };
 
+  private accessAccounts: AdminAccessAccount[] = [];
+  private unknownAttemptMap: Record<string, { failedAttempts: number; lockoutUntil: number | null }> = {};
+
   private listeners: ((creds: AdminCredentials) => void)[] = [];
+  private accessAccountListeners: ((accounts: AdminAccessAccount[]) => void)[] = [];
   private unsubscribeFirestore: (() => void) | null = null;
+  private unsubscribeAccountsFirestore: (() => void) | null = null;
   private isInitialized = false;
 
   constructor() {
     this.loadFromCache();
+    this.loadAccessAccountsFromCache();
     this.initDefaultHash().then(() => {
       this.initFirestoreListener();
+      this.initAccessAccountsFirestoreListener();
     });
   }
 
@@ -102,6 +144,30 @@ class AdminAuthService {
     }
   }
 
+  private loadAccessAccountsFromCache() {
+    try {
+      const cached = localStorage.getItem(ACCESS_ACCOUNTS_LOCAL_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) {
+          this.accessAccounts = parsed.filter(
+            (a) => a && typeof a.id === 'string' && typeof a.username === 'string'
+          );
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  private saveAccessAccountsToCache() {
+    try {
+      localStorage.setItem(ACCESS_ACCOUNTS_LOCAL_KEY, JSON.stringify(this.accessAccounts));
+    } catch {
+      // ignore
+    }
+  }
+
   private initFirestoreListener() {
     try {
       const docRef = doc(db, COLLECTION_NAME, DOC_ID);
@@ -124,7 +190,7 @@ class AdminAuthService {
               this.notifyListeners();
             }
           } else {
-            // First time - write default credentials to Firestore
+            // First time - write default Master Admin credentials to Firestore
             await this.initDefaultHash();
             await setDoc(docRef, cleanObjectForFirestore(this.credentials));
           }
@@ -141,12 +207,67 @@ class AdminAuthService {
     }
   }
 
+  private initAccessAccountsFirestoreListener() {
+    try {
+      const colRef = collection(db, ACCESS_ACCOUNTS_COLLECTION);
+      this.unsubscribeAccountsFirestore = onSnapshot(
+        colRef,
+        (snapshot) => {
+          const fetched: AdminAccessAccount[] = [];
+          snapshot.forEach((docSnap) => {
+            const data = docSnap.data() as Partial<AdminAccessAccount>;
+            if (data && data.username && data.passwordHash && data.salt) {
+              fetched.push({
+                id: docSnap.id,
+                username: data.username,
+                displayName: data.displayName || data.username,
+                role: (data.role as AccessAccountRole) || 'Staff Monitor',
+                department: data.department || '',
+                notes: data.notes || '',
+                passwordHash: data.passwordHash,
+                salt: data.salt,
+                active: data.active !== false,
+                createdAt: data.createdAt || new Date().toISOString(),
+                createdBy: data.createdBy || this.credentials.username,
+                updatedAt: data.updatedAt || new Date().toISOString(),
+                updatedBy: data.updatedBy || this.credentials.username,
+                lastLoginAt: data.lastLoginAt || null,
+                failedAttempts: data.failedAttempts || 0,
+                lockoutUntil: data.lockoutUntil || null,
+              });
+            }
+          });
+          fetched.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+          this.accessAccounts = fetched;
+          this.saveAccessAccountsToCache();
+          this.notifyAccessAccountListeners();
+        },
+        (error) => {
+          console.warn('AdminAuthService access accounts listener notice:', error);
+        }
+      );
+    } catch (err) {
+      console.warn('AdminAuthService access accounts init notice:', err);
+    }
+  }
+
   private notifyListeners() {
     this.listeners.forEach((fn) => {
       try {
         fn(this.credentials);
       } catch (e) {
         console.error('Error in AdminAuth listener:', e);
+      }
+    });
+  }
+
+  private notifyAccessAccountListeners() {
+    const snapshot = this.getAccessAccounts();
+    this.accessAccountListeners.forEach((fn) => {
+      try {
+        fn(snapshot);
+      } catch (e) {
+        console.error('Error in AccessAccounts listener:', e);
       }
     });
   }
@@ -159,16 +280,72 @@ class AdminAuthService {
     };
   }
 
+  public subscribeAccessAccounts(callback: (accounts: AdminAccessAccount[]) => void): () => void {
+    this.accessAccountListeners.push(callback);
+    callback(this.getAccessAccounts());
+    return () => {
+      this.accessAccountListeners = this.accessAccountListeners.filter((fn) => fn !== callback);
+    };
+  }
+
   public getCredentials(): AdminCredentials {
     return { ...this.credentials };
   }
 
+  public getMasterUsername(): string {
+    return this.credentials.username;
+  }
+
+  public getAccessAccounts(): AdminAccessAccount[] {
+    return this.accessAccounts.map((a) => ({ ...a }));
+  }
+
   public getUsername(): string {
+    if (typeof window !== 'undefined' && this.isAuthenticated()) {
+      const sessionUser = sessionStorage.getItem(SESSION_USER_KEY);
+      if (sessionUser) return sessionUser;
+    }
     return this.credentials.username;
   }
 
   public getCurrentUsername(): string {
-    return this.credentials.username;
+    return this.getUsername();
+  }
+
+  public getCurrentAccountType(): AdminAccountSessionType {
+    if (typeof window === 'undefined') return 'master';
+    const storedType = sessionStorage.getItem(SESSION_TYPE_KEY);
+    if (storedType === 'access') return 'access';
+    return 'master';
+  }
+
+  public getCurrentAccountId(): string | null {
+    if (typeof window === 'undefined') return null;
+    return sessionStorage.getItem(SESSION_ACCOUNT_ID_KEY);
+  }
+
+  public getCurrentAccountRole(): string {
+    if (typeof window !== 'undefined' && this.getCurrentAccountType() === 'access') {
+      const accId = this.getCurrentAccountId();
+      const found = this.accessAccounts.find((a) => a.id === accId);
+      if (found) return found.role;
+      return sessionStorage.getItem(SESSION_ROLE_KEY) || 'Staff Monitor';
+    }
+    return 'Master Admin';
+  }
+
+  public isMasterAdmin(): boolean {
+    return this.getCurrentAccountType() === 'master';
+  }
+
+  public getCurrentAccessAccount(): AdminAccessAccount | null {
+    if (this.getCurrentAccountType() !== 'access') return null;
+    const accId = this.getCurrentAccountId();
+    const sessionUser = this.getUsername();
+    const match = this.accessAccounts.find(
+      (a) => (accId && a.id === accId) || a.username.toLowerCase() === sessionUser.toLowerCase()
+    );
+    return match ? { ...match } : null;
   }
 
   public getLastUpdatedAt(): string {
@@ -184,110 +361,277 @@ class AdminAuthService {
     return sessionStorage.getItem(SESSION_AUTH_KEY) === 'true';
   }
 
-  public setAuthenticated(user: string): void {
+  public setAuthenticated(
+    user: string,
+    accountType: AdminAccountSessionType = 'master',
+    accountId: string | null = null,
+    roleLabel = 'Master Admin'
+  ): void {
     if (typeof window === 'undefined') return;
     sessionStorage.setItem(SESSION_AUTH_KEY, 'true');
     sessionStorage.setItem(SESSION_USER_KEY, user);
+    sessionStorage.setItem(SESSION_TYPE_KEY, accountType);
+    if (accountId) {
+      sessionStorage.setItem(SESSION_ACCOUNT_ID_KEY, accountId);
+    } else {
+      sessionStorage.removeItem(SESSION_ACCOUNT_ID_KEY);
+    }
+    sessionStorage.setItem(SESSION_ROLE_KEY, roleLabel);
   }
 
   public logout(): void {
     if (typeof window === 'undefined') return;
     sessionStorage.removeItem(SESSION_AUTH_KEY);
     sessionStorage.removeItem(SESSION_USER_KEY);
+    sessionStorage.removeItem(SESSION_TYPE_KEY);
+    sessionStorage.removeItem(SESSION_ACCOUNT_ID_KEY);
+    sessionStorage.removeItem(SESSION_ROLE_KEY);
   }
 
-  public getLockoutRemainingSeconds(): number {
-    if (!this.credentials.lockoutUntil) return 0;
-    const lockTime = new Date(this.credentials.lockoutUntil).getTime();
+  private getRemainingFromIso(lockoutUntil?: string | null): number {
+    if (!lockoutUntil) return 0;
+    const lockTime = new Date(lockoutUntil).getTime();
     const diff = Math.ceil((lockTime - Date.now()) / 1000);
     return diff > 0 ? diff : 0;
   }
 
+  public getLockoutRemainingSeconds(usernameInput?: string): number {
+    const trimmed = usernameInput?.trim().toLowerCase();
+    if (trimmed) {
+      const isMasterTarget =
+        trimmed === this.credentials.username.toLowerCase() ||
+        (this.credentials.updatedBy === 'System Initializer' &&
+          trimmed === DEFAULT_ADMIN_USERNAME.toLowerCase());
+      if (isMasterTarget) {
+        return this.getRemainingFromIso(this.credentials.lockoutUntil);
+      }
+      const matchedAcc = this.accessAccounts.find((a) => a.username.toLowerCase() === trimmed);
+      if (matchedAcc) {
+        return this.getRemainingFromIso(matchedAcc.lockoutUntil);
+      }
+      const unknownRecord = this.unknownAttemptMap[trimmed];
+      if (unknownRecord?.lockoutUntil) {
+        const diff = Math.ceil((unknownRecord.lockoutUntil - Date.now()) / 1000);
+        return diff > 0 ? diff : 0;
+      }
+      return 0;
+    }
+    return this.getRemainingFromIso(this.credentials.lockoutUntil);
+  }
+
+  private matchesMasterUsername(trimmedLower: string): boolean {
+    if (trimmedLower === this.credentials.username.toLowerCase()) return true;
+    if (
+      this.credentials.updatedBy === 'System Initializer' &&
+      trimmedLower === DEFAULT_ADMIN_USERNAME.toLowerCase()
+    ) {
+      return true;
+    }
+    return false;
+  }
+
   /**
-   * Verify username & password attempt
+   * Verify username & password attempt across Master Admin and isolated Admin Access Accounts
    */
   public async verifyLogin(
     usernameInput: string,
     passwordInput: string
-  ): Promise<{ success: boolean; error?: string; remainingSeconds?: number }> {
+  ): Promise<{
+    success: boolean;
+    error?: string;
+    remainingSeconds?: number;
+    accountType?: AdminAccountSessionType;
+    role?: string;
+  }> {
     const trimmedUser = usernameInput.trim();
+    const lowerUser = trimmedUser.toLowerCase();
+
     if (!trimmedUser || !passwordInput) {
       return { success: false, error: 'Please enter both username and password.' };
     }
 
-    // Check rate limit lockout
-    const remaining = this.getLockoutRemainingSeconds();
-    if (remaining > 0) {
+    // 1. Master Admin Login Path (completely isolated from access accounts)
+    if (this.matchesMasterUsername(lowerUser)) {
+      const remaining = this.getRemainingFromIso(this.credentials.lockoutUntil);
+      if (remaining > 0) {
+        return {
+          success: false,
+          error: `Too many failed attempts. Security cooldown active. Try again in ${remaining}s.`,
+          remainingSeconds: remaining,
+        };
+      }
+
+      const attemptHash = await hashPasswordWithSalt(passwordInput, this.credentials.salt);
+      const isUncustomizedDefaultMatch =
+        this.credentials.updatedBy === 'System Initializer' &&
+        lowerUser === DEFAULT_ADMIN_USERNAME.toLowerCase() &&
+        passwordInput === DEFAULT_ADMIN_PASSWORD_INITIAL;
+      const isCustomMatch =
+        lowerUser === this.credentials.username.toLowerCase() &&
+        attemptHash === this.credentials.passwordHash;
+
+      if (isCustomMatch || isUncustomizedDefaultMatch) {
+        if (this.credentials.failedAttempts && this.credentials.failedAttempts > 0) {
+          this.credentials.failedAttempts = 0;
+          this.credentials.lockoutUntil = null;
+          this.saveToCache();
+          this.persistToFirestore();
+        }
+        this.setAuthenticated(this.credentials.username, 'master', null, 'Master Admin');
+        return { success: true, accountType: 'master', role: 'Master Admin' };
+      }
+
+      const failed = (this.credentials.failedAttempts || 0) + 1;
+      let lockoutUntil: string | null = null;
+      let errMessage = 'Invalid credentials. Check username or security password.';
+
+      if (failed >= 5) {
+        lockoutUntil = new Date(Date.now() + 30 * 1000).toISOString();
+        errMessage = 'Account temporarily locked for 30 seconds due to 5 failed attempts.';
+      }
+
+      this.credentials.failedAttempts = failed;
+      this.credentials.lockoutUntil = lockoutUntil;
+      this.saveToCache();
+      this.persistToFirestore();
+
       return {
         success: false,
-        error: `Too many failed attempts. Security cooldown active. Try again in ${remaining}s.`,
+        error: errMessage,
+        remainingSeconds: lockoutUntil ? 30 : undefined,
+      };
+    }
+
+    // 2. Created Account Access Credentials Path (isolated per-account lockout & session)
+    const matchedAccount = this.accessAccounts.find(
+      (a) => a.username.toLowerCase() === lowerUser
+    );
+
+    if (matchedAccount) {
+      const remaining = this.getRemainingFromIso(matchedAccount.lockoutUntil);
+      if (remaining > 0) {
+        return {
+          success: false,
+          error: `Too many failed attempts for "${matchedAccount.username}". Try again in ${remaining}s.`,
+          remainingSeconds: remaining,
+        };
+      }
+
+      if (!matchedAccount.active) {
+        return {
+          success: false,
+          error: `Access account "${matchedAccount.username}" is currently disabled. Contact the Master Admin.`,
+        };
+      }
+
+      const attemptHash = await hashPasswordWithSalt(passwordInput, matchedAccount.salt);
+      if (attemptHash === matchedAccount.passwordHash) {
+        const updated: AdminAccessAccount = {
+          ...matchedAccount,
+          failedAttempts: 0,
+          lockoutUntil: null,
+          lastLoginAt: new Date().toISOString(),
+        };
+        this.accessAccounts = this.accessAccounts.map((a) =>
+          a.id === matchedAccount.id ? updated : a
+        );
+        this.saveAccessAccountsToCache();
+        this.notifyAccessAccountListeners();
+        this.persistAccessAccountToFirestore(updated);
+
+        this.setAuthenticated(
+          matchedAccount.username,
+          'access',
+          matchedAccount.id,
+          matchedAccount.role
+        );
+        return {
+          success: true,
+          accountType: 'access',
+          role: matchedAccount.role,
+        };
+      }
+
+      const failed = (matchedAccount.failedAttempts || 0) + 1;
+      let lockoutUntil: string | null = null;
+      let errMessage = 'Invalid credentials. Check username or security password.';
+      if (failed >= 5) {
+        lockoutUntil = new Date(Date.now() + 30 * 1000).toISOString();
+        errMessage = `Access account "${matchedAccount.username}" locked for 30s due to 5 failed attempts.`;
+      }
+
+      const updated: AdminAccessAccount = {
+        ...matchedAccount,
+        failedAttempts: failed,
+        lockoutUntil,
+      };
+      this.accessAccounts = this.accessAccounts.map((a) =>
+        a.id === matchedAccount.id ? updated : a
+      );
+      this.saveAccessAccountsToCache();
+      this.notifyAccessAccountListeners();
+      this.persistAccessAccountToFirestore(updated);
+
+      return {
+        success: false,
+        error: errMessage,
+        remainingSeconds: lockoutUntil ? 30 : undefined,
+      };
+    }
+
+    // 3. Unrecognized username — ephemeral lockout (NEVER affects Master Admin credentials)
+    const unknownState = this.unknownAttemptMap[lowerUser] || {
+      failedAttempts: 0,
+      lockoutUntil: null,
+    };
+    if (unknownState.lockoutUntil && unknownState.lockoutUntil > Date.now()) {
+      const remaining = Math.ceil((unknownState.lockoutUntil - Date.now()) / 1000);
+      return {
+        success: false,
+        error: `Too many failed attempts. Try again in ${remaining}s.`,
         remainingSeconds: remaining,
       };
     }
 
-    // Hash the input attempt
-    const attemptHash = await hashPasswordWithSalt(passwordInput, this.credentials.salt);
-
-    // Also support default password fallback if credentials have never been customized
-    const isDefaultMatch =
-      trimmedUser.toLowerCase() === DEFAULT_ADMIN_USERNAME.toLowerCase() &&
-      passwordInput === DEFAULT_ADMIN_PASSWORD_INITIAL;
-
-    const isCustomMatch =
-      trimmedUser.toLowerCase() === this.credentials.username.toLowerCase() &&
-      attemptHash === this.credentials.passwordHash;
-
-    if (isCustomMatch || isDefaultMatch) {
-      // Reset failed attempts on success
-      if (this.credentials.failedAttempts && this.credentials.failedAttempts > 0) {
-        this.credentials.failedAttempts = 0;
-        this.credentials.lockoutUntil = null;
-        this.saveToCache();
-        this.persistToFirestore();
-      }
-      this.setAuthenticated(trimmedUser);
-      return { success: true };
-    }
-
-    // Record failed attempt
-    const failed = (this.credentials.failedAttempts || 0) + 1;
-    let lockoutUntil: string | null = null;
-    let errMessage = 'Invalid credentials. Check username or security password.';
-
-    if (failed >= 5) {
-      // 30 seconds cooldown
-      lockoutUntil = new Date(Date.now() + 30 * 1000).toISOString();
-      errMessage = 'Account temporarily locked for 30 seconds due to 5 failed attempts.';
-    }
-
-    this.credentials.failedAttempts = failed;
-    this.credentials.lockoutUntil = lockoutUntil;
-    this.saveToCache();
-    this.persistToFirestore();
+    const nextFailed = unknownState.failedAttempts + 1;
+    const nextLockout = nextFailed >= 5 ? Date.now() + 30 * 1000 : null;
+    this.unknownAttemptMap[lowerUser] = {
+      failedAttempts: nextLockout ? 0 : nextFailed,
+      lockoutUntil: nextLockout,
+    };
 
     return {
       success: false,
-      error: errMessage,
-      remainingSeconds: lockoutUntil ? 30 : undefined,
+      error: nextLockout
+        ? 'Too many failed attempts. Security cooldown active for 30 seconds.'
+        : 'Invalid credentials. Check username or security password.',
+      remainingSeconds: nextLockout ? 30 : undefined,
     };
   }
 
   /**
-   * Admin change login credentials
+   * Master Admin: change Master Admin login credentials (never allowed from delegated access accounts)
    */
   public async changeCredentials(
     currentPassword: string,
     newUsername: string,
     newPassword: string
   ): Promise<{ success: boolean; error?: string }> {
+    if (!this.isAuthenticated() || !this.isMasterAdmin()) {
+      return {
+        success: false,
+        error: 'Only the Master Admin can modify primary administrator login credentials.',
+      };
+    }
+
     const trimmedUser = newUsername.trim();
 
     if (!currentPassword) {
       return { success: false, error: 'Current security password is required to authorize changes.' };
     }
 
-    if (!trimmedUser || trimmedUser.length < 3) {
-      return { success: false, error: 'New username must be at least 3 characters long.' };
+    if (!trimmedUser || trimmedUser.length < 3 || trimmedUser.length > 40) {
+      return { success: false, error: 'New username must be between 3 and 40 characters long.' };
     }
 
     if (!/^[a-zA-Z0-9._-]+$/.test(trimmedUser)) {
@@ -297,21 +641,31 @@ class AdminAuthService {
       };
     }
 
-    if (!newPassword || newPassword.length < 8) {
-      return { success: false, error: 'New password must be at least 8 characters long.' };
+    // Prevent colliding with an existing access account username
+    const conflictingAccessAccount = this.accessAccounts.find(
+      (a) => a.username.toLowerCase() === trimmedUser.toLowerCase()
+    );
+    if (conflictingAccessAccount) {
+      return {
+        success: false,
+        error: `Username "${trimmedUser}" is already assigned to an Access Account. Choose a distinct Master Admin username.`,
+      };
     }
 
-    // Verify current password first
+    if (!newPassword || newPassword.length < 8 || newPassword.length > 128) {
+      return { success: false, error: 'New password must be between 8 and 128 characters long.' };
+    }
+
     const currentHash = await hashPasswordWithSalt(currentPassword, this.credentials.salt);
     const isCurrentMatch =
       currentHash === this.credentials.passwordHash ||
-      currentPassword === DEFAULT_ADMIN_PASSWORD_INITIAL;
+      (this.credentials.updatedBy === 'System Initializer' &&
+        currentPassword === DEFAULT_ADMIN_PASSWORD_INITIAL);
 
     if (!isCurrentMatch) {
       return { success: false, error: 'Incorrect current password. Verification failed.' };
     }
 
-    // Generate new cryptographic salt and hash
     const newSalt = generateRandomSalt();
     const newHash = await hashPasswordWithSalt(newPassword, newSalt);
 
@@ -330,8 +684,252 @@ class AdminAuthService {
     this.notifyListeners();
     await this.persistToFirestore();
 
-    // Update active session username
-    this.setAuthenticated(trimmedUser);
+    this.setAuthenticated(trimmedUser, 'master', null, 'Master Admin');
+
+    return { success: true };
+  }
+
+  /**
+   * Delegated Access Account: change ONLY own password without touching Master Admin credentials
+   */
+  public async changeOwnAccessPassword(
+    currentPassword: string,
+    newPassword: string
+  ): Promise<{ success: boolean; error?: string }> {
+    const account = this.getCurrentAccessAccount();
+    if (!this.isAuthenticated() || !account) {
+      return { success: false, error: 'Active access account session not found.' };
+    }
+
+    if (!currentPassword) {
+      return { success: false, error: 'Current password is required to verify this update.' };
+    }
+
+    if (!newPassword || newPassword.length < 8 || newPassword.length > 128) {
+      return { success: false, error: 'New password must be between 8 and 128 characters long.' };
+    }
+
+    const currentHash = await hashPasswordWithSalt(currentPassword, account.salt);
+    if (currentHash !== account.passwordHash) {
+      return { success: false, error: 'Incorrect current password. Verification failed.' };
+    }
+
+    const newSalt = generateRandomSalt();
+    const newHash = await hashPasswordWithSalt(newPassword, newSalt);
+    const nowIso = new Date().toISOString();
+
+    const updated: AdminAccessAccount = {
+      ...account,
+      salt: newSalt,
+      passwordHash: newHash,
+      updatedAt: nowIso,
+      updatedBy: account.username,
+      failedAttempts: 0,
+      lockoutUntil: null,
+    };
+
+    this.accessAccounts = this.accessAccounts.map((a) => (a.id === updated.id ? updated : a));
+    this.saveAccessAccountsToCache();
+    this.notifyAccessAccountListeners();
+    await this.persistAccessAccountToFirestore(updated);
+
+    return { success: true };
+  }
+
+  /**
+   * Create a new isolated Account Access Credential without affecting Master Admin login credentials
+   */
+  public async createAccessAccount(
+    input: CreateAccessAccountInput
+  ): Promise<{ success: boolean; error?: string; account?: AdminAccessAccount }> {
+    if (!this.isAuthenticated() || !this.isMasterAdmin()) {
+      return {
+        success: false,
+        error: 'Only the Master Admin can create new Account Access Credentials.',
+      };
+    }
+
+    const trimmedUser = input.username.trim();
+    const trimmedDisplay = input.displayName.trim();
+    const trimmedDept = (input.department || '').trim().slice(0, 80);
+    const trimmedNotes = (input.notes || '').trim().slice(0, 250);
+
+    if (!trimmedUser || trimmedUser.length < 3 || trimmedUser.length > 40) {
+      return { success: false, error: 'Access username must be between 3 and 40 characters.' };
+    }
+
+    if (!/^[a-zA-Z0-9._-]+$/.test(trimmedUser)) {
+      return {
+        success: false,
+        error: 'Username can only contain letters, numbers, dots, hyphens, and underscores.',
+      };
+    }
+
+    // Strict isolation check: prevent colliding with Master Admin or existing access accounts
+    const lowerUser = trimmedUser.toLowerCase();
+    if (
+      lowerUser === this.credentials.username.toLowerCase() ||
+      lowerUser === DEFAULT_ADMIN_USERNAME.toLowerCase()
+    ) {
+      return {
+        success: false,
+        error: `Username "${trimmedUser}" is reserved for the Master Admin and cannot be reused.`,
+      };
+    }
+
+    if (this.accessAccounts.some((a) => a.username.toLowerCase() === lowerUser)) {
+      return {
+        success: false,
+        error: `Access username "${trimmedUser}" already exists. Please choose another username.`,
+      };
+    }
+
+    if (!trimmedDisplay || trimmedDisplay.length < 2 || trimmedDisplay.length > 80) {
+      return { success: false, error: 'Display name must be between 2 and 80 characters.' };
+    }
+
+    if (!input.password || input.password.length < 8 || input.password.length > 128) {
+      return { success: false, error: 'Access password must be between 8 and 128 characters.' };
+    }
+
+    const validRoles: AccessAccountRole[] = ['Co-Admin', 'Duty Officer', 'Staff Monitor'];
+    const role: AccessAccountRole = validRoles.includes(input.role) ? input.role : 'Duty Officer';
+
+    const salt = generateRandomSalt();
+    const passwordHash = await hashPasswordWithSalt(input.password, salt);
+    const nowIso = new Date().toISOString();
+    const creator = this.getMasterUsername();
+    const id = `ACC-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+
+    const newAccount: AdminAccessAccount = {
+      id,
+      username: trimmedUser,
+      displayName: trimmedDisplay,
+      role,
+      department: trimmedDept,
+      notes: trimmedNotes,
+      passwordHash,
+      salt,
+      active: true,
+      createdAt: nowIso,
+      createdBy: creator,
+      updatedAt: nowIso,
+      updatedBy: creator,
+      lastLoginAt: null,
+      failedAttempts: 0,
+      lockoutUntil: null,
+    };
+
+    // Important: NEVER modify this.credentials or current active sessionStorage
+    this.accessAccounts = [newAccount, ...this.accessAccounts];
+    this.saveAccessAccountsToCache();
+    this.notifyAccessAccountListeners();
+    await this.persistAccessAccountToFirestore(newAccount);
+
+    return { success: true, account: { ...newAccount } };
+  }
+
+  /**
+   * Update an existing Account Access Credential (profile, role, status, or reset password)
+   */
+  public async updateAccessAccount(
+    id: string,
+    updates: UpdateAccessAccountInput
+  ): Promise<{ success: boolean; error?: string; account?: AdminAccessAccount }> {
+    if (!this.isAuthenticated() || !this.isMasterAdmin()) {
+      return {
+        success: false,
+        error: 'Only the Master Admin can modify Account Access Credentials.',
+      };
+    }
+
+    const existing = this.accessAccounts.find((a) => a.id === id);
+    if (!existing) {
+      return { success: false, error: 'Access account not found.' };
+    }
+
+    const nextDisplay =
+      updates.displayName !== undefined ? updates.displayName.trim() : existing.displayName;
+    if (!nextDisplay || nextDisplay.length < 2 || nextDisplay.length > 80) {
+      return { success: false, error: 'Display name must be between 2 and 80 characters.' };
+    }
+
+    let nextSalt = existing.salt;
+    let nextHash = existing.passwordHash;
+    let nextFailedAttempts = existing.failedAttempts || 0;
+    let nextLockoutUntil = existing.lockoutUntil || null;
+
+    if (updates.newPassword && updates.newPassword.length > 0) {
+      if (updates.newPassword.length < 8 || updates.newPassword.length > 128) {
+        return { success: false, error: 'New password must be between 8 and 128 characters.' };
+      }
+      nextSalt = generateRandomSalt();
+      nextHash = await hashPasswordWithSalt(updates.newPassword, nextSalt);
+      nextFailedAttempts = 0;
+      nextLockoutUntil = null;
+    }
+
+    const validRoles: AccessAccountRole[] = ['Co-Admin', 'Duty Officer', 'Staff Monitor'];
+    const nextRole =
+      updates.role && validRoles.includes(updates.role) ? updates.role : existing.role;
+
+    const updatedAccount: AdminAccessAccount = {
+      ...existing,
+      displayName: nextDisplay,
+      role: nextRole,
+      department:
+        updates.department !== undefined
+          ? updates.department.trim().slice(0, 80)
+          : existing.department || '',
+      notes:
+        updates.notes !== undefined ? updates.notes.trim().slice(0, 250) : existing.notes || '',
+      active: updates.active !== undefined ? updates.active : existing.active,
+      salt: nextSalt,
+      passwordHash: nextHash,
+      failedAttempts: nextFailedAttempts,
+      lockoutUntil: nextLockoutUntil,
+      updatedAt: new Date().toISOString(),
+      updatedBy: this.getMasterUsername(),
+    };
+
+    this.accessAccounts = this.accessAccounts.map((a) => (a.id === id ? updatedAccount : a));
+    this.saveAccessAccountsToCache();
+    this.notifyAccessAccountListeners();
+    await this.persistAccessAccountToFirestore(updatedAccount);
+
+    return { success: true, account: { ...updatedAccount } };
+  }
+
+  public async toggleAccessAccountStatus(
+    id: string,
+    active: boolean
+  ): Promise<{ success: boolean; error?: string; account?: AdminAccessAccount }> {
+    return this.updateAccessAccount(id, { active });
+  }
+
+  public async deleteAccessAccount(id: string): Promise<{ success: boolean; error?: string }> {
+    if (!this.isAuthenticated() || !this.isMasterAdmin()) {
+      return {
+        success: false,
+        error: 'Only the Master Admin can delete Account Access Credentials.',
+      };
+    }
+
+    const existing = this.accessAccounts.find((a) => a.id === id);
+    if (!existing) {
+      return { success: false, error: 'Access account not found.' };
+    }
+
+    this.accessAccounts = this.accessAccounts.filter((a) => a.id !== id);
+    this.saveAccessAccountsToCache();
+    this.notifyAccessAccountListeners();
+
+    try {
+      await deleteDoc(doc(db, ACCESS_ACCOUNTS_COLLECTION, id));
+    } catch (err) {
+      console.warn('Failed to delete access account from Firestore:', err);
+      return { success: false, error: 'Failed to delete access account from cloud database.' };
+    }
 
     return { success: true };
   }
@@ -343,6 +941,16 @@ class AdminAuthService {
       await setDoc(docRef, cleaned);
     } catch (err) {
       console.warn('Failed to persist admin credentials to Firestore:', err);
+    }
+  }
+
+  private async persistAccessAccountToFirestore(account: AdminAccessAccount): Promise<void> {
+    try {
+      const docRef = doc(db, ACCESS_ACCOUNTS_COLLECTION, account.id);
+      const cleaned = cleanObjectForFirestore(account);
+      await setDoc(docRef, cleaned);
+    } catch (err) {
+      console.warn('Failed to persist admin access account to Firestore:', err);
     }
   }
 }

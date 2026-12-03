@@ -108,6 +108,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [currentAdminUser, setCurrentAdminUser] = useState<string>(() => {
     return adminAuthService.getUsername();
   });
+  const [currentAdminRole, setCurrentAdminRole] = useState<string>(() => {
+    return adminAuthService.getCurrentAccountRole();
+  });
   const [usernameInput, setUsernameInput] = useState<string>('');
   const [passwordInput, setPasswordInput] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
@@ -117,6 +120,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     return adminAuthService.getLockoutRemainingSeconds();
   });
   const [showCredentialsModal, setShowCredentialsModal] = useState<boolean>(false);
+  const [credentialsModalInitialTab, setCredentialsModalInitialTab] = useState<'accounts' | 'master'>('accounts');
+  const isMaster = isAuthenticated && currentAdminRole === 'Master Admin' && adminAuthService.isMasterAdmin();
 
   // Confidentiality & Privacy Shield State
   const [privacyShield, setPrivacyShield] = useState<boolean>(true); // default true: confidential accounts have masked PII
@@ -259,15 +264,67 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     return () => unsubUpdates();
   }, []);
 
-  // Live admin credentials synchronization across devices
+  // Live admin credentials & access accounts synchronization across devices
   useEffect(() => {
-    const unsubAuth = adminAuthService.subscribe((creds) => {
-      setCurrentAdminUser(creds.username);
-      const remaining = adminAuthService.getLockoutRemainingSeconds();
-      setLockoutRemaining(remaining);
+    const unsubAuth = adminAuthService.subscribe(() => {
+      setCurrentAdminUser(adminAuthService.getUsername());
+      setCurrentAdminRole(adminAuthService.getCurrentAccountRole());
+      if (!isAuthenticated) {
+        const remaining = adminAuthService.getLockoutRemainingSeconds(usernameInput);
+        setLockoutRemaining(remaining);
+      }
     });
-    return () => unsubAuth();
-  }, []);
+
+    const unsubAccounts = adminAuthService.subscribeAccessAccounts((accounts) => {
+      setCurrentAdminUser(adminAuthService.getUsername());
+      setCurrentAdminRole(adminAuthService.getCurrentAccountRole());
+      if (adminAuthService.isAuthenticated() && !adminAuthService.isMasterAdmin()) {
+        const activeId = adminAuthService.getCurrentAccountId();
+        const match = accounts.find((a) => a.id === activeId);
+        if (match && !match.active) {
+          adminAuthService.logout();
+          setIsAuthenticated(false);
+          setAuthError('Your access account has been disabled by the Master Admin.');
+        }
+      }
+    });
+
+    return () => {
+      unsubAuth();
+      unsubAccounts();
+    };
+  }, [isAuthenticated, usernameInput]);
+
+  // Enforce scoped access for delegated Account Access Credentials:
+  // Can ONLY access Attendance Logs ('logs'), Exporting Total Duty Hours ('reports'),
+  // and Scholar Roster ('scholars' - view & add new only; cannot delete or edit existing).
+  useEffect(() => {
+    if (isAuthenticated && !isMaster) {
+      if (activeTab !== 'logs' && activeTab !== 'reports' && activeTab !== 'scholars') {
+        setActiveTab('logs');
+      }
+      if (scholarToEdit) {
+        setShowScholarForm(false);
+        setScholarToEdit(null);
+      }
+      setConfirmDeleteScholarId(null);
+      setScholarToArchiveModal(null);
+      setScholarToUnarchiveModal(null);
+      setConfirmConfidentialId(null);
+      setConfirmUnconfidentialId(null);
+      setConfirmHideId(null);
+      setConfirmUnhideId(null);
+      setShowManualLog(false);
+      setEditingLog(null);
+      setConfirmDeleteLogId(null);
+      setShowDutyGoalModal(false);
+      setShowSystemSettingsModal(false);
+      setShowArchiveResetModal(false);
+      setShowArchivedRepositoryModal(false);
+      setShowDTRTemplateModal(false);
+      setPrivacyShield(true);
+    }
+  }, [isAuthenticated, isMaster, activeTab, scholarToEdit]);
 
   // Lockout countdown timer
   useEffect(() => {
@@ -351,14 +408,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       if (res.success) {
         setIsAuthenticated(true);
         const loggedUser = adminAuthService.getUsername();
+        const loggedRole = adminAuthService.getCurrentAccountRole();
         setCurrentAdminUser(loggedUser);
+        setCurrentAdminRole(loggedRole);
         setUsernameInput('');
         setPasswordInput('');
         setLockoutRemaining(0);
         adminLogService.recordLog(
           'LOGIN_SUCCESS',
-          'Admin Login Succeeded',
-          `Administrator session authenticated for "${loggedUser}".`,
+          loggedRole === 'Master Admin'
+            ? 'Master Admin Login Succeeded'
+            : `${loggedRole} Access Login Succeeded`,
+          `Session authenticated for "${loggedUser}" (${loggedRole}).`,
           'SUCCESS',
           loggedUser
         );
@@ -403,6 +464,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   const handleToggleConfidential = async (id: string, name: string, makeConfidential: boolean) => {
+    if (!adminAuthService.isMasterAdmin()) return;
     try {
       await rosterService.setScholarConfidential(id, makeConfidential);
       setConfirmConfidentialId(null);
@@ -426,6 +488,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   const handleDeleteLog = async (id: string) => {
+    if (!adminAuthService.isMasterAdmin()) return;
     try {
       await attendanceService.deleteLog(id);
       setConfirmDeleteLogId(null);
@@ -435,6 +498,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   const handleDeleteScholar = async (id: string) => {
+    if (!adminAuthService.isMasterAdmin()) return;
     const targetScholar = scholars.find((s) => s.id === id);
     setIsDeletingScholar(true);
     try {
@@ -465,6 +529,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   const handleArchiveScholar = async (id: string, name: string) => {
+    if (!adminAuthService.isMasterAdmin()) return;
     try {
       await rosterService.archiveScholar(id);
       setConfirmArchiveId(null);
@@ -483,6 +548,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   const handleUnarchiveScholar = async (id: string, name: string) => {
+    if (!adminAuthService.isMasterAdmin()) return;
     try {
       await rosterService.unarchiveScholar(id);
       setConfirmUnarchiveId(null);
@@ -501,6 +567,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   const handleHideScholar = async (id: string, name: string) => {
+    if (!adminAuthService.isMasterAdmin()) return;
     try {
       await rosterService.hideScholar(id);
       setConfirmHideId(null);
@@ -512,6 +579,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   const handleUnhideScholar = async (id: string, name: string) => {
+    if (!adminAuthService.isMasterAdmin()) return;
     try {
       await rosterService.unhideScholar(id);
       setConfirmUnhideId(null);
@@ -741,9 +809,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <input
                 type="text"
                 required
-                disabled={lockoutRemaining > 0 || isLoggingIn}
+                disabled={isLoggingIn}
                 value={usernameInput}
-                onChange={(e) => setUsernameInput(e.target.value)}
+                onChange={(e) => {
+                  const nextUser = e.target.value;
+                  setUsernameInput(nextUser);
+                  setLockoutRemaining(adminAuthService.getLockoutRemainingSeconds(nextUser));
+                }}
                 placeholder="e.g. oscadmin"
                 className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono focus:outline-none focus:border-emerald-500 disabled:opacity-50"
               />
@@ -777,10 +849,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             <div className="p-3 rounded-xl bg-neutral-950/80 border border-neutral-800 text-[11px] font-mono text-neutral-400 space-y-1">
               <div className="flex items-center gap-1.5 text-emerald-400 font-semibold">
                 <Shield className="w-3.5 h-3.5" />
-                <span>Customizable Dynamic Credentials</span>
+                <span>Master Admin &amp; Isolated Access Accounts</span>
               </div>
               <p className="text-[10px] text-neutral-500">
-                Administrators can change login credentials anytime inside the portal for security. Initial default username: <code className="text-neutral-300 font-bold">oscadmin</code>.
+                Sign in with Master Admin credentials (default: <code className="text-neutral-300 font-bold">oscadmin</code>) or any Admin-issued Account Access Credential.
               </p>
             </div>
 
@@ -845,36 +917,57 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <span>Cloud Database: Synced (Live)</span>
             </div>
 
-            {/* Privacy Shield & PII Confidentiality Toggle */}
+            {/* Privacy Shield & PII Confidentiality Toggle (Locked to MASKED for delegated access accounts) */}
+            {isMaster ? (
+              <button
+                type="button"
+                onClick={() => setPrivacyShield(!privacyShield)}
+                className={`px-3 py-1.5 rounded-xl border text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  privacyShield
+                    ? 'bg-purple-950/70 text-purple-200 border-purple-500/60 shadow-sm'
+                    : 'bg-neutral-900 text-neutral-400 border-neutral-700 hover:text-white'
+                }`}
+                title={
+                  privacyShield
+                    ? 'Privacy Shield Active: Confidential student IDs and contact details are masked. Click to reveal.'
+                    : 'Privacy Shield Inactive: All confidential student PII is currently revealed.'
+                }
+              >
+                <ShieldCheck className={`w-3.5 h-3.5 ${privacyShield ? 'text-purple-400' : 'text-neutral-500'}`} />
+                <span>Privacy Shield: {privacyShield ? 'MASKED' : 'REVEALED'}</span>
+              </button>
+            ) : (
+              <div
+                className="px-3 py-1.5 rounded-xl border bg-purple-950/50 text-purple-200 border-purple-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                title="Privacy Shield is locked to Masked for delegated access accounts"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-purple-400" />
+                <span>Privacy Shield: MASKED</span>
+              </div>
+            )}
+
+            {/* Admin Credentials & Access Accounts Button */}
             <button
               type="button"
-              onClick={() => setPrivacyShield(!privacyShield)}
-              className={`px-3 py-1.5 rounded-xl border text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                privacyShield
-                  ? 'bg-purple-950/70 text-purple-200 border-purple-500/60 shadow-sm'
-                  : 'bg-neutral-900 text-neutral-400 border-neutral-700 hover:text-white'
-              }`}
+              onClick={() => {
+                setCredentialsModalInitialTab('accounts');
+                setShowCredentialsModal(true);
+              }}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-mono text-neutral-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               title={
-                privacyShield
-                  ? 'Privacy Shield Active: Confidential student IDs and contact details are masked. Click to reveal.'
-                  : 'Privacy Shield Inactive: All confidential student PII is currently revealed.'
+                isMaster
+                  ? 'Create isolated account access credentials or manage Master Admin login'
+                  : 'Update your own access password'
               }
             >
-              <ShieldCheck className={`w-3.5 h-3.5 ${privacyShield ? 'text-purple-400' : 'text-neutral-500'}`} />
-              <span>Privacy Shield: {privacyShield ? 'MASKED' : 'REVEALED'}</span>
-            </button>
-
-            {/* Admin Credentials & Security Button */}
-            <button
-              type="button"
-              onClick={() => setShowCredentialsModal(true)}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-mono text-neutral-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              title="Change administrator login credentials and security measures"
-            >
               <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Admin: {currentAdminUser}</span>
+              <span>
+                {isMaster
+                  ? `Admin: ${currentAdminUser}`
+                  : `${currentAdminRole}: ${currentAdminUser}`}
+              </span>
               <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded border border-emerald-500/30 font-bold">
-                Change
+                {isMaster ? 'Access' : 'Password'}
               </span>
             </button>
 
@@ -918,20 +1011,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               }`}
             >
               <Clock className="w-3.5 h-3.5" />
-              <span>Duty Reports</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('analytics')}
-              className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                activeTab === 'analytics'
-                  ? 'bg-emerald-600 text-white shadow-md'
-                  : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
-              }`}
-            >
-              <BarChart3 className="w-3.5 h-3.5" />
-              <span>Visual Analytics</span>
+              <span>{isMaster ? 'Duty Reports' : 'Export Total Duty Hours'}</span>
             </button>
 
             <button
@@ -947,18 +1027,35 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <span>Scholar Roster ({scholars.length})</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('adminlogs')}
-              className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                activeTab === 'adminlogs'
-                  ? 'bg-emerald-600 text-white shadow-md'
-                  : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
-              }`}
-            >
-              <ShieldAlert className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Admin Logs</span>
-            </button>
+            {isMaster && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('analytics')}
+                  className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    activeTab === 'analytics'
+                      ? 'bg-emerald-600 text-white shadow-md'
+                      : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
+                  }`}
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>Visual Analytics</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('adminlogs')}
+                  className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    activeTab === 'adminlogs'
+                      ? 'bg-emerald-600 text-white shadow-md'
+                      : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200 border border-neutral-800'
+                  }`}
+                >
+                  <ShieldAlert className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Admin Logs</span>
+                </button>
+              </>
+            )}
           </div>
 
           {/* Consolidated Tools, Actions & System Dropdown */}
@@ -969,13 +1066,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               aria-expanded={toolsDropdownOpen}
               aria-haspopup="menu"
               className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap border ${
-                toolsDropdownOpen || activeTab === 'updates'
+                toolsDropdownOpen || (isMaster && activeTab === 'updates')
                   ? 'bg-neutral-800 text-white border-emerald-500/60 shadow-md'
                   : 'bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border-neutral-700'
               }`}
             >
               <Settings className="w-3.5 h-3.5 text-emerald-400" />
-              <span>{activeTab === 'updates' ? 'System Updates' : 'More Tools'}</span>
+              <span>{isMaster && activeTab === 'updates' ? 'System Updates' : 'More Tools'}</span>
               <ChevronDown
                 className={`w-3.5 h-3.5 text-neutral-400 transition-transform duration-150 ${
                   toolsDropdownOpen ? 'rotate-180 text-emerald-400' : ''
@@ -994,17 +1091,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
                       Attendance Actions
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setToolsDropdownOpen(false);
-                        setShowManualLog(true);
-                      }}
-                      className="w-full px-2.5 py-2 rounded-xl hover:bg-neutral-800/90 text-neutral-200 hover:text-white flex items-center gap-2.5 transition-colors cursor-pointer text-left"
-                    >
-                      <Plus className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <span>Add Manual Record</span>
-                    </button>
+                    {isMaster && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToolsDropdownOpen(false);
+                          setShowManualLog(true);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-neutral-800/90 text-neutral-200 hover:text-white flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                      >
+                        <Plus className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span>Add Manual Record</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1016,17 +1115,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       <FileText className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                       <span>Export Attendance &amp; Student Report (PDF)</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setToolsDropdownOpen(false);
-                        setShowDTRTemplateModal(true);
-                      }}
-                      className="w-full px-2.5 py-2 rounded-xl hover:bg-cyan-950/60 text-cyan-300 hover:text-cyan-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left"
-                    >
-                      <ClipboardList className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                      <span>DTR Test Template</span>
-                    </button>
+                    {isMaster && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToolsDropdownOpen(false);
+                          setShowDTRTemplateModal(true);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-cyan-950/60 text-cyan-300 hover:text-cyan-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                      >
+                        <ClipboardList className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <span>DTR Test Template</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1072,113 +1173,191 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   </div>
                 )}
 
-                {/* System & Configuration Tools */}
-                <div className="space-y-1">
-                  <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
-                    System &amp; Semester Tools
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setToolsDropdownOpen(false);
-                      setShowSystemSettingsModal(true);
-                    }}
-                    className="w-full px-2.5 py-2 rounded-xl hover:bg-neutral-800/90 text-neutral-200 hover:text-white flex items-center gap-2.5 transition-colors cursor-pointer text-left"
-                  >
-                    <Settings className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>System Settings</span>
-                  </button>
+                {/* System & Configuration Tools (Master Admin Only) */}
+                {isMaster ? (
+                  <>
+                    <div className="space-y-1">
+                      <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                        System &amp; Semester Tools
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToolsDropdownOpen(false);
+                          setShowSystemSettingsModal(true);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-neutral-800/90 text-neutral-200 hover:text-white flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                      >
+                        <Settings className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span>System Settings</span>
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setToolsDropdownOpen(false);
-                      setShowDutyGoalModal(true);
-                    }}
-                    className="w-full px-2.5 py-2 rounded-xl hover:bg-blue-950/60 text-blue-300 hover:text-blue-200 flex items-center justify-between gap-2 transition-colors cursor-pointer text-left"
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <Target className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                      <span>Duty Goal Target</span>
-                    </span>
-                    <span className="text-[11px] font-bold text-blue-300">{currentDutyGoal}h</span>
-                  </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToolsDropdownOpen(false);
+                          setCredentialsModalInitialTab('accounts');
+                          setShowCredentialsModal(true);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-cyan-950/60 text-cyan-300 hover:text-cyan-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                      >
+                        <KeyRound className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <span>Account Access Credentials</span>
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setToolsDropdownOpen(false);
-                      setTargetScholarForReset(null);
-                      setResetModalInitialAction('archive');
-                      setShowArchiveResetModal(true);
-                    }}
-                    className="w-full px-2.5 py-2 rounded-xl hover:bg-amber-950/50 text-amber-300 hover:text-amber-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left"
-                  >
-                    <Archive className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>Archive / Reset / Semester</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setToolsDropdownOpen(false);
-                      setShowArchivedRepositoryModal(true);
-                    }}
-                    className="w-full px-2.5 py-2 rounded-xl hover:bg-amber-950/50 text-amber-300 hover:text-amber-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left"
-                  >
-                    <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>View Archived Hours</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setNeonRunningEnabled(!neonRunningEnabled)}
-                    className="w-full px-2.5 py-2 rounded-xl hover:bg-neutral-800/90 text-neutral-200 hover:text-white flex items-center justify-between gap-2 transition-colors cursor-pointer text-left"
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <Zap className={`w-3.5 h-3.5 shrink-0 ${neonRunningEnabled ? 'text-emerald-400' : 'text-neutral-500'}`} />
-                      <span>Running Neon</span>
-                    </span>
-                    <span
-                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
-                        neonRunningEnabled
-                          ? 'bg-emerald-950 text-emerald-300 border-emerald-500/50'
-                          : 'bg-neutral-900 text-neutral-400 border-neutral-700'
-                      }`}
-                    >
-                      {neonRunningEnabled ? 'ON' : 'OFF'}
-                    </span>
-                  </button>
-                </div>
-
-                {/* System Updates & Build Info */}
-                <div className="pt-1.5 mt-1.5 border-t border-neutral-800 space-y-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab('updates');
-                      setToolsDropdownOpen(false);
-                    }}
-                    className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 transition-colors cursor-pointer text-left ${
-                      activeTab === 'updates'
-                        ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 font-semibold'
-                        : 'hover:bg-neutral-800/90 text-neutral-300 hover:text-white'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <History className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <span>System Updates</span>
-                      {latestBuildBadge.todayCount > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9px] font-bold">
-                          +{latestBuildBadge.todayCount} Today
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToolsDropdownOpen(false);
+                          setShowDutyGoalModal(true);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-blue-950/60 text-blue-300 hover:text-blue-200 flex items-center justify-between gap-2 transition-colors cursor-pointer text-left"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Target className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                          <span>Duty Goal Target</span>
                         </span>
-                      )}
-                    </span>
-                    <span className="text-[10px] text-emerald-300 font-semibold">
-                      {latestBuildBadge.version} · {latestBuildBadge.shortDate}
-                    </span>
-                  </button>
-                </div>
+                        <span className="text-[11px] font-bold text-blue-300">{currentDutyGoal}h</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToolsDropdownOpen(false);
+                          setTargetScholarForReset(null);
+                          setResetModalInitialAction('archive');
+                          setShowArchiveResetModal(true);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-amber-950/50 text-amber-300 hover:text-amber-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                      >
+                        <Archive className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span>Archive / Reset / Semester</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToolsDropdownOpen(false);
+                          setShowArchivedRepositoryModal(true);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-amber-950/50 text-amber-300 hover:text-amber-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                      >
+                        <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span>View Archived Hours</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setNeonRunningEnabled(!neonRunningEnabled)}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-neutral-800/90 text-neutral-200 hover:text-white flex items-center justify-between gap-2 transition-colors cursor-pointer text-left"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Zap className={`w-3.5 h-3.5 shrink-0 ${neonRunningEnabled ? 'text-emerald-400' : 'text-neutral-500'}`} />
+                          <span>Running Neon</span>
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                            neonRunningEnabled
+                              ? 'bg-emerald-950 text-emerald-300 border-emerald-500/50'
+                              : 'bg-neutral-900 text-neutral-400 border-neutral-700'
+                          }`}
+                        >
+                          {neonRunningEnabled ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* System Updates & Build Info */}
+                    <div className="pt-1.5 mt-1.5 border-t border-neutral-800 space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('updates');
+                          setToolsDropdownOpen(false);
+                        }}
+                        className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 transition-colors cursor-pointer text-left ${
+                          activeTab === 'updates'
+                            ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 font-semibold'
+                            : 'hover:bg-neutral-800/90 text-neutral-300 hover:text-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <History className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span>System Updates</span>
+                          {latestBuildBadge.todayCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9px] font-bold">
+                              +{latestBuildBadge.todayCount} Today
+                            </span>
+                          )}
+                        </span>
+                        <span className="text-[10px] text-emerald-300 font-semibold">
+                          {latestBuildBadge.version} · {latestBuildBadge.shortDate}
+                        </span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-1">
+                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                      Scoped Access Tools
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('reports');
+                        setToolsDropdownOpen(false);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-emerald-950/60 text-emerald-300 hover:text-emerald-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                    >
+                      <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>Export Total Duty Hours</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolsDropdownOpen(false);
+                        setActiveTab('scholars');
+                        setScholarToEdit(null);
+                        setShowScholarForm(true);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-emerald-950/60 text-emerald-300 hover:text-emerald-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>Add Scholar / Volunteer</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolsDropdownOpen(false);
+                        setCredentialsModalInitialTab('accounts');
+                        setShowCredentialsModal(true);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-cyan-950/60 text-cyan-300 hover:text-cyan-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                    >
+                      <KeyRound className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                      <span>My Access Password</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNeonRunningEnabled(!neonRunningEnabled)}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-neutral-800/90 text-neutral-200 hover:text-white flex items-center justify-between gap-2 transition-colors cursor-pointer text-left"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Zap className={`w-3.5 h-3.5 shrink-0 ${neonRunningEnabled ? 'text-emerald-400' : 'text-neutral-500'}`} />
+                        <span>Running Neon</span>
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                          neonRunningEnabled
+                            ? 'bg-emerald-950 text-emerald-300 border-emerald-500/50'
+                            : 'bg-neutral-900 text-neutral-400 border-neutral-700'
+                        }`}
+                      >
+                        {neonRunningEnabled ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1194,17 +1373,24 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <Database className="w-5 h-5 animate-pulse" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-bold font-mono uppercase tracking-wider text-emerald-300">
                   Central Cloud Database Connected (Live Multi-Device Sync)
                 </span>
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                {!isMaster && (
+                  <span className="px-2 py-0.5 rounded-md bg-cyan-950/70 border border-cyan-500/40 text-cyan-300 text-[10px] font-bold uppercase tracking-wider">
+                    Scoped Access: Logs, Duty Exports &amp; Add Scholar
+                  </span>
+                )}
               </div>
               <p className="text-xs text-neutral-400 font-mono mt-0.5">
                 Database: <span className="text-neutral-200">ai-studio-oscdutyscholarat-bef53089-5c76-43df-adf8-9a99491a3a03</span> • Device: <span className="text-emerald-400">{syncService.currentDeviceId}</span>
               </p>
               <p className="text-[11px] text-neutral-500 font-mono mt-0.5">
-                Any information added, edited, deleted, or scanned is instantly reflected across all browsers & devices.
+                {isMaster
+                  ? 'Any information added, edited, deleted, or scanned is instantly reflected across all browsers & devices.'
+                  : 'Delegated access credential: view & filter attendance logs, export total duty hours, and add new scholar roster entries (deletion protected).'}
               </p>
               {lastSyncPing && (
                 <p className="text-[10px] text-emerald-400/80 font-mono mt-1">
@@ -1221,15 +1407,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 {syncSuccessMessage}
               </span>
             )}
-            <button
-              type="button"
-              onClick={handleTestSyncPing}
-              disabled={isPinging}
-              className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-2 transition-colors cursor-pointer"
-            >
-              <Radio className="w-3.5 h-3.5 text-emerald-400" />
-              {isPinging ? 'Broadcasting...' : 'Broadcast Test Sync Ping'}
-            </button>
+            {isMaster && (
+              <button
+                type="button"
+                onClick={handleTestSyncPing}
+                disabled={isPinging}
+                className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <Radio className="w-3.5 h-3.5 text-emerald-400" />
+                {isPinging ? 'Broadcasting...' : 'Broadcast Test Sync Ping'}
+              </button>
+            )}
           </div>
         </div>
 
@@ -1505,10 +1693,40 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 </button>
               </div>
 
-              <div className="text-[11px] font-mono text-neutral-500">
-                {logsViewMode === 'dailyTotals'
-                  ? 'Early clock-ins (<8:00 AM) start at 8:00 AM • 12:00 PM – 1:00 PM lunch excluded'
-                  : 'Early clock-ins (<8:00 AM) count from 8:00 AM to Time Out'}
+              <div className="flex items-center gap-2 flex-wrap">
+                {!isMaster && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('reports')}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+                    >
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>Export Total Duty Hours</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportPDF}
+                      className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-emerald-300 border border-neutral-700 text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>Logs PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportCSV}
+                      className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border border-neutral-700 text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span>Logs CSV</span>
+                    </button>
+                  </>
+                )}
+                <div className="text-[11px] font-mono text-neutral-500">
+                  {logsViewMode === 'dailyTotals'
+                    ? 'Early clock-ins (<8:00 AM) start at 8:00 AM • 12:00 PM – 1:00 PM lunch excluded'
+                    : 'Early clock-ins (<8:00 AM) count from 8:00 AM to Time Out'}
+                </div>
               </div>
             </div>
 
@@ -1624,13 +1842,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       <th className="py-3 px-4">Duration</th>
                       <th className="py-3 px-4">Log Method</th>
                       <th className="py-3 px-4">Notes</th>
-                      <th className="py-3 px-4 text-right">Actions</th>
+                      {isMaster && <th className="py-3 px-4 text-right">Actions</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-800/60 font-sans">
                     {logs.length === 0 ? (
                       <tr>
-                        <td colSpan={10} className="py-12 text-center text-neutral-500 font-mono text-xs">
+                        <td colSpan={isMaster ? 10 : 9} className="py-12 text-center text-neutral-500 font-mono text-xs">
                           No attendance records found matching current criteria.
                         </td>
                       </tr>
@@ -1768,45 +1986,47 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           <td className="py-3 px-4 text-neutral-400 text-[11px] max-w-xs truncate">
                             {log.notes || '—'}
                           </td>
-                          <td className="py-3 px-4 text-right whitespace-nowrap">
-                            {confirmDeleteLogId === log.id ? (
-                              <div className="flex items-center justify-end gap-1 font-mono text-[11px]">
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteLog(log.id)}
-                                  className="px-2 py-0.5 rounded bg-red-600 hover:bg-red-500 text-white cursor-pointer"
-                                >
-                                  Confirm
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteLogId(null)}
-                                  className="px-2 py-0.5 rounded bg-neutral-800 text-neutral-400 hover:text-white cursor-pointer"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="flex items-center justify-end gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingLog(log)}
-                                  title="Edit record & duration"
-                                  className="p-1 rounded text-neutral-400 hover:text-emerald-400 hover:bg-neutral-800 transition-colors cursor-pointer"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteLogId(log.id)}
-                                  title="Delete record"
-                                  className="p-1 rounded text-neutral-500 hover:text-red-400 hover:bg-neutral-800 transition-colors cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            )}
-                          </td>
+                          {isMaster && (
+                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                              {confirmDeleteLogId === log.id ? (
+                                <div className="flex items-center justify-end gap-1 font-mono text-[11px]">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteLog(log.id)}
+                                    className="px-2 py-0.5 rounded bg-red-600 hover:bg-red-500 text-white cursor-pointer"
+                                  >
+                                    Confirm
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteLogId(null)}
+                                    className="px-2 py-0.5 rounded bg-neutral-800 text-neutral-400 hover:text-white cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="flex items-center justify-end gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingLog(log)}
+                                    title="Edit record & duration"
+                                    className="p-1 rounded text-neutral-400 hover:text-emerald-400 hover:bg-neutral-800 transition-colors cursor-pointer"
+                                  >
+                                    <Edit2 className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteLogId(log.id)}
+                                    title="Delete record"
+                                    className="p-1 rounded text-neutral-500 hover:text-red-400 hover:bg-neutral-800 transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                          )}
                         </tr>
                       );
                     })
@@ -1823,18 +2043,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         {/* DUTY HOURS SUMMARY REPORT TAB                           */}
         {/* ======================================================== */}
         {activeTab === 'reports' && (
-          <DutyHoursReport scholars={scholars} logs={logs} privacyShield={privacyShield} />
+          <DutyHoursReport
+            scholars={scholars}
+            logs={logs}
+            privacyShield={privacyShield}
+            restrictedExportOnly={!isMaster}
+          />
         )}
 
         {/* ======================================================== */}
-        {/* VISUAL ANALYTICS & GRAPH REPORTS TAB                    */}
+        {/* VISUAL ANALYTICS & GRAPH REPORTS TAB (Master Admin Only)*/}
         {/* ======================================================== */}
-        {activeTab === 'analytics' && (
+        {isMaster && activeTab === 'analytics' && (
           <VisualAnalyticsReport scholars={scholars} logs={logs} privacyShield={privacyShield} />
         )}
 
         {/* ======================================================== */}
-        {/* SCHOLAR ROSTER TAB                                      */}
+        {/* SCHOLAR ROSTER TAB (Add-Only for Delegated Access)       */}
         {/* ======================================================== */}
         {activeTab === 'scholars' && (() => {
           const scholarCount = scholars.filter((s) => (s.affiliationType || 'Scholar') === 'Scholar').length;
@@ -2063,9 +2288,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               {/* Header & Actions */}
               <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl bg-neutral-900 border border-neutral-800">
                 <div>
-                  <h3 className="text-sm font-bold text-neutral-100 font-mono uppercase tracking-wide">
-                    Registered OSC Duty Scholars &amp; Volunteers
-                  </h3>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-sm font-bold text-neutral-100 font-mono uppercase tracking-wide">
+                      Registered OSC Duty Scholars &amp; Volunteers
+                    </h3>
+                    {!isMaster && (
+                      <span className="px-2 py-0.5 rounded-md bg-cyan-950/70 border border-cyan-500/40 text-cyan-300 text-[10px] font-mono font-bold uppercase tracking-wider">
+                        Add &amp; View Only • Deletion Protected
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-neutral-400 font-mono">
                     Official roster with downloadable QR credentials ({activeCount} active, {confidentialCount} confidential, {hiddenCount} hidden, {archivedCount} archived)
                   </p>
@@ -2090,19 +2322,21 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     Print All Badges
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTargetScholarForReset(null);
-                      setResetModalInitialAction('semester');
-                      setShowArchiveResetModal(true);
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                    title="Assign shift semester for all scholars or an individual student"
-                  >
-                    <Calendar className="w-3.5 h-3.5 text-cyan-400" />
-                    Set Shift Semester
-                  </button>
+                  {isMaster && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTargetScholarForReset(null);
+                        setResetModalInitialAction('semester');
+                        setShowArchiveResetModal(true);
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      title="Assign shift semester for all scholars or an individual student"
+                    >
+                      <Calendar className="w-3.5 h-3.5 text-cyan-400" />
+                      Set Shift Semester
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -2789,16 +3023,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                     <EyeOff className="w-3.5 h-3.5 text-purple-400 shrink-0" />
                                     <span>Temporarily hidden from standard duty views.</span>
                                   </div>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleUnhideScholar(scholar.id, scholar.name);
-                                    }}
-                                    className="text-purple-300 hover:text-white underline cursor-pointer font-medium text-[11px] shrink-0"
-                                  >
-                                    Unhide
-                                  </button>
+                                  {isMaster && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleUnhideScholar(scholar.id, scholar.name);
+                                      }}
+                                      className="text-purple-300 hover:text-white underline cursor-pointer font-medium text-[11px] shrink-0"
+                                    >
+                                      Unhide
+                                    </button>
+                                  )}
                                 </div>
                               )}
 
@@ -2833,24 +3069,26 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                     <Calendar className="w-3 h-3 text-cyan-400 shrink-0" />
                                     <span className="text-cyan-300 font-semibold truncate">{scholarSemester}</span>
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setTargetScholarForReset(scholar.id);
-                                      setResetModalInitialAction('semester');
-                                      setShowArchiveResetModal(true);
-                                    }}
-                                    className="text-[10px] text-cyan-400 hover:text-white underline font-semibold shrink-0 cursor-pointer"
-                                    title="Change or assign a new shift semester for this student"
-                                  >
-                                    Set Sem
-                                  </button>
+                                  {isMaster && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setTargetScholarForReset(scholar.id);
+                                        setResetModalInitialAction('semester');
+                                        setShowArchiveResetModal(true);
+                                      }}
+                                      className="text-[10px] text-cyan-400 hover:text-white underline font-semibold shrink-0 cursor-pointer"
+                                      title="Change or assign a new shift semester for this student"
+                                    >
+                                      Set Sem
+                                    </button>
+                                  )}
                                 </div>
                               </div>
 
                               {/* Accomplished / Archived Semester Rollover Banner OR Touch Flip Cue */}
-                              {percent >= 100 ? (
+                              {isMaster && percent >= 100 ? (
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -2870,7 +3108,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                     Archive &amp; New Sem →
                                   </span>
                                 </button>
-                              ) : totalMins === 0 && hasArchivedLogs ? (
+                              ) : isMaster && totalMins === 0 && hasArchivedLogs ? (
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -2940,44 +3178,48 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   )}
                                 </button>
 
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setScholarToEdit(scholar);
-                                    setShowScholarForm(true);
-                                  }}
-                                  title="Edit Scholar"
-                                  className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5" />
-                                </button>
+                                {isMaster && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setScholarToEdit(scholar);
+                                        setShowScholarForm(true);
+                                      }}
+                                      title="Edit Scholar"
+                                      className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
+                                    >
+                                      <Edit2 className="w-3.5 h-3.5" />
+                                    </button>
 
-                                {/* Quick Archive / Unarchive Account */}
-                                {scholar.archived ? (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setScholarToUnarchiveModal(scholar);
-                                    }}
-                                    title="Unarchive Scholar Account"
-                                    className="p-1.5 rounded-lg text-amber-400 hover:text-amber-300 hover:bg-neutral-800 transition-colors cursor-pointer"
-                                  >
-                                    <ArchiveRestore className="w-3.5 h-3.5" />
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setScholarToArchiveModal(scholar);
-                                    }}
-                                    title="Archive Scholar Account"
-                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 transition-colors cursor-pointer"
-                                  >
-                                    <Archive className="w-3.5 h-3.5" />
-                                  </button>
+                                    {/* Quick Archive / Unarchive Account */}
+                                    {scholar.archived ? (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setScholarToUnarchiveModal(scholar);
+                                        }}
+                                        title="Unarchive Scholar Account"
+                                        className="p-1.5 rounded-lg text-amber-400 hover:text-amber-300 hover:bg-neutral-800 transition-colors cursor-pointer"
+                                      >
+                                        <ArchiveRestore className="w-3.5 h-3.5" />
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setScholarToArchiveModal(scholar);
+                                        }}
+                                        title="Archive Scholar Account"
+                                        className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 transition-colors cursor-pointer"
+                                      >
+                                        <Archive className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </>
                                 )}
 
                                 <button
@@ -3213,55 +3455,92 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 <span>Full QR</span>
                               </button>
 
-                              <div className="flex items-center gap-1">
-                                {/* Archive / Unarchive */}
-                                {scholar.archived ? (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setScholarToUnarchiveModal(scholar);
-                                    }}
-                                    title="Unarchive Scholar Account"
-                                    className="p-1.5 rounded-lg text-amber-400 hover:text-amber-300 hover:bg-neutral-800 cursor-pointer flex items-center gap-1 text-[11px]"
-                                  >
-                                    <ArchiveRestore className="w-3.5 h-3.5" />
-                                    <span>Unarchive</span>
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setScholarToArchiveModal(scholar);
-                                    }}
-                                    title="Archive Scholar Account"
-                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 cursor-pointer flex items-center gap-1 text-[11px]"
-                                  >
-                                    <Archive className="w-3.5 h-3.5" />
-                                    <span>Archive</span>
-                                  </button>
-                                )}
+                              {isMaster ? (
+                                <div className="flex items-center gap-1">
+                                  {/* Archive / Unarchive */}
+                                  {scholar.archived ? (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setScholarToUnarchiveModal(scholar);
+                                      }}
+                                      title="Unarchive Scholar Account"
+                                      className="p-1.5 rounded-lg text-amber-400 hover:text-amber-300 hover:bg-neutral-800 cursor-pointer flex items-center gap-1 text-[11px]"
+                                    >
+                                      <ArchiveRestore className="w-3.5 h-3.5" />
+                                      <span>Unarchive</span>
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setScholarToArchiveModal(scholar);
+                                      }}
+                                      title="Archive Scholar Account"
+                                      className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 cursor-pointer flex items-center gap-1 text-[11px]"
+                                    >
+                                      <Archive className="w-3.5 h-3.5" />
+                                      <span>Archive</span>
+                                    </button>
+                                  )}
 
-                                {/* Hide / Unhide */}
-                                {scholar.hidden ? (
-                                  confirmUnhideId === scholar.id ? (
+                                  {/* Hide / Unhide */}
+                                  {scholar.hidden ? (
+                                    confirmUnhideId === scholar.id ? (
+                                      <div className="flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleUnhideScholar(scholar.id, scholar.name);
+                                          }}
+                                          className="px-2 py-1 rounded bg-purple-600 text-white text-[10px] font-semibold cursor-pointer"
+                                        >
+                                          Unhide
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setConfirmUnhideId(null);
+                                          }}
+                                          className="px-1.5 py-1 rounded bg-neutral-800 text-neutral-400 text-[10px]"
+                                        >
+                                          X
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setConfirmUnhideId(scholar.id);
+                                        }}
+                                        title="Unhide Scholar"
+                                        className="p-1.5 rounded-lg text-purple-400 hover:bg-neutral-800 cursor-pointer"
+                                      >
+                                        <Eye className="w-3.5 h-3.5" />
+                                      </button>
+                                    )
+                                  ) : confirmHideId === scholar.id ? (
                                     <div className="flex items-center gap-1">
                                       <button
                                         type="button"
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          handleUnhideScholar(scholar.id, scholar.name);
+                                          handleHideScholar(scholar.id, scholar.name);
                                         }}
                                         className="px-2 py-1 rounded bg-purple-600 text-white text-[10px] font-semibold cursor-pointer"
                                       >
-                                        Unhide
+                                        Hide
                                       </button>
                                       <button
                                         type="button"
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          setConfirmUnhideId(null);
+                                          setConfirmHideId(null);
                                         }}
                                         className="px-1.5 py-1 rounded bg-neutral-800 text-neutral-400 text-[10px]"
                                       >
@@ -3273,135 +3552,104 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                       type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        setConfirmUnhideId(scholar.id);
+                                        setConfirmHideId(scholar.id);
                                       }}
-                                      title="Unhide Scholar"
+                                      title="Hide Scholar"
+                                      className="p-1.5 rounded-lg text-neutral-400 hover:text-purple-400 hover:bg-neutral-800 cursor-pointer"
+                                    >
+                                      <EyeOff className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+
+                                  {/* Confidential Toggle */}
+                                  {scholar.confidential ? (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setConfirmUnconfidentialId(scholar.id);
+                                      }}
+                                      title="Confidential Account (Click to change)"
                                       className="p-1.5 rounded-lg text-purple-400 hover:bg-neutral-800 cursor-pointer"
                                     >
-                                      <Eye className="w-3.5 h-3.5" />
+                                      <ShieldCheck className="w-3.5 h-3.5" />
                                     </button>
-                                  )
-                                ) : confirmHideId === scholar.id ? (
-                                  <div className="flex items-center gap-1">
+                                  ) : (
                                     <button
                                       type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        handleHideScholar(scholar.id, scholar.name);
+                                        setConfirmConfidentialId(scholar.id);
                                       }}
-                                      className="px-2 py-1 rounded bg-purple-600 text-white text-[10px] font-semibold cursor-pointer"
+                                      title="Make Confidential"
+                                      className="p-1.5 rounded-lg text-neutral-400 hover:text-purple-400 hover:bg-neutral-800 cursor-pointer"
                                     >
-                                      Hide
+                                      <Shield className="w-3.5 h-3.5" />
                                     </button>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setConfirmHideId(null);
-                                      }}
-                                      className="px-1.5 py-1 rounded bg-neutral-800 text-neutral-400 text-[10px]"
-                                    >
-                                      X
-                                    </button>
-                                  </div>
-                                ) : (
+                                  )}
+
+                                  {/* Set New Shift Semester */}
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      setConfirmHideId(scholar.id);
+                                      setTargetScholarForReset(scholar.id);
+                                      setResetModalInitialAction('semester');
+                                      setShowArchiveResetModal(true);
                                     }}
-                                    title="Hide Scholar"
-                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-purple-400 hover:bg-neutral-800 cursor-pointer"
+                                    title={`Assign or rollover shift semester for ${scholar.name}`}
+                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-cyan-400 hover:bg-neutral-800 cursor-pointer"
                                   >
-                                    <EyeOff className="w-3.5 h-3.5" />
+                                    <Calendar className="w-3.5 h-3.5" />
                                   </button>
-                                )}
 
-                                {/* Confidential Toggle */}
-                                {scholar.confidential ? (
+                                  {/* Archive or Reset Scholar Duty Hours */}
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      setConfirmUnconfidentialId(scholar.id);
+                                      setTargetScholarForReset(scholar.id);
+                                      setResetModalInitialAction('archive');
+                                      setShowArchiveResetModal(true);
                                     }}
-                                    title="Confidential Account (Click to change)"
-                                    className="p-1.5 rounded-lg text-purple-400 hover:bg-neutral-800 cursor-pointer"
+                                    title={`Archive or reset duty hours for ${scholar.name} to restart on a new duty hours cycle`}
+                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 cursor-pointer"
                                   >
-                                    <ShieldCheck className="w-3.5 h-3.5" />
+                                    <Archive className="w-3.5 h-3.5" />
                                   </button>
-                                ) : (
+
+                                  {/* Edit */}
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      setConfirmConfidentialId(scholar.id);
+                                      setScholarToEdit(scholar);
+                                      setShowScholarForm(true);
                                     }}
-                                    title="Make Confidential"
-                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-purple-400 hover:bg-neutral-800 cursor-pointer"
+                                    title="Edit Scholar Profile"
+                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 cursor-pointer"
                                   >
-                                    <Shield className="w-3.5 h-3.5" />
+                                    <Edit2 className="w-3.5 h-3.5" />
                                   </button>
-                                )}
 
-                                {/* Set New Shift Semester */}
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setTargetScholarForReset(scholar.id);
-                                    setResetModalInitialAction('semester');
-                                    setShowArchiveResetModal(true);
-                                  }}
-                                  title={`Assign or rollover shift semester for ${scholar.name}`}
-                                  className="p-1.5 rounded-lg text-neutral-400 hover:text-cyan-400 hover:bg-neutral-800 cursor-pointer"
-                                >
-                                  <Calendar className="w-3.5 h-3.5" />
-                                </button>
-
-                                {/* Archive or Reset Scholar Duty Hours */}
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setTargetScholarForReset(scholar.id);
-                                    setResetModalInitialAction('archive');
-                                    setShowArchiveResetModal(true);
-                                  }}
-                                  title={`Archive or reset duty hours for ${scholar.name} to restart on a new duty hours cycle`}
-                                  className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 cursor-pointer"
-                                >
-                                  <Archive className="w-3.5 h-3.5" />
-                                </button>
-
-                                {/* Edit */}
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setScholarToEdit(scholar);
-                                    setShowScholarForm(true);
-                                  }}
-                                  title="Edit Scholar Profile"
-                                  className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 cursor-pointer"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5" />
-                                </button>
-
-                                {/* Delete */}
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setConfirmDeleteScholarId(scholar.id);
-                                  }}
-                                  title="Delete Scholar"
-                                  className="p-1.5 rounded-lg text-neutral-400 hover:text-red-400 hover:bg-neutral-800 cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
+                                  {/* Delete */}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setConfirmDeleteScholarId(scholar.id);
+                                    }}
+                                    title="Delete Scholar"
+                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-red-400 hover:bg-neutral-800 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="px-2 py-1 rounded-md bg-neutral-900 border border-neutral-800 text-[10px] font-mono text-neutral-400">
+                                  Deletion Disabled
+                                </span>
+                              )}
                             </div>
                             </div>
                           </div>
@@ -3635,98 +3883,102 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 )}
                               </button>
 
-                              {/* Hide / Unhide */}
-                              {scholar.hidden ? (
-                                <button
-                                  type="button"
-                                  onClick={() => handleUnhideScholar(scholar.id, scholar.name)}
-                                  title="Unhide Scholar"
-                                  className="p-1.5 rounded-lg text-purple-400 hover:text-purple-300 hover:bg-neutral-800 cursor-pointer"
-                                >
-                                  <Eye className="w-3.5 h-3.5" />
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => handleHideScholar(scholar.id, scholar.name)}
-                                  title="Temporarily Hide Scholar"
-                                  className="p-1.5 rounded-lg text-neutral-400 hover:text-purple-400 hover:bg-neutral-800 cursor-pointer"
-                                >
-                                  <EyeOff className="w-3.5 h-3.5" />
-                                </button>
+                              {isMaster && (
+                                <>
+                                  {/* Hide / Unhide */}
+                                  {scholar.hidden ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUnhideScholar(scholar.id, scholar.name)}
+                                      title="Unhide Scholar"
+                                      className="p-1.5 rounded-lg text-purple-400 hover:text-purple-300 hover:bg-neutral-800 cursor-pointer"
+                                    >
+                                      <Eye className="w-3.5 h-3.5" />
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleHideScholar(scholar.id, scholar.name)}
+                                      title="Temporarily Hide Scholar"
+                                      className="p-1.5 rounded-lg text-neutral-400 hover:text-purple-400 hover:bg-neutral-800 cursor-pointer"
+                                    >
+                                      <EyeOff className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+
+                                  {/* Archive / Unarchive Account */}
+                                  {scholar.archived ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setScholarToUnarchiveModal(scholar)}
+                                      title="Unarchive Scholar Account"
+                                      className="p-1.5 rounded-lg text-amber-400 hover:text-amber-300 hover:bg-neutral-800 cursor-pointer"
+                                    >
+                                      <ArchiveRestore className="w-3.5 h-3.5" />
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setScholarToArchiveModal(scholar)}
+                                      title="Archive Scholar Account (Deactivate QR scanning)"
+                                      className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 cursor-pointer"
+                                    >
+                                      <Archive className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+
+                                  {/* Set New Shift Semester */}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTargetScholarForReset(scholar.id);
+                                      setResetModalInitialAction('semester');
+                                      setShowArchiveResetModal(true);
+                                    }}
+                                    title={`Set or rollover shift semester for ${scholar.name}`}
+                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-cyan-400 hover:bg-neutral-800 cursor-pointer"
+                                  >
+                                    <Calendar className="w-3.5 h-3.5" />
+                                  </button>
+
+                                  {/* Archive or Reset Scholar Duty Hours */}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTargetScholarForReset(scholar.id);
+                                      setResetModalInitialAction('archive');
+                                      setShowArchiveResetModal(true);
+                                    }}
+                                    title={`Archive or reset duty hours for ${scholar.name} to restart on a new duty hours cycle`}
+                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-emerald-400 hover:bg-neutral-800 cursor-pointer"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                  </button>
+
+                                  {/* Edit */}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setScholarToEdit(scholar);
+                                      setShowScholarForm(true);
+                                    }}
+                                    title="Edit Scholar"
+                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 cursor-pointer"
+                                  >
+                                    <Edit2 className="w-3.5 h-3.5" />
+                                  </button>
+
+                                  {/* Delete */}
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteScholarId(scholar.id)}
+                                    title="Delete Scholar"
+                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-red-400 hover:bg-neutral-800 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
                               )}
-
-                              {/* Archive / Unarchive Account */}
-                              {scholar.archived ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setScholarToUnarchiveModal(scholar)}
-                                  title="Unarchive Scholar Account"
-                                  className="p-1.5 rounded-lg text-amber-400 hover:text-amber-300 hover:bg-neutral-800 cursor-pointer"
-                                >
-                                  <ArchiveRestore className="w-3.5 h-3.5" />
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setScholarToArchiveModal(scholar)}
-                                  title="Archive Scholar Account (Deactivate QR scanning)"
-                                  className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 cursor-pointer"
-                                >
-                                  <Archive className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-
-                              {/* Set New Shift Semester */}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setTargetScholarForReset(scholar.id);
-                                  setResetModalInitialAction('semester');
-                                  setShowArchiveResetModal(true);
-                                }}
-                                title={`Set or rollover shift semester for ${scholar.name}`}
-                                className="p-1.5 rounded-lg text-neutral-400 hover:text-cyan-400 hover:bg-neutral-800 cursor-pointer"
-                              >
-                                <Calendar className="w-3.5 h-3.5" />
-                              </button>
-
-                              {/* Archive or Reset Scholar Duty Hours */}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setTargetScholarForReset(scholar.id);
-                                  setResetModalInitialAction('archive');
-                                  setShowArchiveResetModal(true);
-                                }}
-                                title={`Archive or reset duty hours for ${scholar.name} to restart on a new duty hours cycle`}
-                                className="p-1.5 rounded-lg text-neutral-400 hover:text-emerald-400 hover:bg-neutral-800 cursor-pointer"
-                              >
-                                <RotateCcw className="w-3.5 h-3.5" />
-                              </button>
-
-                              {/* Edit */}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setScholarToEdit(scholar);
-                                  setShowScholarForm(true);
-                                }}
-                                title="Edit Scholar"
-                                className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 cursor-pointer"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                              </button>
-
-                              {/* Delete */}
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteScholarId(scholar.id)}
-                                title="Delete Scholar"
-                                className="p-1.5 rounded-lg text-neutral-400 hover:text-red-400 hover:bg-neutral-800 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
                             </div>
                           </td>
                         </tr>
@@ -3742,14 +3994,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         {/* ======================================================== */}
         {/* ADMIN SECURITY & ACCESS AUDIT LOGS TAB                  */}
         {/* ======================================================== */}
-        {activeTab === 'adminlogs' && (
+        {isMaster && activeTab === 'adminlogs' && (
           <AdminLogsView currentAdminUsername={currentAdminUser} />
         )}
 
         {/* ======================================================== */}
         {/* SYSTEM UPDATES & CHANGELOG TAB                          */}
         {/* ======================================================== */}
-        {activeTab === 'updates' && (
+        {isMaster && activeTab === 'updates' && (
           <SystemUpdatesView onNavigateToTab={(tab) => setActiveTab(tab)} />
         )}
       </main>
@@ -3757,9 +4009,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       {/* ======================================================== */}
       {/* MODALS                                                   */}
       {/* ======================================================== */}
-      {showScholarForm && (
+      {showScholarForm && (isMaster || !scholarToEdit) && (
         <ScholarFormModal
-          scholarToEdit={scholarToEdit}
+          scholarToEdit={isMaster ? scholarToEdit : null}
           onClose={() => {
             setShowScholarForm(false);
             setScholarToEdit(null);
@@ -3775,13 +4027,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             setShowQRModal(false);
             setSelectedScholarForQR(null);
           }}
-          onSimulateScan={(payload) => {
-            onSimulateScanFromAdmin(payload);
-          }}
+          onSimulateScan={
+            isMaster
+              ? (payload) => {
+                  onSimulateScanFromAdmin(payload);
+                }
+              : undefined
+          }
         />
       )}
 
-      {showManualLog && (
+      {isMaster && showManualLog && (
         <ManualLogModal
           scholars={scholars}
           onClose={() => setShowManualLog(false)}
@@ -3789,7 +4045,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         />
       )}
 
-      {editingLog && (
+      {isMaster && editingLog && (
         <EditLogModal
           log={editingLog}
           onClose={() => setEditingLog(null)}
@@ -3804,14 +4060,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         />
       )}
 
-      {showDutyGoalModal && (
+      {isMaster && showDutyGoalModal && (
         <DutyGoalModal
           onClose={() => setShowDutyGoalModal(false)}
           onGoalUpdated={(newGoal) => setCurrentDutyGoal(newGoal)}
         />
       )}
 
-      {showSystemSettingsModal && (
+      {isMaster && showSystemSettingsModal && (
         <SystemSettingsModal
           onClose={() => setShowSystemSettingsModal(false)}
           onSaved={() => {
@@ -3822,6 +4078,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
       {showCredentialsModal && (
         <AdminCredentialsModal
+          initialTab={credentialsModalInitialTab}
           onClose={() => setShowCredentialsModal(false)}
           onSuccessNotice={(msg) => {
             setRosterActionNotice(msg);
@@ -3831,7 +4088,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       )}
 
       {/* Account Archive Confirmation Modal */}
-      {scholarToArchiveModal && (
+      {isMaster && scholarToArchiveModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
           <RunningNeonCard
             variant="purple"
@@ -3908,7 +4165,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       )}
 
       {/* Account Unarchive Confirmation Modal */}
-      {scholarToUnarchiveModal && (
+      {isMaster && scholarToUnarchiveModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
           <RunningNeonCard
             variant="purple"
@@ -3979,7 +4236,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       )}
 
       {/* Account Permanent Deletion Confirmation Modal */}
-      {confirmDeleteScholarId && (() => {
+      {isMaster && confirmDeleteScholarId && (() => {
         const scholarToDelete = scholars.find((s) => s.id === confirmDeleteScholarId);
         if (!scholarToDelete) return null;
         return (
@@ -4061,8 +4318,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         );
       })()}
 
-      {/* Archive or Reset Duty Hours & Semester Modal */}
-      {showArchiveResetModal && (
+      {/* Archive or Reset Duty Hours & Semester Modal (Master Admin Only) */}
+      {isMaster && showArchiveResetModal && (
         <ResetArchivedHoursModal
           scholars={scholars}
           initialScholarId={targetScholarForReset}
@@ -4084,8 +4341,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         />
       )}
 
-      {/* Archived Duty Hours Repository Modal (Per Person) */}
-      {showArchivedRepositoryModal && (
+      {/* Archived Duty Hours Repository Modal (Master Admin Only) */}
+      {isMaster && showArchivedRepositoryModal && (
         <ArchivedHoursRepositoryModal
           scholars={scholars}
           onClose={() => setShowArchivedRepositoryModal(false)}
@@ -4107,8 +4364,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         />
       )}
 
-      {/* Daily Time Record (DTR) Test Template Export Modal */}
-      {showDTRTemplateModal && (
+      {/* Daily Time Record (DTR) Test Template Export Modal (Master Admin Only) */}
+      {isMaster && showDTRTemplateModal && (
         <DTRTestTemplateModal
           scholars={scholars}
           onClose={() => setShowDTRTemplateModal(false)}

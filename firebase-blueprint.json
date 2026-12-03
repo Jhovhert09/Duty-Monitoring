@@ -368,6 +368,92 @@
         }
       },
       "required": ["id", "timestamp", "adminUsername", "action", "status"]
+    },
+    "AdminAccessAccount": {
+      "title": "AdminAccessAccount",
+      "description": "Delegated account access credentials created by the Master Admin without altering Master Admin login credentials.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique access account document ID",
+          "maxLength": 64
+        },
+        "username": {
+          "type": "string",
+          "description": "Unique login username for this access account",
+          "maxLength": 64
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Full display name of the assigned personnel",
+          "maxLength": 128
+        },
+        "role": {
+          "type": "string",
+          "enum": ["Co-Admin", "Duty Officer", "Staff Monitor"],
+          "description": "Assigned access role label"
+        },
+        "department": {
+          "type": "string",
+          "description": "Optional office, unit, or desk assignment",
+          "maxLength": 128
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional administrative notes for this access account",
+          "maxLength": 512
+        },
+        "passwordHash": {
+          "type": "string",
+          "description": "Cryptographic salted SHA-256 hash of account password",
+          "maxLength": 256
+        },
+        "salt": {
+          "type": "string",
+          "description": "128-bit cryptographic salt",
+          "maxLength": 64
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this access account is currently enabled for sign-in"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp when created",
+          "maxLength": 64
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Master Admin username that issued this account",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp when last modified",
+          "maxLength": 64
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Username that last modified this record",
+          "maxLength": 64
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "description": "ISO timestamp of most recent sign-in",
+          "maxLength": 64
+        },
+        "failedAttempts": {
+          "type": "number",
+          "description": "Per-account failed login attempt counter"
+        },
+        "lockoutUntil": {
+          "type": "string",
+          "description": "ISO timestamp of per-account temporary cooldown lockout",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "username", "displayName", "role", "passwordHash", "salt", "active", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -400,6 +486,12 @@
         "$ref": "#/entities/AdminLog"
       },
       "description": "Collection of all audited administrative actions with device specs and geolocation."
+    },
+    "/admin_access_accounts/{accountId}": {
+      "schema": {
+        "$ref": "#/entities/AdminAccessAccount"
+      },
+      "description": "Delegated account access credentials isolated from Master Admin login credentials."
     }
   }
 }

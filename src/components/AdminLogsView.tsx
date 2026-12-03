@@ -125,7 +125,13 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
         if (actionCategory === 'auth') {
           if (!log.action.includes('LOGIN') && log.action !== 'LOGOUT') return false;
         } else if (actionCategory === 'credentials') {
-          if (log.action !== 'CREDENTIALS_CHANGED' && log.action !== 'SECURITY_LOCKOUT_TRIGGERED') return false;
+          if (
+            log.action !== 'CREDENTIALS_CHANGED' &&
+            log.action !== 'SECURITY_LOCKOUT_TRIGGERED' &&
+            !log.action.startsWith('ACCESS_ACCOUNT_')
+          ) {
+            return false;
+          }
         } else if (actionCategory === 'scholar') {
           if (!log.action.startsWith('SCHOLAR_') && !log.action.startsWith('ATTENDANCE_LOG_')) return false;
         } else if (actionCategory === 'settings') {
@@ -182,8 +188,9 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
     let color = 'bg-emerald-950/60 text-emerald-300 border-emerald-500/40';
     if (status === 'FAILED') color = 'bg-red-950/60 text-red-300 border-red-500/40';
     else if (status === 'WARNING') color = 'bg-amber-950/60 text-amber-300 border-amber-500/40';
-    else if (action === 'CREDENTIALS_CHANGED') color = 'bg-purple-950/60 text-purple-300 border-purple-500/40';
-    else if (action.startsWith('SCHOLAR_')) color = 'bg-cyan-950/60 text-cyan-300 border-cyan-500/40';
+    else if (action === 'CREDENTIALS_CHANGED' || action.startsWith('ACCESS_ACCOUNT_')) {
+      color = 'bg-purple-950/60 text-purple-300 border-purple-500/40';
+    } else if (action.startsWith('SCHOLAR_')) color = 'bg-cyan-950/60 text-cyan-300 border-cyan-500/40';
 
     return (
       <span className={`px-2 py-0.5 rounded-md border text-[10px] font-mono font-bold uppercase tracking-wider ${color}`}>

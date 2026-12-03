@@ -3,6 +3,7 @@ import { X, UserPlus, Upload, Trash2, Camera, User, Check, Sparkles, ChevronDown
 import { rosterService } from '../services/rosterService';
 import { settingsService } from '../services/settingsService';
 import { adminLogService } from '../services/adminLogService';
+import { adminAuthService } from '../services/adminAuthService';
 import { Scholar, AffiliationType } from '../types';
 import { AcademicYearSemesterInput } from './AcademicYearSemesterInput';
 
@@ -13,6 +14,7 @@ interface ScholarFormModalProps {
 }
 
 export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdit, onClose, onSaved }) => {
+  const isMaster = adminAuthService.isMasterAdmin();
   const dynamicPrograms = settingsService.getPrograms();
   const dynamicSemesters = settingsService.getSemesters();
   const defaultSystemSemester = settingsService.getSettings().semesterTitle || 'AY 2026-2027 1st Semester';
@@ -131,6 +133,10 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
       const finalSemester = dutySemester.trim() || defaultSystemSemester;
 
       if (scholarToEdit) {
+        if (!adminAuthService.isMasterAdmin()) {
+          setError('Only the Master Admin can modify existing scholar accounts.');
+          return;
+        }
         const isArchived = accountStatus === 'archived';
         const isHidden = accountStatus === 'hidden';
         await rosterService.updateScholar(scholarToEdit.id, {
@@ -185,6 +191,10 @@ export const ScholarFormModal: React.FC<ScholarFormModalProps> = ({ scholarToEdi
       setError(err instanceof Error ? err.message : 'Failed to save scholar to centralized database.');
     }
   };
+
+  if (scholarToEdit && !isMaster) {
+    return null;
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm">

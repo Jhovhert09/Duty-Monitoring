@@ -39,6 +39,7 @@ import {
 import { pdfReportService } from '../services/pdfReportService';
 import { collectAllSemesterOptions, compareSemesters, settingsService } from '../services/settingsService';
 import { adminLogService } from '../services/adminLogService';
+import { adminAuthService } from '../services/adminAuthService';
 import { maskStudentId } from '../utils/privacyHelper';
 import { AttendanceLog, ExportMetadata, Scholar, ScholarDutySummary } from '../types';
 import { DutyGoalModal } from './DutyGoalModal';
@@ -52,13 +53,16 @@ interface DutyHoursReportProps {
   scholars: Scholar[];
   logs?: AttendanceLog[];
   privacyShield?: boolean;
+  restrictedExportOnly?: boolean;
 }
 
 export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
   scholars,
   logs = [],
   privacyShield = false,
+  restrictedExportOnly = false,
 }) => {
+  const isRestricted = restrictedExportOnly || !adminAuthService.isMasterAdmin();
   const [viewMode, setViewMode] = useState<'table' | 'graphs'>('table');
   const [period, setPeriod] = useState<'all' | 'this-month' | 'this-week' | 'today' | 'custom'>('this-month');
   const [customStart, setCustomStart] = useState('');
@@ -102,6 +106,19 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
     });
     return () => unsub();
   }, []);
+
+  // Enforce scoped export-only mode for delegated access credentials
+  useEffect(() => {
+    if (isRestricted) {
+      setViewMode('table');
+      setShowGoalModal(false);
+      setShowArchiveResetModal(false);
+      setShowArchivedRepositoryModal(false);
+      setShowDTRTemplateModal(false);
+      setIncludeArchivedHours(false);
+      setIncludeHidden(false);
+    }
+  }, [isRestricted]);
 
   // Compute duty hours summaries from attendanceService
   const allSummaries = attendanceService.getDutyHoursSummary(
@@ -311,76 +328,84 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
         <div className="min-w-0">
           <h2 className="text-base font-bold text-neutral-100 font-mono uppercase tracking-wide flex items-center gap-2">
             <Clock className="w-4 h-4 text-emerald-400" />
-            Duty Hours Summary &amp; Clearance Report
+            {isRestricted
+              ? 'Export Total Duty Hours Report'
+              : 'Duty Hours Summary & Clearance Report'}
           </h2>
           <p className="text-xs text-neutral-400 font-mono">
-            Accrued duty hours and completed shift statistics per scholar profile
+            {isRestricted
+              ? 'Total accrued duty hours per scholar with official PDF, ZIP, and CSV exports'
+              : 'Accrued duty hours and completed shift statistics per scholar profile'}
           </p>
         </div>
 
         <div className="flex items-center gap-2 print:hidden flex-wrap">
-          {/* View Mode Toggle: Table View vs Graph Analytics */}
-          <div className="flex items-center p-1 rounded-xl bg-neutral-950 border border-neutral-800 text-xs font-mono shrink-0">
-            <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-                viewMode === 'table'
-                  ? 'bg-neutral-800 text-white font-semibold shadow-sm'
-                  : 'text-neutral-400 hover:text-white'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Table</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('graphs')}
-              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-                viewMode === 'graphs'
-                  ? 'bg-emerald-600 text-white font-semibold shadow-sm'
-                  : 'text-neutral-400 hover:text-white'
-              }`}
-            >
-              <BarChart3 className="w-3.5 h-3.5" />
-              <span>Graph Analytics</span>
-            </button>
-          </div>
+          {!isRestricted && (
+            <>
+              {/* View Mode Toggle: Table View vs Graph Analytics */}
+              <div className="flex items-center p-1 rounded-xl bg-neutral-950 border border-neutral-800 text-xs font-mono shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                    viewMode === 'table'
+                      ? 'bg-neutral-800 text-white font-semibold shadow-sm'
+                      : 'text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Table</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('graphs')}
+                  className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                    viewMode === 'graphs'
+                      ? 'bg-emerald-600 text-white font-semibold shadow-sm'
+                      : 'text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>Graph Analytics</span>
+                </button>
+              </div>
 
-          {/* Admin can adjust / set Duty Goal button */}
-          <button
-            type="button"
-            onClick={() => setShowGoalModal(true)}
-            className="px-3.5 py-2 rounded-xl bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-500/30 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
-          >
-            <Target className="w-3.5 h-3.5 text-blue-400" />
-            Adjust Duty Goal ({targetGoalHours}h)
-          </button>
+              {/* Admin can adjust / set Duty Goal button */}
+              <button
+                type="button"
+                onClick={() => setShowGoalModal(true)}
+                className="px-3.5 py-2 rounded-xl bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-500/30 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
+              >
+                <Target className="w-3.5 h-3.5 text-blue-400" />
+                Adjust Duty Goal ({targetGoalHours}h)
+              </button>
 
-          {/* Admin: Archive or Reset Duty Hours to Restart New Hours Cycle */}
-          <button
-            type="button"
-            onClick={() => {
-              setTargetScholarForReset(null);
-              setShowArchiveResetModal(true);
-            }}
-            className="px-3.5 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
-            title="Archive or reset existing duty hours to start a fresh duty hours cycle for all scholars or an individual student"
-          >
-            <Archive className="w-3.5 h-3.5 text-amber-400" />
-            <span>Archive / Reset Duty Hours</span>
-          </button>
+              {/* Admin: Archive or Reset Duty Hours to Restart New Hours Cycle */}
+              <button
+                type="button"
+                onClick={() => {
+                  setTargetScholarForReset(null);
+                  setShowArchiveResetModal(true);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
+                title="Archive or reset existing duty hours to start a fresh duty hours cycle for all scholars or an individual student"
+              >
+                <Archive className="w-3.5 h-3.5 text-amber-400" />
+                <span>Archive / Reset Duty Hours</span>
+              </button>
 
-          {/* Admin: View All Archived Hours Per Person (Start Date, Last Date, Shift History) */}
-          <button
-            type="button"
-            onClick={() => setShowArchivedRepositoryModal(true)}
-            className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-amber-300 hover:text-amber-200 border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
-            title="View all archived hours per person with first start date and last date of duty"
-          >
-            <Clock className="w-3.5 h-3.5 text-amber-400" />
-            <span>View Archived Hours</span>
-          </button>
+              {/* Admin: View All Archived Hours Per Person (Start Date, Last Date, Shift History) */}
+              <button
+                type="button"
+                onClick={() => setShowArchivedRepositoryModal(true)}
+                className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-amber-300 hover:text-amber-200 border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
+                title="View all archived hours per person with first start date and last date of duty"
+              >
+                <Clock className="w-3.5 h-3.5 text-amber-400" />
+                <span>View Archived Hours</span>
+              </button>
+            </>
+          )}
 
           {/* Primary Action: Export Organized PDF Report */}
           <button
@@ -393,16 +418,17 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
             Export Official Report (PDF)
           </button>
 
-          {/* Export Daily Time Record (DTR) Test Template */}
-          <button
-            type="button"
-            onClick={() => setShowDTRTemplateModal(true)}
-            className="px-3.5 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
-            title="Configure and export a Daily Time Record (DTR) test template in PDF or CSV format"
-          >
-            <ClipboardList className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Export DTR Test Template</span>
-          </button>
+          {!isRestricted && (
+            <button
+              type="button"
+              onClick={() => setShowDTRTemplateModal(true)}
+              className="px-3.5 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
+              title="Configure and export a Daily Time Record (DTR) test template in PDF or CSV format"
+            >
+              <ClipboardList className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Export DTR Test Template</span>
+            </button>
+          )}
 
           {/* 1-Click Export All Shift Breakdowns as Individual per-name PDFs in ZIP */}
           <button
@@ -450,7 +476,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
         </div>
       </div>
 
-      {viewMode === 'graphs' ? (
+      {!isRestricted && viewMode === 'graphs' ? (
         <VisualAnalyticsReport
           scholars={displayScholars}
           logs={logs}
@@ -517,15 +543,17 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                   <Award className="w-3.5 h-3.5 text-purple-400" />
                   Met Duty Goal ({targetGoalHours}h)
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setShowGoalModal(true)}
-                  className="px-2 py-0.5 rounded-lg bg-purple-500/20 hover:bg-purple-500/40 text-purple-300 text-[10px] font-mono font-semibold flex items-center gap-1 cursor-pointer transition-colors"
-                  title="Click to adjust duty goal"
-                >
-                  <Target className="w-3 h-3 text-purple-400" />
-                  Adjust
-                </button>
+                {!isRestricted && (
+                  <button
+                    type="button"
+                    onClick={() => setShowGoalModal(true)}
+                    className="px-2 py-0.5 rounded-lg bg-purple-500/20 hover:bg-purple-500/40 text-purple-300 text-[10px] font-mono font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                    title="Click to adjust duty goal"
+                  >
+                    <Target className="w-3 h-3 text-purple-400" />
+                    Adjust
+                  </button>
+                )}
               </div>
               <span className="text-2xl font-bold font-mono text-purple-300 mt-2">
                 {scholarsMetTarget} / {displayScholars.length}
@@ -635,13 +663,15 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
             <Target className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span>Goal:</span>
             <span className="font-bold font-mono text-emerald-400">{targetGoalHours}h</span>
-            <button
-              type="button"
-              onClick={() => setShowGoalModal(true)}
-              className="ml-1 text-[11px] text-blue-400 hover:text-blue-300 font-mono font-semibold underline cursor-pointer"
-            >
-              Adjust
-            </button>
+            {!isRestricted && (
+              <button
+                type="button"
+                onClick={() => setShowGoalModal(true)}
+                className="ml-1 text-[11px] text-blue-400 hover:text-blue-300 font-mono font-semibold underline cursor-pointer"
+              >
+                Adjust
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-1 text-xs font-mono">
@@ -690,35 +720,39 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
             </select>
           </div>
 
-          {/* Toggle between Active-only duty hours and Archived duty hours */}
-          <button
-            type="button"
-            onClick={() => setIncludeArchivedHours((prev) => !prev)}
-            className={`px-2.5 py-1.5 rounded-xl text-xs font-mono transition-colors cursor-pointer flex items-center gap-1.5 ${
-              includeArchivedHours
-                ? 'bg-amber-600 text-neutral-950 font-bold shadow-sm'
-                : 'bg-neutral-950 text-neutral-400 hover:text-amber-300 border border-neutral-800'
-            }`}
-            title={includeArchivedHours ? 'Currently showing all active + archived duty hours' : 'Showing only current active duty cycle (click to include past archived duty hours)'}
-          >
-            <Archive className="w-3.5 h-3.5 text-amber-400" />
-            <span>{includeArchivedHours ? 'Include Archived: ON' : 'Archived: OFF'}</span>
-          </button>
+          {!isRestricted && (
+            <>
+              {/* Toggle between Active-only duty hours and Archived duty hours */}
+              <button
+                type="button"
+                onClick={() => setIncludeArchivedHours((prev) => !prev)}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-mono transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  includeArchivedHours
+                    ? 'bg-amber-600 text-neutral-950 font-bold shadow-sm'
+                    : 'bg-neutral-950 text-neutral-400 hover:text-amber-300 border border-neutral-800'
+                }`}
+                title={includeArchivedHours ? 'Currently showing all active + archived duty hours' : 'Showing only current active duty cycle (click to include past archived duty hours)'}
+              >
+                <Archive className="w-3.5 h-3.5 text-amber-400" />
+                <span>{includeArchivedHours ? 'Include Archived: ON' : 'Archived: OFF'}</span>
+              </button>
 
-          {hiddenCount > 0 && (
-            <button
-              type="button"
-              onClick={() => setIncludeHidden((prev) => !prev)}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-mono transition-colors cursor-pointer flex items-center gap-1.5 ${
-                includeHidden
-                  ? 'bg-purple-600 text-white font-semibold'
-                  : 'bg-neutral-950 text-neutral-400 hover:text-purple-300 border border-neutral-800'
-              }`}
-              title={includeHidden ? 'Click to exclude hidden accounts' : 'Click to include hidden accounts in report'}
-            >
-              {includeHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-purple-400" />}
-              <span>{includeHidden ? `Showing Hidden (${hiddenCount})` : `Include Hidden (${hiddenCount})`}</span>
-            </button>
+              {hiddenCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setIncludeHidden((prev) => !prev)}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-mono transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    includeHidden
+                      ? 'bg-purple-600 text-white font-semibold'
+                      : 'bg-neutral-950 text-neutral-400 hover:text-purple-300 border border-neutral-800'
+                  }`}
+                  title={includeHidden ? 'Click to exclude hidden accounts' : 'Click to include hidden accounts in report'}
+                >
+                  {includeHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-purple-400" />}
+                  <span>{includeHidden ? `Showing Hidden (${hiddenCount})` : `Include Hidden (${hiddenCount})`}</span>
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -947,14 +981,18 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                             <span className={metGoal ? 'text-emerald-400 font-bold' : 'text-neutral-400'}>
                               {percentOfGoal}% {metGoal ? '✓ Cleared' : ''}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => setShowGoalModal(true)}
-                              className="text-neutral-400 hover:text-blue-400 cursor-pointer transition-colors"
-                              title="Click to adjust duty goal"
-                            >
-                              Goal: {scholarGoal}h
-                            </button>
+                            {isRestricted ? (
+                              <span className="text-neutral-400">Goal: {scholarGoal}h</span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setShowGoalModal(true)}
+                                className="text-neutral-400 hover:text-blue-400 cursor-pointer transition-colors"
+                                title="Click to adjust duty goal"
+                              >
+                                Goal: {scholarGoal}h
+                              </button>
+                            )}
                           </div>
                           <div className="w-full h-1.5 bg-neutral-800 rounded-full overflow-hidden print:bg-neutral-200">
                             <div
@@ -1001,19 +1039,21 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                             <span className="hidden lg:inline text-[10px]">PDF</span>
                           </button>
 
-                          {/* Per-scholar Archive/Reset button */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setTargetScholarForReset(summary.scholarId);
-                              setShowArchiveResetModal(true);
-                            }}
-                            title={`Archive or reset duty hours for ${summary.name}`}
-                            className="p-1.5 rounded-lg bg-neutral-800 hover:bg-amber-950/60 text-neutral-400 hover:text-amber-300 border border-neutral-700/80 hover:border-amber-500/40 transition-colors cursor-pointer"
-                          >
-                            <Archive className="w-3.5 h-3.5 text-amber-400" />
-                          </button>
+                          {/* Per-scholar Archive/Reset button (Master Admin Only) */}
+                          {!isRestricted && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setTargetScholarForReset(summary.scholarId);
+                                setShowArchiveResetModal(true);
+                              }}
+                              title={`Archive or reset duty hours for ${summary.name}`}
+                              className="p-1.5 rounded-lg bg-neutral-800 hover:bg-amber-950/60 text-neutral-400 hover:text-amber-300 border border-neutral-700/80 hover:border-amber-500/40 transition-colors cursor-pointer"
+                            >
+                              <Archive className="w-3.5 h-3.5 text-amber-400" />
+                            </button>
+                          )}
 
                           <button
                             type="button"
@@ -1115,13 +1155,15 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
               <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-neutral-400">Clearance Goal:</span>
-                  <button
-                    type="button"
-                    onClick={() => setShowGoalModal(true)}
-                    className="text-[10px] text-blue-400 hover:text-blue-300 underline font-semibold cursor-pointer"
-                  >
-                    Adjust
-                  </button>
+                  {!isRestricted && (
+                    <button
+                      type="button"
+                      onClick={() => setShowGoalModal(true)}
+                      className="text-[10px] text-blue-400 hover:text-blue-300 underline font-semibold cursor-pointer"
+                    >
+                      Adjust
+                    </button>
+                  )}
                 </div>
                 <div className="flex items-baseline gap-1 mt-0.5">
                   <span className="text-lg font-bold text-blue-400">
@@ -1223,18 +1265,20 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                   Download Scholar DTR (PDF)
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTargetScholarForReset(selectedScholarSummary.scholarId);
-                    setShowArchiveResetModal(true);
-                  }}
-                  className="px-3 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                  title="Archive or reset this scholar's duty hours to start a fresh cycle"
-                >
-                  <Archive className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Archive/Reset Hours</span>
-                </button>
+                {!isRestricted && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTargetScholarForReset(selectedScholarSummary.scholarId);
+                      setShowArchiveResetModal(true);
+                    }}
+                    className="px-3 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    title="Archive or reset this scholar's duty hours to start a fresh cycle"
+                  >
+                    <Archive className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Archive/Reset Hours</span>
+                  </button>
+                )}
               </div>
 
               <button
@@ -1250,9 +1294,9 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
       )}
 
       {/* ======================================================== */}
-      {/* ADJUST DUTY GOAL MODAL                                  */}
+      {/* ADJUST DUTY GOAL MODAL (Master Admin Only)              */}
       {/* ======================================================== */}
-      {showGoalModal && (
+      {!isRestricted && showGoalModal && (
         <DutyGoalModal
           onClose={() => setShowGoalModal(false)}
           onGoalUpdated={(newGoal) => setTargetGoalHours(newGoal)}
@@ -1260,9 +1304,9 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
       )}
 
       {/* ======================================================== */}
-      {/* ARCHIVE / RESET DUTY HOURS MODAL                        */}
+      {/* ARCHIVE / RESET DUTY HOURS MODAL (Master Admin Only)    */}
       {/* ======================================================== */}
-      {showArchiveResetModal && (
+      {!isRestricted && showArchiveResetModal && (
         <ResetArchivedHoursModal
           scholars={scholars}
           initialScholarId={targetScholarForReset}
@@ -1281,9 +1325,9 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
       )}
 
       {/* ======================================================== */}
-      {/* ARCHIVED HOURS REPOSITORY MODAL (PER PERSON VIEW)       */}
+      {/* ARCHIVED HOURS REPOSITORY MODAL (Master Admin Only)     */}
       {/* ======================================================== */}
-      {showArchivedRepositoryModal && (
+      {!isRestricted && showArchivedRepositoryModal && (
         <ArchivedHoursRepositoryModal
           scholars={scholars}
           onClose={() => setShowArchivedRepositoryModal(false)}
@@ -1298,9 +1342,9 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
       )}
 
       {/* ======================================================== */}
-      {/* EXPORT DTR TEST TEMPLATE MODAL                           */}
+      {/* EXPORT DTR TEST TEMPLATE MODAL (Master Admin Only)      */}
       {/* ======================================================== */}
-      {showDTRTemplateModal && (
+      {!isRestricted && showDTRTemplateModal && (
         <DTRTestTemplateModal
           scholars={scholars}
           onClose={() => setShowDTRTemplateModal(false)}

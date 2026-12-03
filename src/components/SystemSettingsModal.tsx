@@ -15,6 +15,8 @@ import {
   FileText,
   KeyRound,
   Lock,
+  Users,
+  UserPlus,
 } from 'lucide-react';
 import {
   settingsService,
@@ -48,6 +50,7 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
     'goals' | 'signatories' | 'lunch' | 'catalog' | 'branding' | 'security'
   >('goals');
   const [showCredentialsChildModal, setShowCredentialsChildModal] = useState(false);
+  const [credentialsChildTab, setCredentialsChildTab] = useState<'accounts' | 'master'>('accounts');
 
   // Duty Goals & Semester
   const [semesterTitle, setSemesterTitle] = useState(
@@ -928,20 +931,25 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
                 <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 flex flex-col justify-between">
                   <div>
                     <div className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">
-                      Active Admin Username
+                      Active Session Account
                     </div>
-                    <div className="mt-1 text-lg font-bold text-white font-mono flex items-center gap-2">
+                    <div className="mt-1 text-lg font-bold text-white font-mono flex items-center gap-2 flex-wrap">
                       <KeyRound className="w-4 h-4 text-emerald-400" />
                       <span>{adminAuthService.getCurrentUsername()}</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-bold">
+                        {adminAuthService.getCurrentAccountRole()}
+                      </span>
                     </div>
                     <p className="text-[11px] text-neutral-400 mt-2">
-                      Used to authenticate into the administrative management console.
+                      Master Admin Login: <code className="text-neutral-200 font-bold">{adminAuthService.getMasterUsername()}</code> (strictly isolated from delegated access accounts).
                     </p>
                   </div>
 
                   <div className="mt-4 pt-3 border-t border-neutral-850 flex items-center justify-between text-xs">
-                    <span className="text-neutral-400">Lockout Protection:</span>
-                    <span className="text-emerald-400 font-bold">5 Attempts / 30s</span>
+                    <span className="text-neutral-400">Issued Access Accounts:</span>
+                    <span className="text-cyan-400 font-bold">
+                      {adminAuthService.getAccessAccounts().filter((a) => a.active).length} Active / {adminAuthService.getAccessAccounts().length} Total
+                    </span>
                   </div>
                 </div>
 
@@ -955,34 +963,61 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
                       <span>Salted SHA-256 + 128-bit Salt</span>
                     </div>
                     <p className="text-[11px] text-neutral-400 mt-2">
-                      Passwords are never transmitted or stored in plaintext. Cloud Firestore stores only the cryptographic hash and salt.
+                      Passwords are never transmitted or stored in plaintext. Creating or editing delegated access accounts never modifies Master Admin credentials.
                     </p>
                   </div>
 
                   <div className="mt-4 pt-3 border-t border-neutral-850 flex items-center justify-between text-xs">
-                    <span className="text-neutral-400">Confidential Accounts:</span>
-                    <span className="text-cyan-400 font-bold">PII Shield Active</span>
+                    <span className="text-neutral-400">Lockout Protection:</span>
+                    <span className="text-emerald-400 font-bold">5 Attempts / Account</span>
                   </div>
                 </div>
+              </div>
+
+              {/* Create & Manage Account Access Credentials */}
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-cyan-950/30 to-neutral-950 border border-cyan-500/25 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-sm font-bold text-white font-mono flex items-center gap-2">
+                    <Users className="w-4 h-4 text-cyan-400" />
+                    Account Access Credentials (Multi-Account)
+                  </h4>
+                  <p className="text-xs text-neutral-400 mt-0.5">
+                    Create, enable/disable, or reset separate portal credentials (restricted to Attendance Logs, Exporting Total Duty Hours, and adding Scholar Roster entries without delete permissions) without affecting Master Admin login.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCredentialsChildTab('accounts');
+                    setShowCredentialsChildModal(true);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs font-mono flex items-center gap-2 transition-all cursor-pointer shadow-lg whitespace-nowrap"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>{adminAuthService.isMasterAdmin() ? 'Manage Access Accounts' : 'My Access Password'}</span>
+                </button>
               </div>
 
               <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-950/30 to-neutral-950 border border-emerald-500/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div>
                   <h4 className="text-sm font-bold text-white font-mono flex items-center gap-2">
                     <KeyRound className="w-4 h-4 text-emerald-400" />
-                    Change Admin Username &amp; Password
+                    Change Master Admin Username &amp; Password
                   </h4>
                   <p className="text-xs text-neutral-400 mt-0.5">
-                    Verify your current password, generate a secure password, and immediately synchronize credentials.
+                    Update primary Master Admin credentials independently from delegated access accounts.
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowCredentialsChildModal(true)}
+                  onClick={() => {
+                    setCredentialsChildTab('master');
+                    setShowCredentialsChildModal(true);
+                  }}
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs font-mono flex items-center gap-2 transition-all cursor-pointer shadow-lg whitespace-nowrap"
                 >
                   <Lock className="w-3.5 h-3.5" />
-                  <span>Update Credentials</span>
+                  <span>Master Admin Login</span>
                 </button>
               </div>
             </div>
@@ -1024,6 +1059,7 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
 
       {showCredentialsChildModal && (
         <AdminCredentialsModal
+          initialTab={credentialsChildTab}
           onClose={() => setShowCredentialsChildModal(false)}
         />
       )}
