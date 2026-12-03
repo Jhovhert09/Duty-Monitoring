@@ -5,20 +5,46 @@ import {
   onSnapshot,
   setDoc,
 } from 'firebase/firestore';
-import { cleanObjectForFirestore, db } from '../firebase';
+import {
+  cleanObjectForFirestore,
+  db,
+  isFirestoreQuotaError,
+  isFirestoreQuotaExceeded,
+  markFirestoreQuotaExceeded,
+} from '../firebase';
 import { SystemRelease, SystemUpdateItem } from '../types';
 
 const COLLECTION_NAME = 'system_updates';
 const LOCAL_STORAGE_KEY = 'osc_system_updates_cache_v1';
 const DISMISSED_BUILTINS_KEY = 'osc_dismissed_builtin_updates_v1';
 const BUILTIN_REV_KEY = 'osc_system_updates_builtin_rev';
-const CURRENT_BUILTIN_REV = 17;
+const CURRENT_BUILTIN_REV = 18;
 const DEPRECATED_BUILTIN_IDS = new Set([
   'upd-direct-nfc-card-registry',
   'upd-nfc-reader-timekeeping',
 ]);
 
 export const INITIAL_SYSTEM_ITEMS: SystemUpdateItem[] = [
+  {
+    id: 'upd-qr-scan-attendance-sync-fix',
+    title: 'QR Scan Attendance Log Sync & Archive Isolation Fix',
+    category: 'bugfix',
+    date: 'December 2, 2026',
+    version: 'v3.0',
+    summary:
+      'Fixed an issue where scanned QR codes could fail to appear in Attendance Logs due to Firestore snapshot race overwrites, active/archived log merging, stale scanner closures, and UTC date filter drift.',
+    details: [
+      'Pending Mutation Guard & Retry Queue: Freshly scanned QR Time In / Time Out records are protected against incoming Firestore onSnapshot overwrites until server-confirmed, with automatic retry and instant cross-tab synchronization.',
+      'Active vs. Archived Log Isolation: Separated active and archived records during shift standardization so archived logs on the same day can never absorb or hide new QR scans, and consolidated shifts persist cleanly before duplicate cleanup.',
+      'Scanner Camera Ref Synchronization: Fixed stale closures in the live QR camera callback, file upload cleanup, and error recovery timeouts.',
+      'Local Timezone Date Filtering: Standardized Yesterday and Past 7 Days filter boundaries to use local calendar dates instead of UTC.',
+    ],
+    affectedAreas: [
+      'Attendance Service (/src/services/attendanceService.ts)',
+      'QR Scanner Station (/src/components/ScannerStation.tsx)',
+      'Admin Portal Logs View (/src/components/AdminPortal.tsx)',
+    ],
+  },
   {
     id: 'upd-superadmin-exported-shifts-counter',
     title: 'Superadmin Total Exported Shifts Tracker (From Start + Archived DTR Baseline)',
@@ -772,7 +798,7 @@ class UpdatesService {
             this.saveToCache(this.items);
             this.notify();
 
-            if (itemsToSyncToCloud.length > 0) {
+            if (itemsToSyncToCloud.length > 0 && !isFirestoreQuotaExceeded()) {
               this.syncBuiltInItemsToFirestore(itemsToSyncToCloud)
                 .then(() => {
                   if (refreshBuiltIns) this.markBuiltInRevSynced();
@@ -781,13 +807,16 @@ class UpdatesService {
             } else if (refreshBuiltIns) {
               this.markBuiltInRevSynced();
             }
-          } else {
+          } else if (!isFirestoreQuotaExceeded()) {
             this.syncBuiltInItemsToFirestore(INITIAL_SYSTEM_ITEMS)
               .then(() => this.markBuiltInRevSynced())
               .catch((err) => console.warn('Updates seed deferred:', err));
           }
         },
         (err) => {
+          if (isFirestoreQuotaError(err)) {
+            markFirestoreQuotaExceeded();
+          }
           console.warn('Firestore updates listener failed, continuing with cache:', err);
         }
       );
@@ -797,12 +826,18 @@ class UpdatesService {
   }
 
   private async syncBuiltInItemsToFirestore(itemsToSync: SystemUpdateItem[]): Promise<void> {
+    if (isFirestoreQuotaExceeded()) return;
     for (const item of itemsToSync) {
+      if (isFirestoreQuotaExceeded()) break;
       try {
         const docRef = doc(db, COLLECTION_NAME, item.id);
         const clean = cleanObjectForFirestore(item);
         await setDoc(docRef, clean, { merge: true });
       } catch (e) {
+        if (isFirestoreQuotaError(e)) {
+          markFirestoreQuotaExceeded();
+          break;
+        }
         console.warn('Failed to sync update item:', item.id, e);
       }
     }

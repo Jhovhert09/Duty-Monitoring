@@ -5,7 +5,7 @@ import {
   onSnapshot,
   setDoc,
 } from 'firebase/firestore';
-import { cleanObjectForFirestore, db } from '../firebase';
+import { cleanObjectForFirestore, db, isFirestoreQuotaError, markFirestoreQuotaExceeded } from '../firebase';
 import {
   AccessAccountRole,
   AdminAccessAccount,
@@ -197,6 +197,9 @@ class AdminAuthService {
           this.isInitialized = true;
         },
         (error) => {
+          if (isFirestoreQuotaError(error)) {
+            markFirestoreQuotaExceeded();
+          }
           console.warn('AdminAuthService Firestore listener notice:', error);
           this.isInitialized = true;
         }
@@ -243,6 +246,9 @@ class AdminAuthService {
           this.notifyAccessAccountListeners();
         },
         (error) => {
+          if (isFirestoreQuotaError(error)) {
+            markFirestoreQuotaExceeded();
+          }
           console.warn('AdminAuthService access accounts listener notice:', error);
         }
       );

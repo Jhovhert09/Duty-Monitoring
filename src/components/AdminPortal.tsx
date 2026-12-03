@@ -397,6 +397,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     };
   }, [isAuthenticated, filter]);
 
+  useEffect(() => {
+    if (isAuthenticated && activeTab === 'logs') {
+      setLogs(attendanceService.filterLogs(filter));
+      setOnDutyScholars(attendanceService.getScholarsCurrentlyOnDuty());
+    }
+  }, [isAuthenticated, activeTab, filter]);
+
   const handleTestSyncPing = async () => {
     setIsPinging(true);
     try {
@@ -1938,9 +1945,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             </td>
                             <td className="py-3 px-4 font-semibold text-neutral-100 whitespace-nowrap">
                               <div className="flex items-center gap-2.5">
-                                {log.photoUrl ? (
+                                {(log.photoUrl || scholarObj?.photoUrl) ? (
                                   <img
-                                    src={log.photoUrl}
+                                    src={log.photoUrl || scholarObj?.photoUrl}
                                     alt={log.scholarName}
                                     className="w-7 h-7 rounded-full object-cover shrink-0 border border-neutral-700"
                                   />

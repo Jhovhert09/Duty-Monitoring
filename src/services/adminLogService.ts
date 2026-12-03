@@ -10,7 +10,7 @@ import {
   deleteDoc,
   writeBatch,
 } from 'firebase/firestore';
-import { db, cleanObjectForFirestore } from '../firebase';
+import { db, cleanObjectForFirestore, isFirestoreQuotaError, isFirestoreQuotaExceeded, markFirestoreQuotaExceeded } from '../firebase';
 import { AdminActionType, AdminLog, AdminLogDevice, AdminLogLocation } from '../types';
 import { detectDeviceDetails, detectLocationDetails } from './deviceLocationService';
 import { adminAuthService } from './adminAuthService';
@@ -94,6 +94,9 @@ class AdminLogService {
           this.isInitialized = true;
         },
         (error) => {
+          if (isFirestoreQuotaError(error)) {
+            markFirestoreQuotaExceeded();
+          }
           console.warn('AdminLogService Firestore listener notice:', error);
           if (this.logs.length === 0) {
             this.seedInitialLogs();
@@ -171,13 +174,17 @@ class AdminLogService {
     this.notifyListeners();
 
     // Persist to Firestore in background
+    if (isFirestoreQuotaExceeded()) return;
     try {
       for (const item of initial) {
+        if (isFirestoreQuotaExceeded()) break;
         const clean = cleanObjectForFirestore(item);
         await setDoc(doc(db, COLLECTION_NAME, item.id), clean);
       }
     } catch (e) {
-      // ignore
+      if (isFirestoreQuotaError(e)) {
+        markFirestoreQuotaExceeded();
+      }
     }
   }
 

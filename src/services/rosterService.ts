@@ -10,7 +10,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { cleanObjectForFirestore, db } from '../firebase';
+import { cleanObjectForFirestore, db, isFirestoreQuotaError, markFirestoreQuotaExceeded } from '../firebase';
 import { Scholar } from '../types';
 
 const COLLECTION_NAME = 'scholars';
@@ -189,6 +189,9 @@ class RosterService {
           this.notifyListeners();
         },
         (error) => {
+          if (isFirestoreQuotaError(error)) {
+            markFirestoreQuotaExceeded();
+          }
           console.warn('Firestore onSnapshot roster listener warning:', error);
           if (this.scholars.length === 0) {
             this.scholars = [...DEFAULT_SCHOLARS];

@@ -1,5 +1,5 @@
 import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { db } from '../firebase';
+import { db, isFirestoreQuotaError, markFirestoreQuotaExceeded } from '../firebase';
 
 export interface SyncPing {
   id: string;
@@ -34,21 +34,30 @@ class SyncService {
     if (typeof window === 'undefined') return;
     try {
       const colRef = collection(db, COLLECTION_NAME);
-      this.unsubscribe = onSnapshot(colRef, (snapshot) => {
-        snapshot.docChanges().forEach((change) => {
-          if (change.type === 'added' || change.type === 'modified') {
-            const data = change.doc.data() as SyncPing;
-            this.lastPing = data;
-            this.listeners.forEach((listener) => {
-              try {
-                listener(data);
-              } catch (err) {
-                console.error('Error in sync listener:', err);
-              }
-            });
+      this.unsubscribe = onSnapshot(
+        colRef,
+        (snapshot) => {
+          snapshot.docChanges().forEach((change) => {
+            if (change.type === 'added' || change.type === 'modified') {
+              const data = change.doc.data() as SyncPing;
+              this.lastPing = data;
+              this.listeners.forEach((listener) => {
+                try {
+                  listener(data);
+                } catch (err) {
+                  console.error('Error in sync listener:', err);
+                }
+              });
+            }
+          });
+        },
+        (error) => {
+          if (isFirestoreQuotaError(error)) {
+            markFirestoreQuotaExceeded();
           }
-        });
-      });
+          console.warn('SyncService Firestore listener warning:', error);
+        }
+      );
     } catch (err) {
       console.warn('SyncService listener fallback:', err);
     }

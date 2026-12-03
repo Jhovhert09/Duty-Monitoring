@@ -1,5 +1,5 @@
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { cleanObjectForFirestore, db } from '../firebase';
+import { cleanObjectForFirestore, db, isFirestoreQuotaError, markFirestoreQuotaExceeded } from '../firebase';
 import {
   AffiliationType,
   DutyGoalSettings,
@@ -333,6 +333,9 @@ class SettingsService {
           }
         },
         (err) => {
+          if (isFirestoreQuotaError(err)) {
+            markFirestoreQuotaExceeded();
+          }
           console.warn('Duty settings Firestore listener failed, using local cache:', err);
         }
       );

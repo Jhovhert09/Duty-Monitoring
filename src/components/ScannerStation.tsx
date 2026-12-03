@@ -70,7 +70,6 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
   const [activeAlert, setActiveAlert] = useState<ScanResult | null>(null);
   const [alertError, setAlertError] = useState<string | null>(null);
   const [countdown, setCountdown] = useState<number>(3);
-  const [isProcessing, setIsProcessing] = useState<boolean>(false);
 
   // Test Simulator Drawer
   const [showTestDrawer, setShowTestDrawer] = useState<boolean>(false);
@@ -89,6 +88,8 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
   const html5QrCodeRef = useRef<Html5Qrcode | null>(null);
   const lastScannedCodeRef = useRef<string>('');
   const lastScanTimestampRef = useRef<number>(0);
+  const isProcessingRef = useRef<boolean>(false);
+  const handleDecodedCodeRef = useRef<(decodedText: string) => void>(() => {});
   const alertTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const countdownIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -139,12 +140,27 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
     const handleCustomScan = (e: Event) => {
       const customEvent = e as CustomEvent<string>;
       if (customEvent.detail) {
-        handleDecodedCode(customEvent.detail);
+        handleDecodedCodeRef.current(customEvent.detail);
       }
     };
     window.addEventListener('osc-scan-trigger', handleCustomScan);
     return () => window.removeEventListener('osc-scan-trigger', handleCustomScan);
   }, []);
+
+  const dismissAlert = () => {
+    setActiveAlert(null);
+    setAlertError(null);
+    isProcessingRef.current = false;
+    lastScanTimestampRef.current = 0;
+    if (alertTimeoutRef.current) {
+      clearTimeout(alertTimeoutRef.current);
+      alertTimeoutRef.current = null;
+    }
+    if (countdownIntervalRef.current) {
+      clearInterval(countdownIntervalRef.current);
+      countdownIntervalRef.current = null;
+    }
+  };
 
   // Central Scan Processing Logic
   const handleDecodedCode = async (decodedText: string) => {
@@ -154,7 +170,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
 
     // Debounce: prevent same code multiple rapid triggers within 2.8 seconds
     if (
-      isProcessing ||
+      isProcessingRef.current ||
       (trimmedCode === lastScannedCodeRef.current && now - lastScanTimestampRef.current < 2800) ||
       now - lastScanTimestampRef.current < 1200
     ) {
@@ -163,7 +179,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
 
     lastScannedCodeRef.current = trimmedCode;
     lastScanTimestampRef.current = now;
-    setIsProcessing(true);
+    isProcessingRef.current = true;
 
     try {
       const result = await attendanceService.processScan(trimmedCode, 'QR_SCAN');
@@ -224,18 +240,28 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
     } catch (err) {
       console.error('Error during duty scan:', err);
       if (soundEnabled) audioService.playErrorTone();
-      setAlertError('System notice: Attendance logged locally. Please hold QR code steady.');
-      setIsProcessing(false);
+      isProcessingRef.current = false;
+      setActiveAlert(null);
+      setAlertError('System notice: Unable to process QR scan. Please try scanning again.');
+      setCountdown(3);
+      if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
+      countdownIntervalRef.current = setInterval(() => {
+        setCountdown((prev) => {
+          if (prev <= 1) {
+            if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+      if (alertTimeoutRef.current) clearTimeout(alertTimeoutRef.current);
+      alertTimeoutRef.current = setTimeout(() => {
+        dismissAlert();
+      }, 3000);
     }
   };
 
-  const dismissAlert = () => {
-    setActiveAlert(null);
-    setAlertError(null);
-    setIsProcessing(false);
-    if (alertTimeoutRef.current) clearTimeout(alertTimeoutRef.current);
-    if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
-  };
+  handleDecodedCodeRef.current = handleDecodedCode;
 
   // Start Camera
   const startCamera = async (cameraIdToUse?: string, newFacingMode?: 'environment' | 'user') => {
@@ -283,7 +309,7 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
         cameraConfig,
         config,
         (decodedText) => {
-          handleDecodedCode(decodedText);
+          handleDecodedCodeRef.current(decodedText);
         },
         () => {
           // Scan frame without QR - normal
@@ -355,16 +381,22 @@ export const ScannerStation: React.FC<ScannerStationProps> = ({ onOpenAdmin }) =
     const file = e.target.files?.[0];
     if (!file) return;
 
+    const html5QrCode = new Html5Qrcode('qr-file-reader-temp');
     try {
-      const html5QrCode = new Html5Qrcode('qr-file-reader-temp');
       const decoded = await html5QrCode.scanFile(file, true);
-      handleDecodedCode(decoded);
+      handleDecodedCodeRef.current(decoded);
     } catch {
       if (soundEnabled) audioService.playErrorTone();
       setAlertError('No readable QR code found in uploaded image. Please ensure code is clear and in focus.');
       setCountdown(3);
       if (alertTimeoutRef.current) clearTimeout(alertTimeoutRef.current);
       alertTimeoutRef.current = setTimeout(() => dismissAlert(), 3200);
+    } finally {
+      try {
+        await html5QrCode.clear();
+      } catch {
+        // ignore clear notice
+      }
     }
     if (fileInputRef.current) fileInputRef.current.value = '';
   };

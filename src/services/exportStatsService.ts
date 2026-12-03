@@ -1,5 +1,13 @@
 import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { cleanObjectForFirestore, db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  cleanObjectForFirestore,
+  db,
+  handleFirestoreError,
+  isFirestoreQuotaError,
+  isFirestoreQuotaExceeded,
+  markFirestoreQuotaExceeded,
+  OperationType,
+} from '../firebase';
 import {
   ScholarArchivedBatch,
   ScholarArchivedDutySummary,
@@ -171,6 +179,9 @@ class ExportStatsService {
           void this.syncHistoricalArchivedDtrs({ includeRecent: false });
         },
         (error) => {
+          if (isFirestoreQuotaError(error)) {
+            markFirestoreQuotaExceeded();
+          }
           console.warn('ExportStatsService Firestore listener warning:', error);
           void this.syncHistoricalArchivedDtrs({ includeRecent: false });
         }
@@ -278,8 +289,9 @@ class ExportStatsService {
     }
 
     // Persist to Firestore once initial snapshot is loaded (or on explicit manual sync)
-    if (this.hasLoadedFirestoreSnapshot || includeRecent) {
+    if ((this.hasLoadedFirestoreSnapshot || includeRecent) && !isFirestoreQuotaExceeded()) {
       for (const record of toAdd) {
+        if (isFirestoreQuotaExceeded()) break;
         if (this.pendingArchiveSeedIds.has(record.id)) continue;
         this.pendingArchiveSeedIds.add(record.id);
         try {
@@ -287,6 +299,10 @@ class ExportStatsService {
           await setDoc(doc(db, COLLECTION_NAME, record.id), payload);
         } catch (err) {
           this.pendingArchiveSeedIds.delete(record.id);
+          if (isFirestoreQuotaError(err)) {
+            markFirestoreQuotaExceeded();
+            break;
+          }
           console.warn('Archived DTR baseline Firestore sync notice:', err);
         }
       }
