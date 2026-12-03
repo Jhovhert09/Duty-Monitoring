@@ -2,15 +2,17 @@ import {
   collection,
   deleteDoc,
   doc,
-  onSnapshot,
+  getDoc,
+  getDocs,
   setDoc,
 } from 'firebase/firestore';
-import { cleanObjectForFirestore, db, isFirestoreQuotaError, markFirestoreQuotaExceeded } from '../firebase';
+import { cleanObjectForFirestore, db, isQuotaExceededError } from '../firebase';
 import {
   AccessAccountRole,
   AdminAccessAccount,
   AdminCredentials,
 } from '../types';
+import { syncService } from './syncService';
 
 const COLLECTION_NAME = 'system_settings';
 const DOC_ID = 'admin_credentials';
@@ -99,17 +101,26 @@ class AdminAuthService {
 
   private listeners: ((creds: AdminCredentials) => void)[] = [];
   private accessAccountListeners: ((accounts: AdminAccessAccount[]) => void)[] = [];
-  private unsubscribeFirestore: (() => void) | null = null;
-  private unsubscribeAccountsFirestore: (() => void) | null = null;
-  private isInitialized = false;
+  private initialSyncPromise: Promise<void>;
+  private isRefreshing = false;
 
   constructor() {
     this.loadFromCache();
     this.loadAccessAccountsFromCache();
-    this.initDefaultHash().then(() => {
-      this.initFirestoreListener();
-      this.initAccessAccountsFirestoreListener();
-    });
+    this.initialSyncPromise = this.initDefaultHash().then(() => this.refreshFromFirestore());
+
+    if (typeof window !== 'undefined') {
+      syncService.onAreaRefresh('admin_auth', () => this.refreshFromFirestore());
+      window.addEventListener('storage', (e) => {
+        if (e.key === LOCAL_STORAGE_KEY && e.newValue) {
+          this.loadFromCache();
+          this.notifyListeners();
+        } else if (e.key === ACCESS_ACCOUNTS_LOCAL_KEY && e.newValue) {
+          this.loadAccessAccountsFromCache();
+          this.notifyAccessAccountListeners();
+        }
+      });
+    }
   }
 
   private async initDefaultHash() {
@@ -168,92 +179,88 @@ class AdminAuthService {
     }
   }
 
-  private initFirestoreListener() {
+  public async refreshFromFirestore(): Promise<void> {
+    if (typeof window === 'undefined' || this.isRefreshing) return;
+    this.isRefreshing = true;
     try {
-      const docRef = doc(db, COLLECTION_NAME, DOC_ID);
-      this.unsubscribeFirestore = onSnapshot(
-        docRef,
-        async (docSnap) => {
-          if (docSnap.exists()) {
-            const data = docSnap.data() as Partial<AdminCredentials>;
-            if (data.username && data.passwordHash && data.salt) {
-              this.credentials = {
-                username: data.username,
-                passwordHash: data.passwordHash,
-                salt: data.salt,
-                updatedAt: data.updatedAt || new Date().toISOString(),
-                updatedBy: data.updatedBy || 'Admin',
-                failedAttempts: data.failedAttempts || 0,
-                lockoutUntil: data.lockoutUntil || null,
-              };
-              this.saveToCache();
-              this.notifyListeners();
-            }
-          } else {
-            // First time - write default Master Admin credentials to Firestore
-            await this.initDefaultHash();
-            await setDoc(docRef, cleanObjectForFirestore(this.credentials));
-          }
-          this.isInitialized = true;
-        },
-        (error) => {
-          if (isFirestoreQuotaError(error)) {
-            markFirestoreQuotaExceeded();
-          }
-          console.warn('AdminAuthService Firestore listener notice:', error);
-          this.isInitialized = true;
-        }
-      );
-    } catch (err) {
-      console.warn('AdminAuthService Firestore init notice:', err);
-      this.isInitialized = true;
+      await Promise.all([
+        this.fetchMasterCredentialsFromFirestore(),
+        this.fetchAccessAccountsFromFirestore(),
+      ]);
+    } finally {
+      this.isRefreshing = false;
     }
   }
 
-  private initAccessAccountsFirestoreListener() {
+  private async fetchMasterCredentialsFromFirestore() {
+    try {
+      const docRef = doc(db, COLLECTION_NAME, DOC_ID);
+      const docSnap = await getDoc(docRef);
+      if (docSnap.exists()) {
+        const data = docSnap.data() as Partial<AdminCredentials>;
+        if (data.username && data.passwordHash && data.salt) {
+          this.credentials = {
+            username: data.username,
+            passwordHash: data.passwordHash,
+            salt: data.salt,
+            updatedAt: data.updatedAt || new Date().toISOString(),
+            updatedBy: data.updatedBy || 'Admin',
+            failedAttempts: data.failedAttempts || 0,
+            lockoutUntil: data.lockoutUntil || null,
+          };
+          this.saveToCache();
+          this.notifyListeners();
+        }
+      } else {
+        await this.initDefaultHash();
+        await setDoc(docRef, cleanObjectForFirestore(this.credentials));
+      }
+    } catch (err) {
+      if (!isQuotaExceededError(err)) {
+        console.warn('AdminAuthService fetch notice (using local cache):', err);
+      }
+    }
+  }
+
+  private async fetchAccessAccountsFromFirestore() {
     try {
       const colRef = collection(db, ACCESS_ACCOUNTS_COLLECTION);
-      this.unsubscribeAccountsFirestore = onSnapshot(
-        colRef,
-        (snapshot) => {
-          const fetched: AdminAccessAccount[] = [];
-          snapshot.forEach((docSnap) => {
-            const data = docSnap.data() as Partial<AdminAccessAccount>;
-            if (data && data.username && data.passwordHash && data.salt) {
-              fetched.push({
-                id: docSnap.id,
-                username: data.username,
-                displayName: data.displayName || data.username,
-                role: (data.role as AccessAccountRole) || 'Staff Monitor',
-                department: data.department || '',
-                notes: data.notes || '',
-                passwordHash: data.passwordHash,
-                salt: data.salt,
-                active: data.active !== false,
-                createdAt: data.createdAt || new Date().toISOString(),
-                createdBy: data.createdBy || this.credentials.username,
-                updatedAt: data.updatedAt || new Date().toISOString(),
-                updatedBy: data.updatedBy || this.credentials.username,
-                lastLoginAt: data.lastLoginAt || null,
-                failedAttempts: data.failedAttempts || 0,
-                lockoutUntil: data.lockoutUntil || null,
-              });
-            }
+      const snapshot = await getDocs(colRef);
+      if (snapshot.empty && snapshot.metadata.fromCache && this.accessAccounts.length > 0) {
+        return;
+      }
+      const fetched: AdminAccessAccount[] = [];
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() as Partial<AdminAccessAccount>;
+        if (data && data.username && data.passwordHash && data.salt) {
+          fetched.push({
+            id: docSnap.id,
+            username: data.username,
+            displayName: data.displayName || data.username,
+            role: (data.role as AccessAccountRole) || 'Staff Monitor',
+            department: data.department || '',
+            notes: data.notes || '',
+            passwordHash: data.passwordHash,
+            salt: data.salt,
+            active: data.active !== false,
+            createdAt: data.createdAt || new Date().toISOString(),
+            createdBy: data.createdBy || this.credentials.username,
+            updatedAt: data.updatedAt || new Date().toISOString(),
+            updatedBy: data.updatedBy || this.credentials.username,
+            lastLoginAt: data.lastLoginAt || null,
+            failedAttempts: data.failedAttempts || 0,
+            lockoutUntil: data.lockoutUntil || null,
           });
-          fetched.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-          this.accessAccounts = fetched;
-          this.saveAccessAccountsToCache();
-          this.notifyAccessAccountListeners();
-        },
-        (error) => {
-          if (isFirestoreQuotaError(error)) {
-            markFirestoreQuotaExceeded();
-          }
-          console.warn('AdminAuthService access accounts listener notice:', error);
         }
-      );
+      });
+      fetched.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      this.accessAccounts = fetched;
+      this.saveAccessAccountsToCache();
+      this.notifyAccessAccountListeners();
     } catch (err) {
-      console.warn('AdminAuthService access accounts init notice:', err);
+      if (!isQuotaExceededError(err)) {
+        console.warn('AdminAuthService access accounts fetch notice:', err);
+      }
     }
   }
 
@@ -455,6 +462,12 @@ class AdminAuthService {
     if (!trimmedUser || !passwordInput) {
       return { success: false, error: 'Please enter both username and password.' };
     }
+
+    // Wait for initial Firestore credentials & access accounts fetch on cold browser start
+    await Promise.race([
+      this.initialSyncPromise,
+      new Promise<void>((resolve) => setTimeout(resolve, 3000)),
+    ]);
 
     // 1. Master Admin Login Path (completely isolated from access accounts)
     if (this.matchesMasterUsername(lowerUser)) {
@@ -932,6 +945,7 @@ class AdminAuthService {
 
     try {
       await deleteDoc(doc(db, ACCESS_ACCOUNTS_COLLECTION, id));
+      syncService.notifyRemoteChange('admin_auth', `Deleted access account ${id}`);
     } catch (err) {
       console.warn('Failed to delete access account from Firestore:', err);
       return { success: false, error: 'Failed to delete access account from cloud database.' };
@@ -945,6 +959,7 @@ class AdminAuthService {
       const docRef = doc(db, COLLECTION_NAME, DOC_ID);
       const cleaned = cleanObjectForFirestore(this.credentials);
       await setDoc(docRef, cleaned);
+      syncService.notifyRemoteChange('admin_auth', 'Updated admin credentials');
     } catch (err) {
       console.warn('Failed to persist admin credentials to Firestore:', err);
     }
@@ -955,6 +970,7 @@ class AdminAuthService {
       const docRef = doc(db, ACCESS_ACCOUNTS_COLLECTION, account.id);
       const cleaned = cleanObjectForFirestore(account);
       await setDoc(docRef, cleaned);
+      syncService.notifyRemoteChange('admin_auth', `Updated access account ${account.username}`);
     } catch (err) {
       console.warn('Failed to persist admin access account to Firestore:', err);
     }

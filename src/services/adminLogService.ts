@@ -3,17 +3,16 @@ import {
   doc,
   getDocs,
   limit,
-  onSnapshot,
   orderBy,
   query,
   setDoc,
-  deleteDoc,
   writeBatch,
 } from 'firebase/firestore';
-import { db, cleanObjectForFirestore, isFirestoreQuotaError, isFirestoreQuotaExceeded, markFirestoreQuotaExceeded } from '../firebase';
+import { db, cleanObjectForFirestore, isQuotaExceededError } from '../firebase';
 import { AdminActionType, AdminLog, AdminLogDevice, AdminLogLocation } from '../types';
 import { detectDeviceDetails, detectLocationDetails } from './deviceLocationService';
 import { adminAuthService } from './adminAuthService';
+import { syncService } from './syncService';
 
 const COLLECTION_NAME = 'admin_logs';
 const LOCAL_STORAGE_KEY = 'osc_admin_audit_logs_v1';
@@ -37,12 +36,22 @@ function formatLogTime(date: Date): { formattedDate: string; formattedTime: stri
 class AdminLogService {
   private logs: AdminLog[] = [];
   private listeners: ((logs: AdminLog[]) => void)[] = [];
-  private unsubscribeFirestore: (() => void) | null = null;
   private isInitialized = false;
+  private isRefreshing = false;
 
   constructor() {
     this.loadFromCache();
-    this.initFirestoreListener();
+    void this.refreshFromFirestore();
+
+    if (typeof window !== 'undefined') {
+      syncService.onAreaRefresh('admin_logs', () => this.refreshFromFirestore());
+      window.addEventListener('storage', (e) => {
+        if (e.key === LOCAL_STORAGE_KEY && e.newValue) {
+          this.loadFromCache();
+          this.notifyListeners();
+        }
+      });
+    }
   }
 
   private loadFromCache() {
@@ -67,49 +76,45 @@ class AdminLogService {
     }
   }
 
-  private initFirestoreListener() {
+  public async refreshFromFirestore(): Promise<void> {
+    if (typeof window === 'undefined' || this.isRefreshing) return;
+    this.isRefreshing = true;
+
     try {
       const logsRef = collection(db, COLLECTION_NAME);
       const q = query(logsRef, orderBy('timestamp', 'desc'), limit(150));
 
-      this.unsubscribeFirestore = onSnapshot(
-        q,
-        (snapshot) => {
-          if (!snapshot.empty) {
-            const fetched: AdminLog[] = [];
-            snapshot.forEach((docSnap) => {
-              const data = docSnap.data() as AdminLog;
-              fetched.push({
-                ...data,
-                id: docSnap.id,
-              });
-            });
-            this.logs = fetched;
-            this.saveToCache();
-            this.notifyListeners();
-          } else if (this.logs.length === 0) {
-            // Seed initial baseline admin audit logs
-            this.seedInitialLogs();
-          }
-          this.isInitialized = true;
-        },
-        (error) => {
-          if (isFirestoreQuotaError(error)) {
-            markFirestoreQuotaExceeded();
-          }
-          console.warn('AdminLogService Firestore listener notice:', error);
-          if (this.logs.length === 0) {
-            this.seedInitialLogs();
-          }
-          this.isInitialized = true;
-        }
-      );
-    } catch (err) {
-      console.warn('AdminLogService Firestore init error:', err);
-      if (this.logs.length === 0) {
-        this.seedInitialLogs();
+      const snapshot = await getDocs(q);
+      if (!snapshot.empty) {
+        const fetched: AdminLog[] = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as AdminLog;
+          fetched.push({
+            ...data,
+            id: docSnap.id,
+          });
+        });
+        this.logs = fetched;
+        this.saveToCache();
+        this.notifyListeners();
+      } else if (!snapshot.metadata.fromCache && this.isInitialized) {
+        this.logs = [];
+        this.saveToCache();
+        this.notifyListeners();
+      } else if (this.logs.length === 0) {
+        await this.seedInitialLogs();
       }
       this.isInitialized = true;
+    } catch (err) {
+      if (!isQuotaExceededError(err)) {
+        console.warn('AdminLogService fetch notice (using local cache):', err);
+      }
+      if (this.logs.length === 0 && !this.isInitialized) {
+        await this.seedInitialLogs();
+      }
+      this.isInitialized = true;
+    } finally {
+      this.isRefreshing = false;
     }
   }
 
@@ -174,17 +179,13 @@ class AdminLogService {
     this.notifyListeners();
 
     // Persist to Firestore in background
-    if (isFirestoreQuotaExceeded()) return;
     try {
       for (const item of initial) {
-        if (isFirestoreQuotaExceeded()) break;
         const clean = cleanObjectForFirestore(item);
         await setDoc(doc(db, COLLECTION_NAME, item.id), clean);
       }
     } catch (e) {
-      if (isFirestoreQuotaError(e)) {
-        markFirestoreQuotaExceeded();
-      }
+      // ignore
     }
   }
 
@@ -254,6 +255,7 @@ class AdminLogService {
     try {
       const cleanData = cleanObjectForFirestore(newLog);
       await setDoc(doc(db, COLLECTION_NAME, logId), cleanData);
+      syncService.notifyRemoteChange('admin_logs', `Recorded admin log ${newLog.action}`);
     } catch (err) {
       console.warn('Failed to sync admin log to Cloud Firestore:', err);
     }
@@ -275,6 +277,7 @@ class AdminLogService {
       const batch = writeBatch(db);
       snap.forEach((d) => batch.delete(d.ref));
       await batch.commit();
+      syncService.notifyRemoteChange('admin_logs', 'Cleared admin logs');
     } catch (err) {
       console.error('Error clearing admin logs:', err);
       this.logs = prev;

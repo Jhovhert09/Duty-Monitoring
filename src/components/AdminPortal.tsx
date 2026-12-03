@@ -308,7 +308,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       return;
     }
     const unsub = exportStatsService.subscribe((records) => {
-      setExportedShiftsTotal(exportStatsService.computeSummary(records).totalExportedShifts);
+      setExportedShiftsTotal(exportStatsService.computeSummary(records).totalExportedDtrs);
     });
     return () => unsub();
   }, [isAuthenticated, isMaster]);
@@ -1306,7 +1306,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       >
                         <span className="flex items-center gap-2.5">
                           <Layers className="w-3.5 h-3.5 text-purple-400 shrink-0" />
-                          <span>Total Exported Shifts</span>
+                          <span>Total Exported DTR</span>
                         </span>
                         <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-purple-950/70 border border-purple-500/40 text-purple-200 tabular-nums">
                           {exportedShiftsTotal.toLocaleString()}
@@ -1480,10 +1480,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   type="button"
                   onClick={() => setShowExportedShiftsModal(true)}
                   className="px-3.5 py-2 rounded-xl bg-purple-950/60 hover:bg-purple-900/70 text-purple-200 hover:text-white border border-purple-500/40 text-xs font-mono flex items-center gap-2 transition-colors cursor-pointer shadow-sm"
-                  title="Superadmin Only: View total exported shifts cumulative from the start and full export ledger"
+                  title="Superadmin Only: View total exported DTRs cumulative from the start and full DTR export ledger"
                 >
                   <Layers className="w-3.5 h-3.5 text-purple-400" />
-                  <span>Total Exported Shifts:</span>
+                  <span>Total Exported DTR:</span>
                   <span className="px-1.5 py-0.5 rounded-md bg-purple-900/80 border border-purple-400/40 font-bold text-white tabular-nums">
                     {exportedShiftsTotal.toLocaleString()}
                   </span>

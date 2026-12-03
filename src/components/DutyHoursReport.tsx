@@ -118,7 +118,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
       return;
     }
     const unsub = exportStatsService.subscribe((records) => {
-      setTotalExportedShifts(exportStatsService.computeSummary(records).totalExportedShifts);
+      setTotalExportedShifts(exportStatsService.computeSummary(records).totalExportedDtrs);
     });
     return () => unsub();
   }, [isRestricted]);
@@ -488,15 +488,15 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                 <span>View Archived Hours</span>
               </button>
 
-              {/* Superadmin Only: View All-Time Total Exported Shifts From Start */}
+              {/* Superadmin Only: View All-Time Total Exported DTRs From Start */}
               <button
                 type="button"
                 onClick={() => setShowExportedShiftsModal(true)}
                 className="px-3.5 py-2 rounded-xl bg-purple-600/20 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
-                title="Superadmin Only: View cumulative total of exported shifts from the start and full export ledger"
+                title="Superadmin Only: View cumulative total of exported DTRs from the start and full DTR export ledger"
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-purple-400" />
-                <span>Exported Shifts (From Start):</span>
+                <span>Total Exported DTR:</span>
                 <span className="px-1.5 py-0.5 rounded-md bg-purple-950/80 border border-purple-400/40 text-purple-200 font-bold tabular-nums">
                   {totalExportedShifts.toLocaleString()}
                 </span>

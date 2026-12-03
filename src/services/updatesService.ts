@@ -2,23 +2,18 @@ import {
   collection,
   deleteDoc,
   doc,
-  onSnapshot,
+  getDocs,
   setDoc,
 } from 'firebase/firestore';
-import {
-  cleanObjectForFirestore,
-  db,
-  isFirestoreQuotaError,
-  isFirestoreQuotaExceeded,
-  markFirestoreQuotaExceeded,
-} from '../firebase';
+import { cleanObjectForFirestore, db, isQuotaExceededError } from '../firebase';
 import { SystemRelease, SystemUpdateItem } from '../types';
+import { syncService } from './syncService';
 
 const COLLECTION_NAME = 'system_updates';
 const LOCAL_STORAGE_KEY = 'osc_system_updates_cache_v1';
 const DISMISSED_BUILTINS_KEY = 'osc_dismissed_builtin_updates_v1';
 const BUILTIN_REV_KEY = 'osc_system_updates_builtin_rev';
-const CURRENT_BUILTIN_REV = 18;
+const CURRENT_BUILTIN_REV = 13;
 const DEPRECATED_BUILTIN_IDS = new Set([
   'upd-direct-nfc-card-registry',
   'upd-nfc-reader-timekeeping',
@@ -26,63 +21,22 @@ const DEPRECATED_BUILTIN_IDS = new Set([
 
 export const INITIAL_SYSTEM_ITEMS: SystemUpdateItem[] = [
   {
-    id: 'upd-qr-scan-attendance-sync-fix',
-    title: 'QR Scan Attendance Log Sync & Archive Isolation Fix',
-    category: 'bugfix',
-    date: 'December 2, 2026',
-    version: 'v3.0',
-    summary:
-      'Fixed an issue where scanned QR codes could fail to appear in Attendance Logs due to Firestore snapshot race overwrites, active/archived log merging, stale scanner closures, and UTC date filter drift.',
-    details: [
-      'Pending Mutation Guard & Retry Queue: Freshly scanned QR Time In / Time Out records are protected against incoming Firestore onSnapshot overwrites until server-confirmed, with automatic retry and instant cross-tab synchronization.',
-      'Active vs. Archived Log Isolation: Separated active and archived records during shift standardization so archived logs on the same day can never absorb or hide new QR scans, and consolidated shifts persist cleanly before duplicate cleanup.',
-      'Scanner Camera Ref Synchronization: Fixed stale closures in the live QR camera callback, file upload cleanup, and error recovery timeouts.',
-      'Local Timezone Date Filtering: Standardized Yesterday and Past 7 Days filter boundaries to use local calendar dates instead of UTC.',
-    ],
-    affectedAreas: [
-      'Attendance Service (/src/services/attendanceService.ts)',
-      'QR Scanner Station (/src/components/ScannerStation.tsx)',
-      'Admin Portal Logs View (/src/components/AdminPortal.tsx)',
-    ],
-  },
-  {
-    id: 'upd-superadmin-exported-shifts-counter',
-    title: 'Superadmin Total Exported Shifts Tracker (From Start + Archived DTR Baseline)',
-    category: 'feature',
-    date: 'December 2, 2026',
-    version: 'v3.0',
-    summary:
-      'Added a persistent Cloud Firestore ledger tracking every shift exported across PDF, CSV, ZIP, DTR, Archived Repository, and Attendance Logs from the start, automatically initialized from historical Archived DTR records.',
-    details: [
-      'Historical Archived DTR Baseline: Automatically populates previous DTR export records from existing Archived Duty Hours batches so cumulative shift totals reflect prior archived terms from the start, with on-demand Sync Archived DTRs support.',
-      'Cumulative Shift Counter From Start: Tracks exact exported shift counts across Duty Hours Summaries, Individual/Bulk DTR PDFs & ZIPs, Attendance Logs, Archived DTRs, and DTR Templates in an immutable append-only Cloud Firestore ledger.',
-      'Superadmin-Only Visibility: Accessible exclusively to the Master Admin from the Cloud Sync bar, More Tools menu, Duty Hours Report header, and Admin Audit Logs, showing breakdowns between Superadmin and Delegated Access Account exports.',
-      'Exportable Audit Ledger: Includes search, format/role filters, and a Superadmin-only Export Ledger CSV option for institutional reporting.',
-    ],
-    affectedAreas: [
-      'Export Statistics Service & Schema (/src/services/exportStatsService.ts, /src/types/index.ts)',
-      'Superadmin Exported Shifts Modal (/src/components/ExportedShiftsModal.tsx)',
-      'Reports, Portals & Audit Views (/src/components/AdminPortal.tsx, /src/components/DutyHoursReport.tsx, /src/components/AdminLogsView.tsx, /src/components/ArchivedHoursRepositoryModal.tsx, /src/components/DTRTestTemplateModal.tsx)',
-      'Firestore Blueprint & Security Rules (/firebase-blueprint.json, /firestore.rules)',
-    ],
-  },
-  {
     id: 'upd-isolated-access-accounts',
-    title: 'Scoped Account Access Credentials (Logs, Duty Hours Export & Add Scholar)',
+    title: 'Isolated Account Access Credentials (Multi-Account Login Without Affecting Master Admin)',
     category: 'feature',
     date: 'December 2, 2026',
     version: 'v3.0',
     summary:
-      'Master Administrators can create, manage, enable/disable, reset passwords for, and delete separate Account Access Credentials without affecting Master Admin login credentials. Delegated access accounts are scoped to Attendance Logs, Exporting Total Duty Hours, and adding new Scholar Roster entries (with deletion protected).',
+      'Master Administrators can now create, manage, enable/disable, reset passwords for, and delete separate Account Access Credentials (Co-Admin, Duty Officer, Staff Monitor) without altering or affecting the Master Admin login credentials.',
     details: [
-      'Strict Least-Privilege Scope: Account Access Credentials can view/filter/export Attendance Logs, view/export Total Duty Hours (PDF, ZIP, CSV, Print), and add new Scholar Roster entries + view/print QR badges, while deleting or altering existing scholars, Visual Analytics, Admin Logs, System Settings, Goal Adjustments, and Archiving/Resets remain Master Admin only.',
       'Complete Credential & Session Isolation: Access accounts are stored in an independent Cloud Firestore collection with unique 128-bit salts and salted SHA-256 hashes, leaving Master Admin credentials completely untouched.',
-      'Per-Account Rate-Limit & Real-Time Revocation: Failed sign-in lockouts track per account, confidential PII stays locked to Masked for delegated sessions, and disabled accounts are signed out automatically.',
+      'Per-Account Rate-Limit & Status Control: Failed sign-in lockouts track per access account so failed attempts on delegated accounts never lock out the Master Admin, and disabled accounts are automatically signed out in real time.',
+      'Role-Tagged Audit Trail: Every sign-in and account lifecycle action (created, updated, enabled/disabled, deleted) logs the active authenticated username and role in Admin Audit Logs.',
     ],
     affectedAreas: [
       'Auth & Credential Service (/src/services/adminAuthService.ts)',
-      'Admin Portal & Duty Hours Report (/src/components/AdminPortal.tsx, /src/components/DutyHoursReport.tsx)',
-      'Access Credentials & Security Modals (/src/components/AdminCredentialsModal.tsx, /src/components/SystemSettingsModal.tsx)',
+      'Access Credentials & Security Modal (/src/components/AdminCredentialsModal.tsx, /src/components/SystemSettingsModal.tsx)',
+      'Admin Portal & Security Logs (/src/components/AdminPortal.tsx, /src/components/AdminLogsView.tsx)',
       'Firestore Blueprint & Security Rules (/firebase-blueprint.json, /firestore.rules)',
     ],
   },
@@ -646,11 +600,21 @@ class UpdatesService {
   private items: SystemUpdateItem[] = [];
   private lastSyncedAt: string = new Date().toISOString();
   private listeners: ((releases: SystemRelease[], items: SystemUpdateItem[]) => void)[] = [];
-  private unsubscribeFirestore: (() => void) | null = null;
+  private isRefreshing = false;
 
   constructor() {
     this.loadFromCache();
-    this.initFirestoreListener();
+    void this.refreshFromFirestore();
+
+    if (typeof window !== 'undefined') {
+      syncService.onAreaRefresh('updates', () => this.refreshFromFirestore());
+      window.addEventListener('storage', (e) => {
+        if (e.key === LOCAL_STORAGE_KEY && e.newValue) {
+          this.loadFromCache();
+          this.notify();
+        }
+      });
+    }
   }
 
   private getDismissedBuiltInIds(): Set<string> {
@@ -766,78 +730,67 @@ class UpdatesService {
     }
   }
 
-  private initFirestoreListener() {
-    if (typeof window === 'undefined') return;
+  public async refreshFromFirestore(): Promise<void> {
+    if (typeof window === 'undefined' || this.isRefreshing) return;
+    this.isRefreshing = true;
     try {
       const colRef = collection(db, COLLECTION_NAME);
-      this.unsubscribeFirestore = onSnapshot(
-        colRef,
-        (snapshot) => {
-          this.lastSyncedAt = new Date().toISOString();
-          if (!snapshot.empty) {
-            const cloudItems: SystemUpdateItem[] = [];
-            snapshot.forEach((docSnap) => {
-              const data = docSnap.data() as SystemUpdateItem;
-              cloudItems.push({
-                ...data,
-                id: docSnap.id,
-              });
-            });
-            const deprecatedCloudIds = cloudItems
-              .filter((item) => DEPRECATED_BUILTIN_IDS.has(item.id))
-              .map((item) => item.id);
-            deprecatedCloudIds.forEach((depId) => {
-              deleteDoc(doc(db, COLLECTION_NAME, depId)).catch(() => {});
-            });
-            const refreshBuiltIns = this.shouldUpgradeBuiltInDefinitions();
-            const { merged, itemsToSyncToCloud } = this.mergeWithBuiltIns(
-              cloudItems,
-              refreshBuiltIns
-            );
-            this.items = merged;
-            this.saveToCache(this.items);
-            this.notify();
+      const snapshot = await getDocs(colRef);
+      this.lastSyncedAt = new Date().toISOString();
+      if (!snapshot.empty) {
+        const cloudItems: SystemUpdateItem[] = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as SystemUpdateItem;
+          cloudItems.push({
+            ...data,
+            id: docSnap.id,
+          });
+        });
+        const deprecatedCloudIds = cloudItems
+          .filter((item) => DEPRECATED_BUILTIN_IDS.has(item.id))
+          .map((item) => item.id);
+        deprecatedCloudIds.forEach((depId) => {
+          deleteDoc(doc(db, COLLECTION_NAME, depId)).catch(() => {});
+        });
+        const refreshBuiltIns = this.shouldUpgradeBuiltInDefinitions();
+        const { merged, itemsToSyncToCloud } = this.mergeWithBuiltIns(
+          cloudItems,
+          refreshBuiltIns
+        );
+        this.items = merged;
+        this.saveToCache(this.items);
+        this.notify();
 
-            if (itemsToSyncToCloud.length > 0 && !isFirestoreQuotaExceeded()) {
-              this.syncBuiltInItemsToFirestore(itemsToSyncToCloud)
-                .then(() => {
-                  if (refreshBuiltIns) this.markBuiltInRevSynced();
-                })
-                .catch((err) => console.warn('Auto-sync new system updates deferred:', err));
-            } else if (refreshBuiltIns) {
-              this.markBuiltInRevSynced();
-            }
-          } else if (!isFirestoreQuotaExceeded()) {
-            this.syncBuiltInItemsToFirestore(INITIAL_SYSTEM_ITEMS)
-              .then(() => this.markBuiltInRevSynced())
-              .catch((err) => console.warn('Updates seed deferred:', err));
-          }
-        },
-        (err) => {
-          if (isFirestoreQuotaError(err)) {
-            markFirestoreQuotaExceeded();
-          }
-          console.warn('Firestore updates listener failed, continuing with cache:', err);
+        if (itemsToSyncToCloud.length > 0) {
+          this.syncBuiltInItemsToFirestore(itemsToSyncToCloud)
+            .then(() => {
+              if (refreshBuiltIns) this.markBuiltInRevSynced();
+            })
+            .catch(() => {});
+        } else if (refreshBuiltIns) {
+          this.markBuiltInRevSynced();
         }
-      );
+      } else {
+        await this.syncBuiltInItemsToFirestore(INITIAL_SYSTEM_ITEMS)
+          .then(() => this.markBuiltInRevSynced())
+          .catch(() => {});
+      }
     } catch (err) {
-      console.warn('Error setting up system updates listener:', err);
+      if (!isQuotaExceededError(err)) {
+        console.warn('System updates fetch notice (using local cache):', err);
+      }
+    } finally {
+      this.isRefreshing = false;
     }
   }
 
   private async syncBuiltInItemsToFirestore(itemsToSync: SystemUpdateItem[]): Promise<void> {
-    if (isFirestoreQuotaExceeded()) return;
     for (const item of itemsToSync) {
-      if (isFirestoreQuotaExceeded()) break;
       try {
         const docRef = doc(db, COLLECTION_NAME, item.id);
         const clean = cleanObjectForFirestore(item);
         await setDoc(docRef, clean, { merge: true });
       } catch (e) {
-        if (isFirestoreQuotaError(e)) {
-          markFirestoreQuotaExceeded();
-          break;
-        }
         console.warn('Failed to sync update item:', item.id, e);
       }
     }
@@ -957,6 +910,7 @@ class UpdatesService {
       const docRef = doc(db, COLLECTION_NAME, id);
       const clean = cleanObjectForFirestore(newItem);
       await setDoc(docRef, clean);
+      syncService.notifyRemoteChange('updates', `Added update ${newItem.title}`);
     } catch (err) {
       console.warn('Failed to write update to Firestore:', err);
     }
@@ -1016,6 +970,7 @@ class UpdatesService {
       const docRef = doc(db, COLLECTION_NAME, id);
       const clean = cleanObjectForFirestore(updatedItem);
       await setDoc(docRef, clean, { merge: true });
+      syncService.notifyRemoteChange('updates', `Updated changelog item ${id}`);
     } catch (err) {
       console.warn('Failed to update item in Firestore:', err);
     }
@@ -1033,6 +988,7 @@ class UpdatesService {
     try {
       const docRef = doc(db, COLLECTION_NAME, id);
       await deleteDoc(docRef);
+      syncService.notifyRemoteChange('updates', `Deleted changelog item ${id}`);
     } catch (err) {
       console.warn('Failed to delete update from Firestore:', err);
     }

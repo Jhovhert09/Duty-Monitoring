@@ -76,7 +76,7 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
       return;
     }
     const unsub = exportStatsService.subscribe((records) => {
-      setTotalExportedShifts(exportStatsService.computeSummary(records).totalExportedShifts);
+      setTotalExportedShifts(exportStatsService.computeSummary(records).totalExportedDtrs);
     });
     return () => unsub();
   }, [isMasterAdmin]);
@@ -263,10 +263,10 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
               type="button"
               onClick={() => setShowExportedShiftsModal(true)}
               className="px-3.5 py-1.5 rounded-xl bg-purple-600/20 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/40 text-xs font-mono font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
-              title="Superadmin Only: View cumulative total of exported shifts from the start and full export ledger"
+              title="Superadmin Only: View cumulative total of exported DTRs from the start and full DTR export ledger"
             >
               <Layers className="w-3.5 h-3.5 text-purple-400" />
-              <span>Exported Shifts (From Start):</span>
+              <span>Total Exported DTR:</span>
               <span className="px-1.5 py-0.5 rounded bg-purple-950/80 border border-purple-400/40 text-white tabular-nums">
                 {totalExportedShifts.toLocaleString()}
               </span>

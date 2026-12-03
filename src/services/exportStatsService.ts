@@ -1,13 +1,5 @@
-import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
-import {
-  cleanObjectForFirestore,
-  db,
-  handleFirestoreError,
-  isFirestoreQuotaError,
-  isFirestoreQuotaExceeded,
-  markFirestoreQuotaExceeded,
-  OperationType,
-} from '../firebase';
+import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
+import { cleanObjectForFirestore, db, isQuotaExceededError } from '../firebase';
 import {
   ScholarArchivedBatch,
   ScholarArchivedDutySummary,
@@ -17,9 +9,11 @@ import {
 import { adminAuthService } from './adminAuthService';
 import { attendanceService } from './attendanceService';
 import { rosterService } from './rosterService';
+import { syncService } from './syncService';
 
 const COLLECTION_NAME = 'shift_export_records';
 const LOCAL_STORAGE_KEY = 'osc_shift_export_records_v1';
+const PENDING_KEY = 'osc_shift_export_records_pending_v1';
 const ARCHIVE_BASELINE_CUTOFF_MS = Date.parse('2026-12-03T06:00:00.000Z');
 
 export interface RecordShiftExportInput {
@@ -35,18 +29,31 @@ export interface RecordShiftExportInput {
 }
 
 export interface ExportStatsSummary {
-  totalExportedShifts: number;
+  totalExportedDtrs: number;
+  dtrExportEvents: number;
   totalExportEvents: number;
-  totalRecordsExported: number;
-  masterAdminShifts: number;
-  delegatedAccountShifts: number;
-  dutySummaryShifts: number;
-  individualDtrShifts: number;
-  attendanceLogShifts: number;
-  archivedDtrShifts: number;
-  templateShifts: number;
+  masterAdminDtrs: number;
+  delegatedAccountDtrs: number;
+  individualSingleDtrs: number;
+  zipBundledDtrs: number;
+  archivedDtrs: number;
+  otherReportEvents: number;
   firstExportAt: string | null;
   latestExportAt: string | null;
+}
+
+export function getRecordExportedDtrCount(record: ShiftExportRecord): number {
+  if (record.exportType === 'SCHOLAR_DTR_PDF' || record.exportType === 'ARCHIVED_SCHOLAR_DTR_PDF') {
+    return Math.max(1, Number(record.scholarsCount) || 1);
+  }
+  if (record.exportType === 'ALL_SCHOLAR_DTR_ZIP') {
+    return Math.max(1, Number(record.scholarsCount ?? record.recordsCount) || 1);
+  }
+  return 0;
+}
+
+export function isDtrExportRecord(record: ShiftExportRecord): boolean {
+  return getRecordExportedDtrCount(record) > 0;
 }
 
 function sanitizeSafeString(val: string | undefined, maxLen: number, fallback = ''): string {
@@ -110,20 +117,63 @@ function formatArchiveDisplayDate(iso: string): string {
 class ExportStatsService {
   private records: ShiftExportRecord[] = [];
   private listeners: ((records: ShiftExportRecord[]) => void)[] = [];
-  private unsubscribeFirestore: (() => void) | null = null;
-  private hasLoadedFirestoreSnapshot = false;
-  private pendingArchiveSeedIds = new Set<string>();
+  private pendingRecords = new Map<string, ShiftExportRecord>();
+  private hasSyncedFirestore = false;
+  private isRefreshing = false;
 
   constructor() {
+    this.loadPending();
     this.loadFromCache();
-    this.initFirestoreListener();
+    void this.refreshFromFirestore();
+
     if (typeof window !== 'undefined') {
+      syncService.onAreaRefresh('export_stats', () => this.refreshFromFirestore());
       attendanceService.subscribe(() => {
-        void this.syncHistoricalArchivedDtrs({ includeRecent: false });
+        if (this.hasSyncedFirestore) {
+          void this.syncHistoricalArchivedDtrs({ includeRecent: false });
+        }
       });
       rosterService.subscribe(() => {
-        void this.syncHistoricalArchivedDtrs({ includeRecent: false });
+        if (this.hasSyncedFirestore) {
+          void this.syncHistoricalArchivedDtrs({ includeRecent: false });
+        }
       });
+      window.addEventListener('storage', (e) => {
+        if (e.key === LOCAL_STORAGE_KEY && e.newValue) {
+          this.loadFromCache();
+          this.notifyListeners();
+        }
+      });
+    }
+  }
+
+  private loadPending() {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = localStorage.getItem(PENDING_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, ShiftExportRecord>;
+        if (parsed && typeof parsed === 'object') {
+          Object.entries(parsed).forEach(([id, r]) => {
+            if (id && r) this.pendingRecords.set(id, r);
+          });
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  private savePending() {
+    if (typeof window === 'undefined') return;
+    try {
+      const obj: Record<string, ShiftExportRecord> = {};
+      this.pendingRecords.forEach((r, id) => {
+        obj[id] = r;
+      });
+      localStorage.setItem(PENDING_KEY, JSON.stringify(obj));
+    } catch {
+      // ignore
     }
   }
 
@@ -156,38 +206,113 @@ class ExportStatsService {
     this.records.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
   }
 
-  private initFirestoreListener() {
-    if (typeof window === 'undefined') return;
+  private async persistSingleRecordToFirestore(
+    record: ShiftExportRecord,
+    knownExistingIds?: Set<string>
+  ): Promise<boolean> {
+    if (knownExistingIds?.has(record.id)) {
+      this.pendingRecords.delete(record.id);
+      this.savePending();
+      return true;
+    }
+
     try {
-      const colRef = collection(db, COLLECTION_NAME);
-      this.unsubscribeFirestore = onSnapshot(
-        colRef,
-        (snapshot) => {
-          const next: ShiftExportRecord[] = [];
-          snapshot.forEach((docSnap) => {
-            const data = docSnap.data() as ShiftExportRecord;
-            next.push({
-              ...data,
-              id: docSnap.id,
-            });
-          });
-          this.hasLoadedFirestoreSnapshot = true;
-          next.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
-          this.records = next;
-          this.saveToCache();
-          this.notifyListeners();
-          void this.syncHistoricalArchivedDtrs({ includeRecent: false });
-        },
-        (error) => {
-          if (isFirestoreQuotaError(error)) {
-            markFirestoreQuotaExceeded();
-          }
-          console.warn('ExportStatsService Firestore listener warning:', error);
-          void this.syncHistoricalArchivedDtrs({ includeRecent: false });
-        }
-      );
+      const docRef = doc(db, COLLECTION_NAME, record.id);
+      const cleaned = cleanObjectForFirestore({
+        id: record.id,
+        exportType: record.exportType,
+        exportTitle: sanitizeSafeString(record.exportTitle, 128, 'Shift Export'),
+        shiftsCount: clampCount(record.shiftsCount, 1000000),
+        recordsCount:
+          record.recordsCount !== undefined ? clampCount(record.recordsCount, 1000000) : undefined,
+        scholarsCount:
+          record.scholarsCount !== undefined ? clampCount(record.scholarsCount, 100000) : undefined,
+        scopeDescription: sanitizeSafeString(record.scopeDescription, 256, 'All Records'),
+        exportedBy: sanitizeSafeString(record.exportedBy, 128, 'Administrator'),
+        office: sanitizeSafeString(record.office, 128, 'Office of Strategic Communications'),
+        exportedAtDisplay: sanitizeSafeString(record.exportedAtDisplay, 64, 'Exported'),
+        accountUsername: sanitizeSafeString(record.accountUsername, 64, 'oscadmin'),
+        accountRole: sanitizeSafeString(record.accountRole, 64, 'Master Admin'),
+        timestamp: normalizeIsoTimestamp(record.timestamp),
+      });
+      await setDoc(docRef, cleaned);
+      this.pendingRecords.delete(record.id);
+      this.savePending();
+      return true;
     } catch (err) {
-      console.warn('ExportStatsService init error:', err);
+      // Collection rules forbid updates to existing immutable records.
+      // Check if another device already created this exact ID.
+      try {
+        const existingSnap = await getDoc(doc(db, COLLECTION_NAME, record.id));
+        if (existingSnap.exists()) {
+          this.pendingRecords.delete(record.id);
+          this.savePending();
+          return true;
+        }
+      } catch {
+        // ignore secondary check failure
+      }
+      if (!isQuotaExceededError(err)) {
+        console.warn('Could not persist shift export record to Firestore:', record.id, err);
+      }
+      return false;
+    }
+  }
+
+  public async refreshFromFirestore(): Promise<void> {
+    if (typeof window === 'undefined' || this.isRefreshing) return;
+    this.isRefreshing = true;
+
+    try {
+      const snapshot = await getDocs(collection(db, COLLECTION_NAME));
+      const byId = new Map<string, ShiftExportRecord>();
+      const existingCloudIds = new Set<string>();
+
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() as ShiftExportRecord;
+        const resolvedId = data.id || docSnap.id;
+        existingCloudIds.add(resolvedId);
+        byId.set(resolvedId, {
+          ...data,
+          id: resolvedId,
+        });
+      });
+
+      this.pendingRecords.forEach((r, id) => {
+        if (!byId.has(id)) {
+          byId.set(id, r);
+        } else {
+          this.pendingRecords.delete(id);
+        }
+      });
+      this.savePending();
+
+      this.records = Array.from(byId.values());
+      this.sortRecordsDescending();
+      this.saveToCache();
+      this.hasSyncedFirestore = true;
+      this.notifyListeners();
+
+      if (this.pendingRecords.size > 0) {
+        const pendingList = Array.from(this.pendingRecords.values());
+        let wroteAny = false;
+        for (const item of pendingList) {
+          const ok = await this.persistSingleRecordToFirestore(item, existingCloudIds);
+          if (ok) wroteAny = true;
+        }
+        if (wroteAny) {
+          syncService.notifyRemoteChange('export_stats', 'Flushed pending shift export records');
+        }
+      }
+
+      void this.syncHistoricalArchivedDtrs({ includeRecent: false, existingCloudIds });
+    } catch (err) {
+      if (!isQuotaExceededError(err)) {
+        console.warn('ExportStatsService fetch notice (using local cache):', err);
+      }
+      this.hasSyncedFirestore = true;
+    } finally {
+      this.isRefreshing = false;
     }
   }
 
@@ -243,6 +368,7 @@ class ExportStatsService {
 
   public async syncHistoricalArchivedDtrs(options?: {
     includeRecent?: boolean;
+    existingCloudIds?: Set<string>;
   }): Promise<number> {
     const includeRecent = options?.includeRecent ?? false;
     const candidates = this.getUnsyncedArchivedDtrBatches();
@@ -278,34 +404,25 @@ class ExportStatsService {
 
     if (toAdd.length === 0) return 0;
 
-    // Optimistic local merge so UI updates immediately
     const existingSet = new Set(this.records.map((r) => r.id));
     const newlyMerged = toAdd.filter((r) => !existingSet.has(r.id));
     if (newlyMerged.length > 0) {
+      newlyMerged.forEach((r) => this.pendingRecords.set(r.id, r));
+      this.savePending();
       this.records = [...newlyMerged, ...this.records];
       this.sortRecordsDescending();
       this.saveToCache();
       this.notifyListeners();
     }
 
-    // Persist to Firestore once initial snapshot is loaded (or on explicit manual sync)
-    if ((this.hasLoadedFirestoreSnapshot || includeRecent) && !isFirestoreQuotaExceeded()) {
-      for (const record of toAdd) {
-        if (isFirestoreQuotaExceeded()) break;
-        if (this.pendingArchiveSeedIds.has(record.id)) continue;
-        this.pendingArchiveSeedIds.add(record.id);
-        try {
-          const payload = cleanObjectForFirestore(record);
-          await setDoc(doc(db, COLLECTION_NAME, record.id), payload);
-        } catch (err) {
-          this.pendingArchiveSeedIds.delete(record.id);
-          if (isFirestoreQuotaError(err)) {
-            markFirestoreQuotaExceeded();
-            break;
-          }
-          console.warn('Archived DTR baseline Firestore sync notice:', err);
-        }
-      }
+    let syncedAny = false;
+    for (const r of toAdd) {
+      const ok = await this.persistSingleRecordToFirestore(r, options?.existingCloudIds);
+      if (ok) syncedAny = true;
+    }
+
+    if (syncedAny) {
+      syncService.notifyRemoteChange('export_stats', 'Synchronized archived DTR export records');
     }
 
     return toAdd.length;
@@ -332,81 +449,74 @@ class ExportStatsService {
       timestamp: now.toISOString(),
     };
 
-    // Optimistic update
+    this.pendingRecords.set(id, record);
+    this.savePending();
     this.records = [record, ...this.records.filter((r) => r.id !== id)];
     this.sortRecordsDescending();
     this.saveToCache();
     this.notifyListeners();
 
-    try {
-      const payload = cleanObjectForFirestore(record);
-      await setDoc(doc(db, COLLECTION_NAME, id), payload);
-    } catch (err) {
-      console.warn('Failed to persist shift export record to Firestore:', err);
-      try {
-        handleFirestoreError(err, OperationType.CREATE, `${COLLECTION_NAME}/${id}`);
-      } catch {
-        // Already cached locally; avoid breaking the file download UX
-      }
+    const saved = await this.persistSingleRecordToFirestore(record);
+    if (saved) {
+      syncService.notifyRemoteChange('export_stats', `Recorded shift export (${record.shiftsCount} shifts)`);
     }
 
     return record;
   }
 
   public computeSummary(records: ShiftExportRecord[] = this.records): ExportStatsSummary {
-    let totalExportedShifts = 0;
-    let totalRecordsExported = 0;
-    let masterAdminShifts = 0;
-    let delegatedAccountShifts = 0;
-    let dutySummaryShifts = 0;
-    let individualDtrShifts = 0;
-    let attendanceLogShifts = 0;
-    let archivedDtrShifts = 0;
-    let templateShifts = 0;
+    let totalExportedDtrs = 0;
+    let dtrExportEvents = 0;
+    let masterAdminDtrs = 0;
+    let delegatedAccountDtrs = 0;
+    let individualSingleDtrs = 0;
+    let zipBundledDtrs = 0;
+    let archivedDtrs = 0;
+    let otherReportEvents = 0;
 
     let firstExportAt: string | null = null;
     let latestExportAt: string | null = null;
 
     for (const r of records) {
-      const shifts = Number(r.shiftsCount) || 0;
-      totalExportedShifts += shifts;
-      totalRecordsExported += Number(r.recordsCount ?? shifts) || 0;
+      const dtrCount = getRecordExportedDtrCount(r);
 
-      if (r.accountRole === 'Master Admin') {
-        masterAdminShifts += shifts;
+      if (dtrCount > 0) {
+        dtrExportEvents += 1;
+        totalExportedDtrs += dtrCount;
+
+        if (r.accountRole === 'Master Admin') {
+          masterAdminDtrs += dtrCount;
+        } else {
+          delegatedAccountDtrs += dtrCount;
+        }
+
+        if (r.exportType === 'SCHOLAR_DTR_PDF') {
+          individualSingleDtrs += dtrCount;
+        } else if (r.exportType === 'ALL_SCHOLAR_DTR_ZIP') {
+          zipBundledDtrs += dtrCount;
+        } else if (r.exportType === 'ARCHIVED_SCHOLAR_DTR_PDF') {
+          archivedDtrs += dtrCount;
+        }
+
+        if (r.timestamp) {
+          if (!firstExportAt || r.timestamp < firstExportAt) firstExportAt = r.timestamp;
+          if (!latestExportAt || r.timestamp > latestExportAt) latestExportAt = r.timestamp;
+        }
       } else {
-        delegatedAccountShifts += shifts;
-      }
-
-      if (r.exportType === 'DUTY_HOURS_SUMMARY_PDF' || r.exportType === 'DUTY_HOURS_SUMMARY_CSV') {
-        dutySummaryShifts += shifts;
-      } else if (r.exportType === 'SCHOLAR_DTR_PDF' || r.exportType === 'ALL_SCHOLAR_DTR_ZIP') {
-        individualDtrShifts += shifts;
-      } else if (r.exportType === 'ATTENDANCE_LOGS_PDF' || r.exportType === 'ATTENDANCE_LOGS_CSV') {
-        attendanceLogShifts += shifts;
-      } else if (r.exportType === 'ARCHIVED_SCHOLAR_DTR_PDF') {
-        archivedDtrShifts += shifts;
-      } else {
-        templateShifts += shifts;
-      }
-
-      if (r.timestamp) {
-        if (!firstExportAt || r.timestamp < firstExportAt) firstExportAt = r.timestamp;
-        if (!latestExportAt || r.timestamp > latestExportAt) latestExportAt = r.timestamp;
+        otherReportEvents += 1;
       }
     }
 
     return {
-      totalExportedShifts,
+      totalExportedDtrs,
+      dtrExportEvents,
       totalExportEvents: records.length,
-      totalRecordsExported,
-      masterAdminShifts,
-      delegatedAccountShifts,
-      dutySummaryShifts,
-      individualDtrShifts,
-      attendanceLogShifts,
-      archivedDtrShifts,
-      templateShifts,
+      masterAdminDtrs,
+      delegatedAccountDtrs,
+      individualSingleDtrs,
+      zipBundledDtrs,
+      archivedDtrs,
+      otherReportEvents,
       firstExportAt,
       latestExportAt,
     };
@@ -414,17 +524,16 @@ class ExportStatsService {
 
   public exportLedgerCSV(): void {
     if (!adminAuthService.isMasterAdmin()) return;
-    if (this.records.length === 0) return;
+    const dtrRecords = this.records.filter(isDtrExportRecord);
+    if (dtrRecords.length === 0) return;
 
     const esc = (v: string | number | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 
     const headers = [
       'Export ID',
       'Timestamp (ISO)',
-      'Export Format / Type',
-      'Shifts Exported',
-      'Rows / Records',
-      'Scholars Covered',
+      'DTR Export Type',
+      'DTRs Exported',
       'Scope / Details',
       'Exported By',
       'Office',
@@ -433,13 +542,11 @@ class ExportStatsService {
       'Portal Role',
     ];
 
-    const rows = this.records.map((r) => [
+    const rows = dtrRecords.map((r) => [
       esc(r.id),
       esc(r.timestamp),
       esc(r.exportTitle),
-      r.shiftsCount,
-      r.recordsCount ?? '',
-      r.scholarsCount ?? '',
+      getRecordExportedDtrCount(r),
       esc(r.scopeDescription),
       esc(r.exportedBy),
       esc(r.office),
@@ -451,10 +558,10 @@ class ExportStatsService {
     const summary = this.computeSummary();
     const footer = [
       '',
-      `Total Exported Shifts (From Start),${summary.totalExportedShifts}`,
-      `Total Export Operations,${summary.totalExportEvents}`,
-      `By Superadmin (Master Admin),${summary.masterAdminShifts}`,
-      `By Delegated Access Accounts,${summary.delegatedAccountShifts}`,
+      `Total Exported DTRs (From Start),${summary.totalExportedDtrs}`,
+      `Total DTR Export Operations,${summary.dtrExportEvents}`,
+      `By Superadmin (Master Admin),${summary.masterAdminDtrs}`,
+      `By Delegated Access Accounts,${summary.delegatedAccountDtrs}`,
     ].join('\r\n');
 
     const csv = [headers.join(','), ...rows.map((row) => row.join(','))].join('\r\n') + '\r\n' + footer;
@@ -462,7 +569,7 @@ class ExportStatsService {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `OSC_Total_Exported_Shifts_Ledger_${new Date().toISOString().split('T')[0]}.csv`;
+    link.download = `OSC_Total_Exported_DTR_Ledger_${new Date().toISOString().split('T')[0]}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

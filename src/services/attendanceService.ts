@@ -2,38 +2,28 @@ import {
   collection,
   deleteDoc,
   doc,
-  onSnapshot,
+  getDocs,
   setDoc,
   writeBatch,
 } from 'firebase/firestore';
-import {
-  cleanObjectForFirestore,
-  db,
-  isFirestoreQuotaError,
-  isFirestoreQuotaExceeded,
-  markFirestoreQuotaExceeded,
-} from '../firebase';
+import { cleanObjectForFirestore, db, isQuotaExceededError } from '../firebase';
 import { AttendanceFilter, AttendanceLog, DailyScholarDutyTotal, DutyAction, ExportMetadata, ScanResult, Scholar, ScholarDutySession, ScholarDutySummary, ScholarArchivedDutySummary, ScholarArchivedBatch } from '../types';
 import { rosterService } from './rosterService';
 import { compareSemesters, settingsService } from './settingsService';
+import { syncService } from './syncService';
 
 const COLLECTION_NAME = 'attendance_logs';
 const LOCAL_STORAGE_KEY = 'osc_duty_attendance_logs_cache_v2';
-const PENDING_MUTATIONS_KEY = 'osc_duty_pending_log_mutations_v1';
-const PENDING_DELETES_KEY = 'osc_duty_pending_log_deletes_v1';
 
 export const OFFICIAL_DUTY_START_MINUTES = 480; // 08:00 AM official duty start
 export const OFFICIAL_DUTY_START_DISPLAY = '08:00:00 AM';
 
-export function formatLocalDateString(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
 export function getTodayDateString(): string {
-  return formatLocalDateString(new Date());
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 export function formatTimeDisplay(date: Date): string {
@@ -329,137 +319,25 @@ export function parseTimeToDate(dateStr: string, timeStr: string): Date | null {
 class AttendanceService {
   private logs: AttendanceLog[] = [];
   private listeners: ((logs: AttendanceLog[]) => void)[] = [];
-  private unsubscribeFirestore: (() => void) | null = null;
-  private pendingLocalMutations = new Map<string, AttendanceLog>();
-  private pendingDeletedIds = new Set<string>();
-  private isFlushingPending = false;
+  private isRefreshing = false;
+  private pendingMutations = new Map<
+    string,
+    { type: 'upsert' | 'delete'; log?: AttendanceLog; expiresAt: number }
+  >();
 
   constructor() {
-    this.loadPendingQueues();
     this.loadInitialLogs();
-    this.initFirestoreListener();
-    this.initCrossTabSyncListener();
-  }
+    void this.refreshFromFirestore();
 
-  private loadPendingQueues() {
-    if (typeof window === 'undefined') return;
-    try {
-      const mutRaw = localStorage.getItem(PENDING_MUTATIONS_KEY);
-      if (mutRaw) {
-        const parsed = JSON.parse(mutRaw) as Record<string, AttendanceLog>;
-        if (parsed && typeof parsed === 'object') {
-          Object.entries(parsed).forEach(([id, log]) => {
-            if (id && log) this.pendingLocalMutations.set(id, log);
-          });
+    if (typeof window !== 'undefined') {
+      syncService.onAreaRefresh('attendance', () => this.refreshFromFirestore());
+      window.addEventListener('storage', (e) => {
+        if (e.key === LOCAL_STORAGE_KEY && e.newValue) {
+          this.loadInitialLogs();
+          this.notifyListeners();
         }
-      }
-    } catch (err) {
-      console.warn('Failed to parse pending log mutations:', err);
-    }
-    try {
-      const delRaw = localStorage.getItem(PENDING_DELETES_KEY);
-      if (delRaw) {
-        const parsed = JSON.parse(delRaw) as string[];
-        if (Array.isArray(parsed)) {
-          parsed.forEach((id) => {
-            if (id) this.pendingDeletedIds.add(id);
-          });
-        }
-      }
-    } catch (err) {
-      console.warn('Failed to parse pending log deletes:', err);
-    }
-  }
-
-  private persistPendingQueues() {
-    if (typeof window === 'undefined') return;
-    try {
-      const mutObj: Record<string, AttendanceLog> = {};
-      this.pendingLocalMutations.forEach((log, id) => {
-        mutObj[id] = log;
       });
-      localStorage.setItem(PENDING_MUTATIONS_KEY, JSON.stringify(mutObj));
-      localStorage.setItem(PENDING_DELETES_KEY, JSON.stringify(Array.from(this.pendingDeletedIds)));
-    } catch (err) {
-      console.warn('Failed to persist pending attendance queues:', err);
     }
-  }
-
-  private prepareAttendanceDocForFirestore(log: AttendanceLog): Record<string, any> {
-    const safeCopy: AttendanceLog = { ...log };
-    if (typeof safeCopy.photoUrl === 'string' && safeCopy.photoUrl.length > 180000) {
-      safeCopy.photoUrl = '';
-    }
-    return cleanObjectForFirestore(safeCopy);
-  }
-
-  private trackPendingMutation(log: AttendanceLog) {
-    this.pendingDeletedIds.delete(log.id);
-    this.pendingLocalMutations.set(log.id, { ...log });
-    this.persistPendingQueues();
-  }
-
-  private trackPendingDeletion(id: string) {
-    this.pendingLocalMutations.delete(id);
-    this.pendingDeletedIds.add(id);
-    this.persistPendingQueues();
-  }
-
-  private async flushPendingQueues() {
-    if (this.isFlushingPending || isFirestoreQuotaExceeded()) return;
-    if (this.pendingLocalMutations.size === 0 && this.pendingDeletedIds.size === 0) return;
-    this.isFlushingPending = true;
-    try {
-      for (const [id, pendingLog] of Array.from(this.pendingLocalMutations.entries())) {
-        if (isFirestoreQuotaExceeded()) break;
-        try {
-          await setDoc(doc(db, COLLECTION_NAME, id), this.prepareAttendanceDocForFirestore(pendingLog));
-        } catch (err) {
-          if (isFirestoreQuotaError(err)) {
-            markFirestoreQuotaExceeded();
-            break;
-          }
-          console.warn('Retry Firestore attendance write deferred:', id, err);
-        }
-      }
-      for (const id of Array.from(this.pendingDeletedIds.values())) {
-        if (isFirestoreQuotaExceeded()) break;
-        try {
-          await deleteDoc(doc(db, COLLECTION_NAME, id));
-          this.pendingDeletedIds.delete(id);
-        } catch (err) {
-          if (isFirestoreQuotaError(err)) {
-            markFirestoreQuotaExceeded();
-            break;
-          }
-          console.warn('Retry Firestore attendance delete deferred:', id, err);
-        }
-      }
-      this.persistPendingQueues();
-    } finally {
-      this.isFlushingPending = false;
-    }
-  }
-
-  private initCrossTabSyncListener() {
-    if (typeof window === 'undefined') return;
-    window.addEventListener('storage', (e) => {
-      if (e.key === LOCAL_STORAGE_KEY && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue) as AttendanceLog[];
-          if (Array.isArray(parsed)) {
-            this.loadPendingQueues();
-            this.logs = this.standardizeLogDurations(this.mergeWithPendingMutations(parsed), false);
-            this.notifyListeners();
-          }
-        } catch (err) {
-          console.warn('Cross-tab attendance log sync warning:', err);
-        }
-      }
-    });
-    window.addEventListener('online', () => {
-      this.flushPendingQueues();
-    });
   }
 
   private loadInitialLogs() {
@@ -469,10 +347,8 @@ class AttendanceService {
         if (cached) {
           const parsed = JSON.parse(cached) as AttendanceLog[];
           if (Array.isArray(parsed)) {
-            this.logs = this.standardizeLogDurations(this.mergeWithPendingMutations(parsed), false);
+            this.logs = this.standardizeLogDurations(parsed);
           }
-        } else if (this.pendingLocalMutations.size > 0) {
-          this.logs = this.standardizeLogDurations(Array.from(this.pendingLocalMutations.values()), false);
         }
       } catch (err) {
         console.warn('Failed to parse cached attendance logs:', err);
@@ -480,36 +356,21 @@ class AttendanceService {
     }
   }
 
-  private mergeWithPendingMutations(baseLogs: AttendanceLog[]): AttendanceLog[] {
-    const byId = new Map<string, AttendanceLog>();
-    for (const log of baseLogs) {
-      if (!log?.id || this.pendingDeletedIds.has(log.id)) continue;
-      byId.set(log.id, log);
-    }
-    this.pendingLocalMutations.forEach((pendingLog, id) => {
-      byId.set(id, pendingLog);
-    });
-    return Array.from(byId.values());
-  }
-
   /**
    * Recalculates and standardizes durations on all logs to ensure:
    * 1. 12PM-1PM lunch break is strictly deducted on all duty records
    * 2. Both paired TIME IN and TIME OUT logs have duration populated
    * 3. Manual entries always have duration calculated and never blank
-   * 4. Active and archived logs are kept strictly isolated so archived records never swallow new scans
    */
-  private standardizeLogDurations(logsList: AttendanceLog[], allowCloudCleanup = false): AttendanceLog[] {
+  private standardizeLogDurations(logsList: AttendanceLog[]): AttendanceLog[] {
     const grouped = new Map<string, AttendanceLog[]>();
     for (const log of logsList) {
-      const scopeTag = log.isArchived ? 'ARC' : 'ACT';
-      const key = `${log.scholarId}_${log.date}_${scopeTag}`;
+      const key = `${log.scholarId}_${log.date}`;
       if (!grouped.has(key)) grouped.set(key, []);
       grouped.get(key)!.push(log);
     }
 
     const updated: AttendanceLog[] = [];
-    const consolidatedParentWrites: AttendanceLog[] = [];
     const redundantCloudIds: string[] = [];
 
     grouped.forEach((groupLogs) => {
@@ -530,27 +391,20 @@ class AttendanceService {
             const calc = calculateDutyDuration(lastIn.timestamp, log.timestamp, inDisp, outDisp);
 
             // Consolidate into a SINGLE completed record instead of duplicate in/out rows
-            const consolidatedLog: AttendanceLog = {
+            updated[lastInIndex] = {
               ...updated[lastInIndex],
               action: 'TIME OUT',
               timeIn: inDisp,
               timeOut: outDisp,
-              timeDisplay: outDisp || updated[lastInIndex].timeDisplay,
               durationMinutes: calc.minutes,
               durationDisplay: calc.display,
               lunchDeductedMinutes: calc.lunchDeductedMinutes,
               timestamp: log.timestamp, // Keep most recent time
               notes: log.notes || updated[lastInIndex].notes,
             };
-            updated[lastInIndex] = consolidatedLog;
 
-            // Only delete redundant duplicate doc in Firestore after persisting the consolidated parent doc
-            if (
-              log.id &&
-              log.id !== lastIn.id &&
-              !this.pendingLocalMutations.has(log.id)
-            ) {
-              consolidatedParentWrites.push(consolidatedLog);
+            // Queue redundant duplicate document for deletion from Firestore
+            if (log.id && log.id !== lastIn.id) {
               redundantCloudIds.push(log.id);
             }
           } else {
@@ -586,37 +440,28 @@ class AttendanceService {
       }
     });
 
-    // Deduplicate only records within the same archive scope that share identical student, date, timeIn, and timeOut
+    // Deduplicate any records that share identical student, date, timeIn, and timeOut
     const seenShifts = new Set<string>();
     const deduplicated: AttendanceLog[] = [];
     for (const log of updated) {
-      const scopeTag = log.isArchived ? 'ARC' : 'ACT';
-      const shiftKey = `${scopeTag}_${log.scholarId}_${log.date}_${log.timeIn || log.timeDisplay}_${log.timeOut || 'in_progress'}`;
+      const shiftKey = `${log.scholarId}_${log.date}_${log.timeIn || log.timeDisplay}_${log.timeOut || 'in_progress'}`;
       if (!seenShifts.has(shiftKey)) {
         seenShifts.add(shiftKey);
         deduplicated.push(log);
-      } else if (log.id && !this.pendingLocalMutations.has(log.id)) {
+      } else if (log.id) {
         redundantCloudIds.push(log.id);
       }
     }
 
-    // Persist consolidated shift records before cleaning up redundant duplicate Firestore documents
-    if (allowCloudCleanup && redundantCloudIds.length > 0) {
-      setTimeout(async () => {
-        for (const parentLog of consolidatedParentWrites) {
-          try {
-            await setDoc(doc(db, COLLECTION_NAME, parentLog.id), this.prepareAttendanceDocForFirestore(parentLog));
-          } catch {
-            // Skip deleting redundant children if parent save fails
-            return;
-          }
-        }
-        for (const id of redundantCloudIds) {
-          if (this.pendingLocalMutations.has(id)) continue;
+    // Clean up redundant duplicate Firestore documents in the background
+    if (redundantCloudIds.length > 0) {
+      setTimeout(() => {
+        redundantCloudIds.forEach(async (id) => {
+          if (this.pendingMutations.has(id)) return;
           try {
             await deleteDoc(doc(db, COLLECTION_NAME, id));
           } catch {}
-        }
+        });
       }, 1500);
     }
 
@@ -677,67 +522,55 @@ class AttendanceService {
     }
   }
 
-  private initFirestoreListener() {
-    if (typeof window === 'undefined') return;
+  private pruneExpiredMutations() {
+    const now = Date.now();
+    this.pendingMutations.forEach((entry, id) => {
+      if (entry.expiresAt <= now) {
+        this.pendingMutations.delete(id);
+      }
+    });
+  }
+
+  public async refreshFromFirestore(): Promise<void> {
+    if (typeof window === 'undefined' || this.isRefreshing) return;
+    this.isRefreshing = true;
 
     try {
       const colRef = collection(db, COLLECTION_NAME);
-      this.unsubscribeFirestore = onSnapshot(
-        colRef,
-        (snapshot) => {
-          const cloudLogsById = new Map<string, AttendanceLog>();
-          snapshot.forEach((d) => {
-            const data = { ...(d.data() as AttendanceLog), id: d.id };
-            cloudLogsById.set(d.id, data);
-          });
+      const snapshot = await getDocs(colRef);
+      if (snapshot.empty && snapshot.metadata.fromCache && this.logs.length > 0) {
+        return;
+      }
 
-          // Clear pending local mutations only once confirmed on server snapshot
-          if (!snapshot.metadata.hasPendingWrites) {
-            this.pendingLocalMutations.forEach((pendingLog, id) => {
-              const cloudMatch = cloudLogsById.get(id);
-              if (
-                cloudMatch &&
-                cloudMatch.action === pendingLog.action &&
-                cloudMatch.timestamp === pendingLog.timestamp &&
-                (cloudMatch.timeOut || '') === (pendingLog.timeOut || '') &&
-                Boolean(cloudMatch.isArchived) === Boolean(pendingLog.isArchived)
-              ) {
-                this.pendingLocalMutations.delete(id);
-              }
-            });
-            this.pendingDeletedIds.forEach((id) => {
-              if (!cloudLogsById.has(id)) {
-                this.pendingDeletedIds.delete(id);
-              }
-            });
-            this.persistPendingQueues();
-          }
+      this.pruneExpiredMutations();
+      const byId = new Map<string, AttendanceLog>();
+      snapshot.forEach((d) => {
+        const data = d.data() as AttendanceLog;
+        const resolvedId = data.id || d.id;
+        byId.set(resolvedId, {
+          ...data,
+          id: resolvedId,
+        });
+      });
 
-          const mergedLogs = this.mergeWithPendingMutations(Array.from(cloudLogsById.values()));
-
-          // Cloud Firestore is the centralized single source of truth across all devices,
-          // protected against overwriting any unconfirmed local scans/mutations.
-          this.logs = this.standardizeLogDurations(mergedLogs, !snapshot.metadata.hasPendingWrites);
-          this.persistLocal();
-          this.notifyListeners();
-
-          if (
-            !isFirestoreQuotaExceeded() &&
-            (this.pendingLocalMutations.size > 0 || this.pendingDeletedIds.size > 0)
-          ) {
-            this.flushPendingQueues();
-          }
-        },
-        (error) => {
-          if (isFirestoreQuotaError(error)) {
-            markFirestoreQuotaExceeded();
-          }
-          console.warn('Firestore onSnapshot attendance listener warning:', error);
-          this.notifyListeners();
+      this.pendingMutations.forEach((mut, id) => {
+        if (mut.type === 'delete') {
+          byId.delete(id);
+        } else if (mut.type === 'upsert' && mut.log) {
+          byId.set(id, mut.log);
         }
-      );
+      });
+
+      this.logs = this.standardizeLogDurations(Array.from(byId.values()));
+      this.persistLocal();
+      this.notifyListeners();
     } catch (err) {
-      console.warn('Real-time attendance listener fallback:', err);
+      if (!isQuotaExceededError(err)) {
+        console.warn('Attendance fetch notice (using local cache):', err);
+      }
+      this.notifyListeners();
+    } finally {
+      this.isRefreshing = false;
     }
   }
 
@@ -836,7 +669,7 @@ class AttendanceService {
     if (todayScholarLogs.length > 0) {
       const lastScanLog = todayScholarLogs[todayScholarLogs.length - 1];
       const timeDiffMs = now.getTime() - new Date(lastScanLog.timestamp).getTime();
-      if (timeDiffMs >= 0 && timeDiffMs < 5000) {
+      if (timeDiffMs < 5000) {
         return {
           success: false,
           method,
@@ -885,18 +718,28 @@ class AttendanceService {
         timestamp: now.toISOString(),
       };
 
-      // Protect against onSnapshot overwriting before Firestore confirms, then update in memory & local storage
-      this.trackPendingMutation(resultingLog);
+      // Update in memory and local storage
+      this.pendingMutations.set(openLog.id, {
+        type: 'upsert',
+        log: resultingLog,
+        expiresAt: Date.now() + 10_000,
+      });
       this.logs[openLogIndex] = resultingLog;
       this.persistLocal();
       this.notifyListeners();
 
       // Sync updated completed shift to Cloud Firestore
       try {
-        const cleaned = this.prepareAttendanceDocForFirestore(resultingLog);
+        const cleaned = cleanObjectForFirestore(resultingLog);
         await setDoc(doc(db, COLLECTION_NAME, openLog.id), cleaned);
+        this.pendingMutations.set(openLog.id, {
+          type: 'upsert',
+          log: resultingLog,
+          expiresAt: Date.now() + 2_000,
+        });
+        syncService.notifyRemoteChange('attendance', `TIME OUT recorded for ${scholar.name}`);
       } catch (cloudErr) {
-        console.warn('Firestore attendance log update notice (queued for retry):', cloudErr);
+        console.warn('Firestore attendance log update notice:', cloudErr);
       }
     } else {
       // THIS IS A NEW TIME IN: Create a new single duty shift record
@@ -932,18 +775,28 @@ class AttendanceService {
         method,
       };
 
-      // Protect against onSnapshot overwriting before Firestore confirms, then record locally
-      this.trackPendingMutation(resultingLog);
+      // Immediately record in-memory and local storage
+      this.pendingMutations.set(logId, {
+        type: 'upsert',
+        log: resultingLog,
+        expiresAt: Date.now() + 10_000,
+      });
       this.logs.unshift(resultingLog);
       this.persistLocal();
       this.notifyListeners();
 
       // Sync to Cloud Firestore
       try {
-        const cleaned = this.prepareAttendanceDocForFirestore(resultingLog);
+        const cleaned = cleanObjectForFirestore(resultingLog);
         await setDoc(doc(db, COLLECTION_NAME, logId), cleaned);
+        this.pendingMutations.set(logId, {
+          type: 'upsert',
+          log: resultingLog,
+          expiresAt: Date.now() + 2_000,
+        });
+        syncService.notifyRemoteChange('attendance', `TIME IN recorded for ${scholar.name}`);
       } catch (cloudErr) {
-        console.warn('Firestore attendance log sync notice (queued locally for retry):', cloudErr);
+        console.warn('Firestore attendance log sync notice (saved locally):', cloudErr);
       }
     }
 
@@ -1061,7 +914,7 @@ class AttendanceService {
         }
       } else {
         const prevLogs = this.logs
-          .filter((l) => !l.isArchived && l.scholarId === entry.scholarId && l.date === entry.date && l.action === 'TIME IN')
+          .filter((l) => l.scholarId === entry.scholarId && l.date === entry.date && l.action === 'TIME IN')
           .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
 
         if (prevLogs.length > 0) {
@@ -1130,14 +983,24 @@ class AttendanceService {
       notes: entry.notes || 'Admin manual entry',
     };
 
-    this.trackPendingMutation(newLog);
+    this.pendingMutations.set(logId, {
+      type: 'upsert',
+      log: newLog,
+      expiresAt: Date.now() + 10_000,
+    });
     this.logs.unshift(newLog);
     this.persistLocal();
     this.notifyListeners();
 
     try {
-      const cleaned = this.prepareAttendanceDocForFirestore(newLog);
+      const cleaned = cleanObjectForFirestore(newLog);
       await setDoc(doc(db, COLLECTION_NAME, logId), cleaned);
+      this.pendingMutations.set(logId, {
+        type: 'upsert',
+        log: newLog,
+        expiresAt: Date.now() + 2_000,
+      });
+      syncService.notifyRemoteChange('attendance', `Manual log recorded for ${scholar.name}`);
     } catch (error) {
       console.warn('Firestore manual log write notice:', error);
     }
@@ -1240,12 +1103,22 @@ class AttendanceService {
       this.logs.unshift(shiftLog);
     }
 
-    this.trackPendingMutation(shiftLog);
+    this.pendingMutations.set(logId, {
+      type: 'upsert',
+      log: shiftLog,
+      expiresAt: Date.now() + 10_000,
+    });
     this.persistLocal();
     this.notifyListeners();
 
     try {
-      await setDoc(doc(db, COLLECTION_NAME, logId), this.prepareAttendanceDocForFirestore(shiftLog));
+      await setDoc(doc(db, COLLECTION_NAME, logId), cleanObjectForFirestore(shiftLog));
+      this.pendingMutations.set(logId, {
+        type: 'upsert',
+        log: shiftLog,
+        expiresAt: Date.now() + 2_000,
+      });
+      syncService.notifyRemoteChange('attendance', `Manual shift recorded for ${scholar.name}`);
     } catch (error) {
       console.warn('Firestore manual shift write notice:', error);
     }
@@ -1254,13 +1127,17 @@ class AttendanceService {
   }
 
   public async deleteLog(id: string): Promise<void> {
-    this.trackPendingDeletion(id);
+    this.pendingMutations.set(id, {
+      type: 'delete',
+      expiresAt: Date.now() + 10_000,
+    });
     this.logs = this.logs.filter((l) => l.id !== id);
     this.persistLocal();
     this.notifyListeners();
 
     try {
       await deleteDoc(doc(db, COLLECTION_NAME, id));
+      syncService.notifyRemoteChange('attendance', `Deleted attendance log ${id}`);
     } catch (error) {
       console.warn('Firestore delete log notice:', error);
     }
@@ -1295,14 +1172,24 @@ class AttendanceService {
       }
     }
 
-    this.trackPendingMutation(updated);
+    this.pendingMutations.set(id, {
+      type: 'upsert',
+      log: updated,
+      expiresAt: Date.now() + 10_000,
+    });
     this.logs[idx] = updated;
     this.persistLocal();
     this.notifyListeners();
 
     try {
-      const cleaned = this.prepareAttendanceDocForFirestore(updated);
+      const cleaned = cleanObjectForFirestore(updated);
       await setDoc(doc(db, COLLECTION_NAME, id), cleaned);
+      this.pendingMutations.set(id, {
+        type: 'upsert',
+        log: updated,
+        expiresAt: Date.now() + 2_000,
+      });
+      syncService.notifyRemoteChange('attendance', `Updated attendance log ${id}`);
     } catch (err) {
       console.warn('Firestore updateLog notice:', err);
     }
@@ -1340,7 +1227,7 @@ class AttendanceService {
           options.completedSemester?.trim() ||
           scholar?.dutySemester?.trim() ||
           fallbackGlobalSemester;
-        const updatedArchivedLog: AttendanceLog = {
+        return {
           ...log,
           semester: resolvedSem,
           isArchived: true,
@@ -1348,8 +1235,6 @@ class AttendanceService {
           archivedReason: reason,
           archiveBatchId: batchId,
         };
-        this.trackPendingMutation(updatedArchivedLog);
-        return updatedArchivedLog;
       }
       return log;
     });
@@ -1369,11 +1254,12 @@ class AttendanceService {
             const logDoc = this.logs.find((l) => l.id === id);
             if (logDoc) {
               const docRef = doc(db, COLLECTION_NAME, id);
-              batch.set(docRef, this.prepareAttendanceDocForFirestore(logDoc));
+              batch.set(docRef, cleanObjectForFirestore(logDoc));
             }
           });
           await batch.commit();
         }
+        syncService.notifyRemoteChange('attendance', `Archived ${count} duty hour logs`);
       }
     } catch (err) {
       console.warn('Firestore batch archive duty hours warning:', err);
@@ -1396,7 +1282,10 @@ class AttendanceService {
       if (matchesScholar) {
         deletedCount++;
         idsToDelete.push(log.id);
-        this.trackPendingDeletion(log.id);
+        this.pendingMutations.set(log.id, {
+          type: 'delete',
+          expiresAt: Date.now() + 10_000,
+        });
         return false;
       }
       return true;
@@ -1417,6 +1306,7 @@ class AttendanceService {
           });
           await batch.commit();
         }
+        syncService.notifyRemoteChange('attendance', `Reset ${deletedCount} duty hour logs`);
       }
     } catch (err) {
       console.warn('Firestore reset duty hours delete warning:', err);
@@ -1442,9 +1332,7 @@ class AttendanceService {
         count++;
         targetIds.push(log.id);
         const { isArchived, archivedAt, archivedReason, archiveBatchId, ...rest } = log;
-        const restoredLog = rest as AttendanceLog;
-        this.trackPendingMutation(restoredLog);
-        return restoredLog;
+        return rest as AttendanceLog;
       }
       return log;
     });
@@ -1462,11 +1350,12 @@ class AttendanceService {
             const logDoc = this.logs.find((l) => l.id === id);
             if (logDoc) {
               const docRef = doc(db, COLLECTION_NAME, id);
-              batch.set(docRef, this.prepareAttendanceDocForFirestore(logDoc));
+              batch.set(docRef, cleanObjectForFirestore(logDoc));
             }
           });
           await batch.commit();
         }
+        syncService.notifyRemoteChange('attendance', `Restored ${count} archived logs`);
       }
     } catch (err) {
       console.warn('Firestore restore archived duty hours warning:', err);
@@ -1694,14 +1583,9 @@ class AttendanceService {
       timeOut = timeOut || log.timeDisplay;
 
       if (!timeIn || timeIn === timeOut || timeIn === '—') {
-        // Look up corresponding TIME IN for this scholar on the same date & archive status
+        // Look up corresponding TIME IN for this scholar on the same date
         const scholarLogs = this.logs
-          .filter(
-            (l) =>
-              l.scholarId === log.scholarId &&
-              l.date === log.date &&
-              Boolean(l.isArchived) === Boolean(log.isArchived)
-          )
+          .filter((l) => l.scholarId === log.scholarId && l.date === log.date)
           .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
 
         const prevIn = scholarLogs
@@ -1791,11 +1675,11 @@ class AttendanceService {
 
     const yesterdayObj = new Date();
     yesterdayObj.setDate(yesterdayObj.getDate() - 1);
-    const yesterday = formatLocalDateString(yesterdayObj);
+    const yesterday = yesterdayObj.toISOString().split('T')[0];
 
     const weekAgoObj = new Date();
     weekAgoObj.setDate(weekAgoObj.getDate() - 7);
-    const weekAgo = formatLocalDateString(weekAgoObj);
+    const weekAgo = weekAgoObj.toISOString().split('T')[0];
 
     const fallbackSemester = settingsService.getSettings().semesterTitle || 'AY 2026-2027 1st Semester';
     const scholarSemesterCache = new Map<string, string>();
@@ -1972,7 +1856,7 @@ class AttendanceService {
 
     const weekAgoObj = new Date();
     weekAgoObj.setDate(weekAgoObj.getDate() - 7);
-    const weekAgoStr = formatLocalDateString(weekAgoObj);
+    const weekAgoStr = weekAgoObj.toISOString().split('T')[0];
 
     const fallbackSemester = settingsService.getSettings().semesterTitle || 'AY 2026-2027 1st Semester';
     const scholarById = new Map<string, Scholar>(scholars.map((s) => [s.id, s]));

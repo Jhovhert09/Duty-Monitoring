@@ -1,5 +1,5 @@
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { cleanObjectForFirestore, db, isFirestoreQuotaError, markFirestoreQuotaExceeded } from '../firebase';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { cleanObjectForFirestore, db, isQuotaExceededError } from '../firebase';
 import {
   AffiliationType,
   DutyGoalSettings,
@@ -7,6 +7,7 @@ import {
   SystemOrganizationConfig,
   SystemSignatories,
 } from '../types';
+import { syncService } from './syncService';
 
 const COLLECTION_NAME = 'system_settings';
 const DOC_ID = 'duty_config';
@@ -248,11 +249,21 @@ export const DEFAULT_DUTY_SETTINGS: DutyGoalSettings = {
 class SettingsService {
   private settings: DutyGoalSettings = DEFAULT_DUTY_SETTINGS;
   private listeners: ((settings: DutyGoalSettings) => void)[] = [];
-  private unsubscribeFirestore: (() => void) | null = null;
+  private isRefreshing = false;
 
   constructor() {
     this.loadFromCache();
-    this.initFirestoreListener();
+    void this.refreshFromFirestore();
+
+    if (typeof window !== 'undefined') {
+      syncService.onAreaRefresh('settings', () => this.refreshFromFirestore());
+      window.addEventListener('storage', (e) => {
+        if (e.key === LOCAL_STORAGE_KEY && e.newValue) {
+          this.loadFromCache();
+          this.notify();
+        }
+      });
+    }
   }
 
   private normalizeLegacyBranding(data: Partial<DutyGoalSettings>): {
@@ -307,40 +318,30 @@ class SettingsService {
     }
   }
 
-  private initFirestoreListener() {
-    if (typeof window === 'undefined') return;
+  public async refreshFromFirestore(): Promise<void> {
+    if (typeof window === 'undefined' || this.isRefreshing) return;
+    this.isRefreshing = true;
     try {
       const docRef = doc(db, COLLECTION_NAME, DOC_ID);
-      this.unsubscribeFirestore = onSnapshot(
-        docRef,
-        (snap) => {
-          if (snap.exists()) {
-            const data = snap.data() as Partial<DutyGoalSettings>;
-            const { normalized, migrated } = this.normalizeLegacyBranding(data);
-            this.settings = normalized;
-            this.saveToCache(this.settings);
-            this.notify();
-            if (migrated) {
-              this.saveSettingsToFirestore(this.settings).catch((err) =>
-                console.warn('Legacy branding migration sync deferred:', err)
-              );
-            }
-          } else {
-            // Seed initial duty goal settings to Firestore if not yet set
-            this.saveSettingsToFirestore(DEFAULT_DUTY_SETTINGS).catch((err) =>
-              console.warn('Initial settings sync deferred:', err)
-            );
-          }
-        },
-        (err) => {
-          if (isFirestoreQuotaError(err)) {
-            markFirestoreQuotaExceeded();
-          }
-          console.warn('Duty settings Firestore listener failed, using local cache:', err);
+      const snap = await getDoc(docRef);
+      if (snap.exists()) {
+        const data = snap.data() as Partial<DutyGoalSettings>;
+        const { normalized, migrated } = this.normalizeLegacyBranding(data);
+        this.settings = normalized;
+        this.saveToCache(this.settings);
+        this.notify();
+        if (migrated) {
+          this.saveSettingsToFirestore(this.settings).catch(() => {});
         }
-      );
+      } else {
+        await this.saveSettingsToFirestore(DEFAULT_DUTY_SETTINGS).catch(() => {});
+      }
     } catch (err) {
-      console.warn('Error setting up settings Firestore listener:', err);
+      if (!isQuotaExceededError(err)) {
+        console.warn('Duty settings fetch notice (using local cache):', err);
+      }
+    } finally {
+      this.isRefreshing = false;
     }
   }
 
@@ -466,6 +467,7 @@ class SettingsService {
     this.notify();
 
     await this.saveSettingsToFirestore(updated);
+    syncService.notifyRemoteChange('settings', 'Updated system settings');
     return updated;
   }
 

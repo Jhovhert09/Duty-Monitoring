@@ -3,15 +3,14 @@ import {
   deleteDoc,
   doc,
   getDocs,
-  onSnapshot,
   query,
   setDoc,
-  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { cleanObjectForFirestore, db, isFirestoreQuotaError, markFirestoreQuotaExceeded } from '../firebase';
+import { cleanObjectForFirestore, db, isQuotaExceededError } from '../firebase';
 import { Scholar } from '../types';
+import { syncService } from './syncService';
 
 const COLLECTION_NAME = 'scholars';
 const LOCAL_STORAGE_KEY = 'osc_duty_scholars_cache_v2';
@@ -117,12 +116,26 @@ class RosterService {
   private scholars: Scholar[] = [];
   private docIdByScholarId = new Map<string, string>();
   private listeners: ((scholars: Scholar[]) => void)[] = [];
-  private unsubscribeFirestore: (() => void) | null = null;
   private isInitialized = false;
+  private isRefreshing = false;
+  private pendingMutations = new Map<
+    string,
+    { type: 'upsert' | 'delete'; scholar?: Scholar; expiresAt: number }
+  >();
 
   constructor() {
     this.loadInitialScholars();
-    this.initFirestoreListener();
+    void this.refreshFromFirestore();
+
+    if (typeof window !== 'undefined') {
+      syncService.onAreaRefresh('scholars', () => this.refreshFromFirestore());
+      window.addEventListener('storage', (e) => {
+        if (e.key === LOCAL_STORAGE_KEY && e.newValue) {
+          this.loadInitialScholars();
+          this.notifyListeners();
+        }
+      });
+    }
   }
 
   private loadInitialScholars() {
@@ -153,59 +166,71 @@ class RosterService {
     }
   }
 
-  private initFirestoreListener() {
-    if (typeof window === 'undefined') return;
+  private pruneExpiredMutations() {
+    const now = Date.now();
+    this.pendingMutations.forEach((entry, id) => {
+      if (entry.expiresAt <= now) {
+        this.pendingMutations.delete(id);
+      }
+    });
+  }
+
+  public async refreshFromFirestore(): Promise<void> {
+    if (typeof window === 'undefined' || this.isRefreshing) return;
+    this.isRefreshing = true;
 
     try {
       const colRef = collection(db, COLLECTION_NAME);
-      this.unsubscribeFirestore = onSnapshot(
-        colRef,
-        async (snapshot) => {
-          const hasExplicitEmptyCache =
-            typeof window !== 'undefined' && localStorage.getItem(LOCAL_STORAGE_KEY) === '[]';
-          if (snapshot.empty && !this.isInitialized && !hasExplicitEmptyCache) {
-            await this.seedDefaultsToCloud();
-            return;
-          }
-
-          const cloudScholars: Scholar[] = [];
-          const nextDocMap = new Map<string, string>();
-          snapshot.forEach((d) => {
-            const data = d.data() as Scholar;
-            const resolvedId = data.id || d.id;
-            nextDocMap.set(resolvedId, d.id);
-            cloudScholars.push({
-              ...data,
-              id: resolvedId,
-            });
-          });
-
-          // The centralized cloud Firestore database is the single source of truth across all devices
-          cloudScholars.sort((a, b) => a.name.localeCompare(b.name));
-          this.docIdByScholarId = nextDocMap;
-          this.scholars = cloudScholars;
-          this.persistLocal();
-          this.isInitialized = true;
-          this.notifyListeners();
-        },
-        (error) => {
-          if (isFirestoreQuotaError(error)) {
-            markFirestoreQuotaExceeded();
-          }
-          console.warn('Firestore onSnapshot roster listener warning:', error);
-          if (this.scholars.length === 0) {
-            this.scholars = [...DEFAULT_SCHOLARS];
-            this.persistLocal();
-          }
-          this.notifyListeners();
-        }
-      );
-    } catch (err) {
-      console.warn('Real-time roster listener fallback to local:', err);
-      if (this.scholars.length === 0) {
-        this.scholars = [...DEFAULT_SCHOLARS];
+      const snapshot = await getDocs(colRef);
+      const hasExplicitEmptyCache =
+        typeof window !== 'undefined' && localStorage.getItem(LOCAL_STORAGE_KEY) === '[]';
+      if (snapshot.empty && !this.isInitialized && !hasExplicitEmptyCache && !snapshot.metadata.fromCache) {
+        await this.seedDefaultsToCloud();
+        return;
       }
+
+      this.pruneExpiredMutations();
+      const byId = new Map<string, Scholar>();
+      const nextDocMap = new Map<string, string>();
+
+      snapshot.forEach((d) => {
+        const data = d.data() as Scholar;
+        const resolvedId = data.id || d.id;
+        nextDocMap.set(resolvedId, d.id);
+        byId.set(resolvedId, {
+          ...data,
+          id: resolvedId,
+        });
+      });
+
+      this.pendingMutations.forEach((mut, id) => {
+        if (mut.type === 'delete') {
+          byId.delete(id);
+          nextDocMap.delete(id);
+        } else if (mut.type === 'upsert' && mut.scholar) {
+          byId.set(id, mut.scholar);
+        }
+      });
+
+      const cloudScholars = Array.from(byId.values());
+      cloudScholars.sort((a, b) => a.name.localeCompare(b.name));
+      this.docIdByScholarId = nextDocMap;
+      this.scholars = cloudScholars;
+      this.persistLocal();
+      this.isInitialized = true;
       this.notifyListeners();
+    } catch (err) {
+      if (!isQuotaExceededError(err)) {
+        console.warn('Roster fetch notice (using local cache):', err);
+      }
+      if (this.scholars.length === 0 && !this.isInitialized) {
+        this.scholars = [...DEFAULT_SCHOLARS];
+        this.persistLocal();
+      }
+      this.isInitialized = true;
+      this.notifyListeners();
+    } finally {
+      this.isRefreshing = false;
     }
   }
 
@@ -390,6 +415,11 @@ class RosterService {
     };
 
     // Update in-memory immediately & persist locally
+    this.pendingMutations.set(newId, {
+      type: 'upsert',
+      scholar: newScholar,
+      expiresAt: Date.now() + 10_000,
+    });
     this.scholars.push(newScholar);
     this.persistLocal();
     this.notifyListeners();
@@ -397,6 +427,12 @@ class RosterService {
     try {
       const cleaned = cleanObjectForFirestore(newScholar);
       await setDoc(doc(db, COLLECTION_NAME, newId), cleaned);
+      this.pendingMutations.set(newId, {
+        type: 'upsert',
+        scholar: newScholar,
+        expiresAt: Date.now() + 2_000,
+      });
+      syncService.notifyRemoteChange('scholars', `Added scholar ${newScholar.name}`);
     } catch (error) {
       console.warn('Firestore addScholar write notice:', error);
     }
@@ -424,6 +460,11 @@ class RosterService {
       updatedAt: new Date().toISOString(),
     };
 
+    this.pendingMutations.set(id, {
+      type: 'upsert',
+      scholar: updatedScholar,
+      expiresAt: Date.now() + 10_000,
+    });
     const idx = this.scholars.findIndex((s) => s.id === id);
     if (idx !== -1) {
       this.scholars[idx] = updatedScholar;
@@ -436,6 +477,12 @@ class RosterService {
     try {
       const cleaned = cleanObjectForFirestore(updatedScholar);
       await setDoc(doc(db, COLLECTION_NAME, id), cleaned, { merge: true });
+      this.pendingMutations.set(id, {
+        type: 'upsert',
+        scholar: updatedScholar,
+        expiresAt: Date.now() + 2_000,
+      });
+      syncService.notifyRemoteChange('scholars', `Updated scholar ${updatedScholar.name}`);
     } catch (error) {
       console.warn('Firestore updateScholar write notice:', error);
     }
@@ -526,6 +573,7 @@ class RosterService {
         });
         await batch.commit();
       }
+      syncService.notifyRemoteChange('scholars', 'Updated semester for all scholars');
     } catch (error) {
       console.warn('Firestore bulk updateAllScholarsSemester notice:', error);
     }
@@ -535,6 +583,10 @@ class RosterService {
 
   public async deleteScholar(id: string): Promise<void> {
     const mappedDocId = this.docIdByScholarId.get(id);
+    this.pendingMutations.set(id, {
+      type: 'delete',
+      expiresAt: Date.now() + 10_000,
+    });
     this.isInitialized = true;
     this.scholars = this.scholars.filter((s) => s.id !== id);
     this.docIdByScholarId.delete(id);
@@ -564,6 +616,7 @@ class RosterService {
         console.warn(`Firestore deleteScholar notice (${targetDocId}):`, error);
       }
     }
+    syncService.notifyRemoteChange('scholars', `Deleted scholar ${id}`);
   }
 }
 

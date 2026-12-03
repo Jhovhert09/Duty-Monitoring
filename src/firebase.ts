@@ -1,57 +1,13 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
-import {
-  doc,
-  Firestore,
-  getDocFromServer,
-  getFirestore,
-  initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
-} from 'firebase/firestore';
+import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
-let firestoreInstance: Firestore;
-try {
-  firestoreInstance = initializeFirestore(
-    app,
-    {
-      localCache: persistentLocalCache({
-        tabManager: persistentMultipleTabManager(),
-      }),
-    },
-    firebaseConfig.firestoreDatabaseId
-  );
-} catch {
-  firestoreInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId); /* CRITICAL: The app will break without this line */
-}
-
-export const db = firestoreInstance;
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
-
-let firestoreQuotaExceeded = false;
-
-export function isFirestoreQuotaError(error: unknown): boolean {
-  if (!error) return false;
-  const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code) : '';
-  const message = error instanceof Error ? error.message : String(error);
-  return (
-    code === 'resource-exhausted' ||
-    message.includes('resource-exhausted') ||
-    message.includes('Quota limit exceeded') ||
-    message.includes('Quota exceeded')
-  );
-}
-
-export function markFirestoreQuotaExceeded(): void {
-  firestoreQuotaExceeded = true;
-}
-
-export function isFirestoreQuotaExceeded(): boolean {
-  return firestoreQuotaExceeded;
-}
+export const googleAuthProvider = new GoogleAuthProvider();
 
 export enum OperationType {
   CREATE = 'create',
@@ -79,15 +35,30 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+export function isQuotaExceededError(error: unknown): boolean {
+  if (!error) return false;
+  const code = typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code) : '';
+  const msg = error instanceof Error ? error.message : String(error);
+  return (
+    code.includes('resource-exhausted') ||
+    msg.toLowerCase().includes('resource-exhausted') ||
+    msg.toLowerCase().includes('quota limit exceeded')
+  );
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: auth.currentUser?.uid ?? null,
+      email: auth.currentUser?.email ?? null,
+      emailVerified: auth.currentUser?.emailVerified ?? null,
+      isAnonymous: auth.currentUser?.isAnonymous ?? null,
+      tenantId: auth.currentUser?.tenantId ?? null,
       providerInfo:
         auth.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
@@ -101,33 +72,43 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   throw new Error(JSON.stringify(errInfo));
 }
 
-/**
- * Strips all undefined fields to prevent Firestore "Unsupported field value: undefined" runtime errors
- */
-export function cleanObjectForFirestore<T extends Record<string, any>>(obj: T): Record<string, any> {
-  const result: Record<string, any> = {};
-  for (const [key, value] of Object.entries(obj)) {
-    if (value !== undefined) {
-      result[key] = value;
-    }
+export function cleanObjectForFirestore<T>(obj: T): T {
+  if (obj === null || obj === undefined) {
+    return obj;
   }
-  return result;
+  if (Array.isArray(obj)) {
+    return obj
+      .filter((item) => item !== undefined)
+      .map((item) => cleanObjectForFirestore(item)) as unknown as T;
+  }
+  if (obj instanceof Date) {
+    return obj;
+  }
+  if (typeof obj === 'object') {
+    const cleaned: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(obj as Record<string, unknown>)) {
+      if (value !== undefined) {
+        cleaned[key] = cleanObjectForFirestore(value);
+      }
+    }
+    return cleaned as T;
+  }
+  return obj;
 }
 
-export async function testConnection(): Promise<boolean> {
+async function testConnection() {
+  if (typeof window === 'undefined') return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
-    console.log('Centralized Firebase Firestore connection established successfully.');
-    return true;
   } catch (error) {
-    if (isFirestoreQuotaError(error)) {
-      markFirestoreQuotaExceeded();
-      console.warn('Firestore daily quota exceeded; running from local cache until quota resets.');
-      return false;
-    }
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.warn('Firebase connection check: Client currently offline or initializing.');
+      console.error('Please check your Firebase configuration.');
+    } else if (isQuotaExceededError(error)) {
+      console.warn('Firestore quota notice during connection test (using cached data).');
     }
-    return false;
   }
 }
+
+void testConnection();
+
+export default app;
