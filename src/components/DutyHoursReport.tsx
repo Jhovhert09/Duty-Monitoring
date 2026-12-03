@@ -48,6 +48,8 @@ import { ResetArchivedHoursModal } from './ResetArchivedHoursModal';
 import { ArchivedHoursRepositoryModal } from './ArchivedHoursRepositoryModal';
 import { DTRTestTemplateModal } from './DTRTestTemplateModal';
 import { ExportDetailsModal } from './ExportDetailsModal';
+import { exportStatsService } from '../services/exportStatsService';
+import { ExportedShiftsModal } from './ExportedShiftsModal';
 
 interface DutyHoursReportProps {
   scholars: Scholar[];
@@ -77,6 +79,8 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
   const [showArchiveResetModal, setShowArchiveResetModal] = useState<boolean>(false);
   const [showArchivedRepositoryModal, setShowArchivedRepositoryModal] = useState<boolean>(false);
   const [showDTRTemplateModal, setShowDTRTemplateModal] = useState<boolean>(false);
+  const [showExportedShiftsModal, setShowExportedShiftsModal] = useState<boolean>(false);
+  const [totalExportedShifts, setTotalExportedShifts] = useState<number>(0);
   const [targetScholarForReset, setTargetScholarForReset] = useState<string | null>(null);
   const [includeArchivedHours, setIncludeArchivedHours] = useState<boolean>(false);
   const [selectedScholarSummary, setSelectedScholarSummary] = useState<ScholarDutySummary | null>(null);
@@ -107,6 +111,18 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
     return () => unsub();
   }, []);
 
+  // Subscribe to all-time exported shifts count (Master Admin only)
+  useEffect(() => {
+    if (isRestricted) {
+      setTotalExportedShifts(0);
+      return;
+    }
+    const unsub = exportStatsService.subscribe((records) => {
+      setTotalExportedShifts(exportStatsService.computeSummary(records).totalExportedShifts);
+    });
+    return () => unsub();
+  }, [isRestricted]);
+
   // Enforce scoped export-only mode for delegated access credentials
   useEffect(() => {
     if (isRestricted) {
@@ -115,6 +131,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
       setShowArchiveResetModal(false);
       setShowArchivedRepositoryModal(false);
       setShowDTRTemplateModal(false);
+      setShowExportedShiftsModal(false);
       setIncludeArchivedHours(false);
       setIncludeHidden(false);
     }
@@ -187,9 +204,28 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
     label: string;
   } | null>(null);
 
+  const getReportScopeLabel = () => {
+    const periodLabel =
+      period === 'this-month'
+        ? 'This Month'
+        : period === 'this-week'
+        ? 'Past 7 Days'
+        : period === 'today'
+        ? 'Today'
+        : period === 'custom'
+        ? `Custom (${customStart || 'start'} to ${customEnd || 'end'})`
+        : 'All Time';
+    const parts = [periodLabel];
+    if (semesterFilter !== 'all') parts.push(semesterFilter);
+    if (affiliationFilter !== 'all') parts.push(affiliationFilter);
+    if (includeArchivedHours) parts.push('Incl. Archived');
+    return parts.join(' • ');
+  };
+
   const handleConfirmPendingExport = async (exportMeta: ExportMetadata) => {
     if (!pendingExport) return;
     const action = pendingExport;
+    const scopeDescription = getReportScopeLabel();
 
     if (action.type === 'summary-pdf') {
       setIsRunningSingleExport(true);
@@ -200,6 +236,18 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           targetGoalHours,
           exportMeta
         );
+        const shiftsCount = filteredSummaries.reduce((sum, s) => sum + s.completedShiftsCount, 0);
+        await exportStatsService.recordExport({
+          exportType: 'DUTY_HOURS_SUMMARY_PDF',
+          exportTitle: 'Official Duty Hours Summary (PDF)',
+          shiftsCount,
+          recordsCount: filteredSummaries.length,
+          scholarsCount: filteredSummaries.length,
+          scopeDescription,
+          exportedBy: exportMeta.exportedBy,
+          office: exportMeta.office,
+          exportedAtDisplay: exportMeta.exportedAt,
+        });
         adminLogService.recordLog(
           'REPORT_EXPORTED',
           'Exported Official Duty Hours Summary (PDF)',
@@ -222,6 +270,18 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           targetGoalHours,
           exportMeta
         );
+        const shiftsCount = filteredSummaries.reduce((sum, s) => sum + s.completedShiftsCount, 0);
+        await exportStatsService.recordExport({
+          exportType: 'DUTY_HOURS_SUMMARY_CSV',
+          exportTitle: 'Duty Hours Report (CSV)',
+          shiftsCount,
+          recordsCount: filteredSummaries.length,
+          scholarsCount: filteredSummaries.length,
+          scopeDescription,
+          exportedBy: exportMeta.exportedBy,
+          office: exportMeta.office,
+          exportedAtDisplay: exportMeta.exportedAt,
+        });
         adminLogService.recordLog(
           'REPORT_EXPORTED',
           'Exported Duty Hours Report (CSV)',
@@ -244,6 +304,17 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           targetGoalHours,
           exportMeta
         );
+        await exportStatsService.recordExport({
+          exportType: 'SCHOLAR_DTR_PDF',
+          exportTitle: 'Individual Scholar DTR (PDF)',
+          shiftsCount: action.summary.completedShiftsCount,
+          recordsCount: action.summary.sessions.length,
+          scholarsCount: 1,
+          scopeDescription: `${action.summary.name} • ${scopeDescription}`,
+          exportedBy: exportMeta.exportedBy,
+          office: exportMeta.office,
+          exportedAtDisplay: exportMeta.exportedAt,
+        });
         adminLogService.recordLog(
           'REPORT_EXPORTED',
           'Exported Individual Scholar DTR (PDF)',
@@ -274,6 +345,18 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           },
           exportMeta
         );
+        const shiftsCount = filteredSummaries.reduce((sum, s) => sum + s.completedShiftsCount, 0);
+        await exportStatsService.recordExport({
+          exportType: 'ALL_SCHOLAR_DTR_ZIP',
+          exportTitle: 'All Scholar DTRs Bundle (ZIP)',
+          shiftsCount,
+          recordsCount: filteredSummaries.length,
+          scholarsCount: filteredSummaries.length,
+          scopeDescription,
+          exportedBy: exportMeta.exportedBy,
+          office: exportMeta.office,
+          exportedAtDisplay: exportMeta.exportedAt,
+        });
         adminLogService.recordLog(
           'REPORT_EXPORTED',
           'Exported All Scholar DTRs (ZIP)',
@@ -403,6 +486,20 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
               >
                 <Clock className="w-3.5 h-3.5 text-amber-400" />
                 <span>View Archived Hours</span>
+              </button>
+
+              {/* Superadmin Only: View All-Time Total Exported Shifts From Start */}
+              <button
+                type="button"
+                onClick={() => setShowExportedShiftsModal(true)}
+                className="px-3.5 py-2 rounded-xl bg-purple-600/20 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
+                title="Superadmin Only: View cumulative total of exported shifts from the start and full export ledger"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-purple-400" />
+                <span>Exported Shifts (From Start):</span>
+                <span className="px-1.5 py-0.5 rounded-md bg-purple-950/80 border border-purple-400/40 text-purple-200 font-bold tabular-nums">
+                  {totalExportedShifts.toLocaleString()}
+                </span>
               </button>
             </>
           )}
@@ -1361,6 +1458,13 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
         onConfirm={handleConfirmPendingExport}
         onClose={() => setPendingExport(null)}
       />
+
+      {/* ======================================================== */}
+      {/* SUPERADMIN EXPORTED SHIFTS LEDGER (Master Admin Only)   */}
+      {/* ======================================================== */}
+      {!isRestricted && showExportedShiftsModal && (
+        <ExportedShiftsModal onClose={() => setShowExportedShiftsModal(false)} />
+      )}
     </div>
   );
 };

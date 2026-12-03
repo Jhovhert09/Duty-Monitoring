@@ -91,6 +91,60 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    function isValidShiftExportRecord(data, recordId) {
+      return data.keys().hasAll([
+        'id',
+        'exportType',
+        'exportTitle',
+        'shiftsCount',
+        'scopeDescription',
+        'exportedBy',
+        'office',
+        'exportedAtDisplay',
+        'accountUsername',
+        'accountRole',
+        'timestamp'
+      ])
+      && data.keys().hasOnly([
+        'id',
+        'exportType',
+        'exportTitle',
+        'shiftsCount',
+        'recordsCount',
+        'scholarsCount',
+        'scopeDescription',
+        'exportedBy',
+        'office',
+        'exportedAtDisplay',
+        'accountUsername',
+        'accountRole',
+        'timestamp'
+      ])
+      && data.id == recordId
+      && data.exportType in [
+        'ATTENDANCE_LOGS_PDF',
+        'ATTENDANCE_LOGS_CSV',
+        'DUTY_HOURS_SUMMARY_PDF',
+        'DUTY_HOURS_SUMMARY_CSV',
+        'SCHOLAR_DTR_PDF',
+        'ALL_SCHOLAR_DTR_ZIP',
+        'ARCHIVED_SCHOLAR_DTR_PDF',
+        'DTR_TEMPLATE_PDF',
+        'DTR_TEMPLATE_CSV'
+      ]
+      && data.exportTitle is string && data.exportTitle.size() >= 1 && data.exportTitle.size() <= 128
+      && data.shiftsCount is number && data.shiftsCount >= 0 && data.shiftsCount <= 1000000
+      && (!('recordsCount' in data) || (data.recordsCount is number && data.recordsCount >= 0 && data.recordsCount <= 1000000))
+      && (!('scholarsCount' in data) || (data.scholarsCount is number && data.scholarsCount >= 0 && data.scholarsCount <= 100000))
+      && data.scopeDescription is string && data.scopeDescription.size() <= 256
+      && data.exportedBy is string && data.exportedBy.size() >= 1 && data.exportedBy.size() <= 128
+      && data.office is string && data.office.size() >= 1 && data.office.size() <= 128
+      && data.exportedAtDisplay is string && data.exportedAtDisplay.size() <= 64
+      && data.accountUsername is string && data.accountUsername.size() >= 1 && data.accountUsername.size() <= 64
+      && data.accountRole is string && data.accountRole.size() >= 1 && data.accountRole.size() <= 64
+      && data.timestamp is string && data.timestamp.size() >= 10 && data.timestamp.size() <= 64;
+    }
+
     // Delegated account access credentials (schema-validated, isolated from master admin credentials)
     match /admin_access_accounts/{accountId} {
       allow get: if isValidAccessAccountId(accountId);
@@ -102,6 +156,14 @@ service cloud.firestore {
         && request.resource.data.username == resource.data.username
         && request.resource.data.createdAt == resource.data.createdAt;
       allow delete: if isValidAccessAccountId(accountId);
+    }
+
+    // Cumulative exported shifts audit ledger (immutable from the start)
+    match /shift_export_records/{recordId} {
+      allow get: if isValidAccessAccountId(recordId);
+      allow list: if true;
+      allow create: if isValidAccessAccountId(recordId) && isValidShiftExportRecord(request.resource.data, recordId);
+      allow update, delete: if false;
     }
   }
 }

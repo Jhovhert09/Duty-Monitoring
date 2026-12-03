@@ -29,11 +29,15 @@ import {
   Trash2,
   SlidersHorizontal,
   Zap,
+  Layers,
 } from 'lucide-react';
 import { RunningNeonCard } from './RunningNeonCard';
 import { AdminLog, AdminActionType } from '../types';
 import { adminLogService } from '../services/adminLogService';
+import { adminAuthService } from '../services/adminAuthService';
+import { exportStatsService } from '../services/exportStatsService';
 import { detectDeviceDetails, detectLocationDetails, requestPreciseGpsLocation } from '../services/deviceLocationService';
+import { ExportedShiftsModal } from './ExportedShiftsModal';
 
 interface AdminLogsViewProps {
   currentAdminUsername: string;
@@ -52,6 +56,9 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
   const [isRequestingGps, setIsRequestingGps] = useState(false);
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const isMasterAdmin = adminAuthService.isMasterAdmin();
+  const [totalExportedShifts, setTotalExportedShifts] = useState<number>(0);
+  const [showExportedShiftsModal, setShowExportedShiftsModal] = useState<boolean>(false);
 
   // Subscribe to live admin logs
   useEffect(() => {
@@ -60,6 +67,19 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
     });
     return () => unsub();
   }, []);
+
+  // Subscribe to cumulative exported shifts from the start (Master Admin only)
+  useEffect(() => {
+    if (!isMasterAdmin) {
+      setTotalExportedShifts(0);
+      setShowExportedShiftsModal(false);
+      return;
+    }
+    const unsub = exportStatsService.subscribe((records) => {
+      setTotalExportedShifts(exportStatsService.computeSummary(records).totalExportedShifts);
+    });
+    return () => unsub();
+  }, [isMasterAdmin]);
 
   // Fetch current session device and location
   useEffect(() => {
@@ -238,6 +258,21 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
 
         {/* Action Controls */}
         <div className="flex items-center gap-2 flex-wrap">
+          {isMasterAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowExportedShiftsModal(true)}
+              className="px-3.5 py-1.5 rounded-xl bg-purple-600/20 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/40 text-xs font-mono font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+              title="Superadmin Only: View cumulative total of exported shifts from the start and full export ledger"
+            >
+              <Layers className="w-3.5 h-3.5 text-purple-400" />
+              <span>Exported Shifts (From Start):</span>
+              <span className="px-1.5 py-0.5 rounded bg-purple-950/80 border border-purple-400/40 text-white tabular-nums">
+                {totalExportedShifts.toLocaleString()}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleRefresh}
@@ -865,6 +900,11 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
             </div>
           </div>
         </div>
+      )}
+
+      {/* Superadmin Cumulative Exported Shifts Ledger Modal */}
+      {isMasterAdmin && showExportedShiftsModal && (
+        <ExportedShiftsModal onClose={() => setShowExportedShiftsModal(false)} />
       )}
     </div>
   );

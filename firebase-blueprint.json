@@ -454,6 +454,99 @@
         }
       },
       "required": ["id", "username", "displayName", "role", "passwordHash", "salt", "active", "createdAt", "updatedAt"]
+    },
+    "ShiftExportRecord": {
+      "title": "ShiftExportRecord",
+      "description": "Immutable cumulative export audit record tracking how many shifts were exported from the start.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique shift export record document ID",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "exportType": {
+          "type": "string",
+          "enum": [
+            "ATTENDANCE_LOGS_PDF",
+            "ATTENDANCE_LOGS_CSV",
+            "DUTY_HOURS_SUMMARY_PDF",
+            "DUTY_HOURS_SUMMARY_CSV",
+            "SCHOLAR_DTR_PDF",
+            "ALL_SCHOLAR_DTR_ZIP",
+            "ARCHIVED_SCHOLAR_DTR_PDF",
+            "DTR_TEMPLATE_PDF",
+            "DTR_TEMPLATE_CSV"
+          ],
+          "description": "Export document type"
+        },
+        "exportTitle": {
+          "type": "string",
+          "description": "Human-readable title of the export",
+          "maxLength": 128
+        },
+        "shiftsCount": {
+          "type": "number",
+          "description": "Total completed duty shifts included in this export"
+        },
+        "recordsCount": {
+          "type": "number",
+          "description": "Optional total attendance log rows or entries included"
+        },
+        "scholarsCount": {
+          "type": "number",
+          "description": "Optional number of distinct scholars covered"
+        },
+        "scopeDescription": {
+          "type": "string",
+          "description": "Filter scope, period, or scholar name covered by export",
+          "maxLength": 256
+        },
+        "exportedBy": {
+          "type": "string",
+          "description": "Name entered in the export verification modal",
+          "maxLength": 128
+        },
+        "office": {
+          "type": "string",
+          "description": "Issuing office entered in the export verification modal",
+          "maxLength": 128
+        },
+        "exportedAtDisplay": {
+          "type": "string",
+          "description": "Formatted export timestamp string",
+          "maxLength": 64
+        },
+        "accountUsername": {
+          "type": "string",
+          "description": "Authenticated portal account username performing the export",
+          "maxLength": 64
+        },
+        "accountRole": {
+          "type": "string",
+          "description": "Authenticated portal account role",
+          "maxLength": 64
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO timestamp of export completion",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "id",
+        "exportType",
+        "exportTitle",
+        "shiftsCount",
+        "scopeDescription",
+        "exportedBy",
+        "office",
+        "exportedAtDisplay",
+        "accountUsername",
+        "accountRole",
+        "timestamp"
+      ]
     }
   },
   "firestore": {
@@ -492,6 +585,12 @@
         "$ref": "#/entities/AdminAccessAccount"
       },
       "description": "Delegated account access credentials isolated from Master Admin login credentials."
+    },
+    "/shift_export_records/{recordId}": {
+      "schema": {
+        "$ref": "#/entities/ShiftExportRecord"
+      },
+      "description": "Immutable cumulative export records tracking total exported shifts from the start."
     }
   }
 }

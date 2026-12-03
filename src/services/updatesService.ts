@@ -12,13 +12,34 @@ const COLLECTION_NAME = 'system_updates';
 const LOCAL_STORAGE_KEY = 'osc_system_updates_cache_v1';
 const DISMISSED_BUILTINS_KEY = 'osc_dismissed_builtin_updates_v1';
 const BUILTIN_REV_KEY = 'osc_system_updates_builtin_rev';
-const CURRENT_BUILTIN_REV = 15;
+const CURRENT_BUILTIN_REV = 17;
 const DEPRECATED_BUILTIN_IDS = new Set([
   'upd-direct-nfc-card-registry',
   'upd-nfc-reader-timekeeping',
 ]);
 
 export const INITIAL_SYSTEM_ITEMS: SystemUpdateItem[] = [
+  {
+    id: 'upd-superadmin-exported-shifts-counter',
+    title: 'Superadmin Total Exported Shifts Tracker (From Start + Archived DTR Baseline)',
+    category: 'feature',
+    date: 'December 2, 2026',
+    version: 'v3.0',
+    summary:
+      'Added a persistent Cloud Firestore ledger tracking every shift exported across PDF, CSV, ZIP, DTR, Archived Repository, and Attendance Logs from the start, automatically initialized from historical Archived DTR records.',
+    details: [
+      'Historical Archived DTR Baseline: Automatically populates previous DTR export records from existing Archived Duty Hours batches so cumulative shift totals reflect prior archived terms from the start, with on-demand Sync Archived DTRs support.',
+      'Cumulative Shift Counter From Start: Tracks exact exported shift counts across Duty Hours Summaries, Individual/Bulk DTR PDFs & ZIPs, Attendance Logs, Archived DTRs, and DTR Templates in an immutable append-only Cloud Firestore ledger.',
+      'Superadmin-Only Visibility: Accessible exclusively to the Master Admin from the Cloud Sync bar, More Tools menu, Duty Hours Report header, and Admin Audit Logs, showing breakdowns between Superadmin and Delegated Access Account exports.',
+      'Exportable Audit Ledger: Includes search, format/role filters, and a Superadmin-only Export Ledger CSV option for institutional reporting.',
+    ],
+    affectedAreas: [
+      'Export Statistics Service & Schema (/src/services/exportStatsService.ts, /src/types/index.ts)',
+      'Superadmin Exported Shifts Modal (/src/components/ExportedShiftsModal.tsx)',
+      'Reports, Portals & Audit Views (/src/components/AdminPortal.tsx, /src/components/DutyHoursReport.tsx, /src/components/AdminLogsView.tsx, /src/components/ArchivedHoursRepositoryModal.tsx, /src/components/DTRTestTemplateModal.tsx)',
+      'Firestore Blueprint & Security Rules (/firebase-blueprint.json, /firestore.rules)',
+    ],
+  },
   {
     id: 'upd-isolated-access-accounts',
     title: 'Scoped Account Access Credentials (Logs, Duty Hours Export & Add Scholar)',

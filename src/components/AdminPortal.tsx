@@ -56,6 +56,7 @@ import {
   ClipboardList,
   Calendar,
   ChevronDown,
+  Layers,
 } from 'lucide-react';
 import { RunningNeonCard } from './RunningNeonCard';
 import { generateQRDataUrl } from '../utils/qrGenerator';
@@ -91,6 +92,8 @@ import { ResetArchivedHoursModal, ResetArchiveModalAction } from './ResetArchive
 import { ArchivedHoursRepositoryModal } from './ArchivedHoursRepositoryModal';
 import { DTRTestTemplateModal } from './DTRTestTemplateModal';
 import { ExportDetailsModal } from './ExportDetailsModal';
+import { exportStatsService } from '../services/exportStatsService';
+import { ExportedShiftsModal } from './ExportedShiftsModal';
 
 interface AdminPortalProps {
   onBackToScanner: () => void;
@@ -191,6 +194,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [showArchiveResetModal, setShowArchiveResetModal] = useState<boolean>(false);
   const [showArchivedRepositoryModal, setShowArchivedRepositoryModal] = useState<boolean>(false);
   const [showDTRTemplateModal, setShowDTRTemplateModal] = useState<boolean>(false);
+  const [showExportedShiftsModal, setShowExportedShiftsModal] = useState<boolean>(false);
+  const [exportedShiftsTotal, setExportedShiftsTotal] = useState<number>(0);
   const [targetScholarForReset, setTargetScholarForReset] = useState<string | null>(null);
   const [resetModalInitialAction, setResetModalInitialAction] = useState<ResetArchiveModalAction>('archive');
   const [currentDutyGoal, setCurrentDutyGoal] = useState<number>(() => {
@@ -295,6 +300,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     };
   }, [isAuthenticated, usernameInput]);
 
+  // Superadmin-only live cumulative exported shifts counter
+  useEffect(() => {
+    if (!isAuthenticated || !isMaster) {
+      setExportedShiftsTotal(0);
+      setShowExportedShiftsModal(false);
+      return;
+    }
+    const unsub = exportStatsService.subscribe((records) => {
+      setExportedShiftsTotal(exportStatsService.computeSummary(records).totalExportedShifts);
+    });
+    return () => unsub();
+  }, [isAuthenticated, isMaster]);
+
   // Enforce scoped access for delegated Account Access Credentials:
   // Can ONLY access Attendance Logs ('logs'), Exporting Total Duty Hours ('reports'),
   // and Scholar Roster ('scholars' - view & add new only; cannot delete or edit existing).
@@ -322,6 +340,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       setShowArchiveResetModal(false);
       setShowArchivedRepositoryModal(false);
       setShowDTRTemplateModal(false);
+      setShowExportedShiftsModal(false);
       setPrivacyShield(true);
     }
   }, [isAuthenticated, isMaster, activeTab, scholarToEdit]);
@@ -633,6 +652,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     setIsExportingAttendanceFile(true);
     try {
       const scopeDesc = buildAttendanceExportScopeDesc();
+      const shiftsCount = logs.filter((l) => l.action === 'TIME OUT').length;
+      const scholarsCount = new Set(logs.map((l) => l.scholarId)).size;
       if (pendingAttendanceExport === 'pdf') {
         pdfReportService.generateAttendanceLogsPDF(
           logs,
@@ -641,6 +662,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           currentDutyGoal,
           exportMeta
         );
+        await exportStatsService.recordExport({
+          exportType: 'ATTENDANCE_LOGS_PDF',
+          exportTitle: 'Attendance & Student Report (PDF)',
+          shiftsCount,
+          recordsCount: logs.length,
+          scholarsCount,
+          scopeDescription: scopeDesc,
+          exportedBy: exportMeta.exportedBy,
+          office: exportMeta.office,
+          exportedAtDisplay: exportMeta.exportedAt,
+        });
         adminLogService.recordLog(
           'REPORT_EXPORTED',
           'Exported Attendance & Student Report (PDF)',
@@ -649,6 +681,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         );
       } else {
         attendanceService.downloadCSV(logs, 'OSC_Duty_Attendance_Logs', exportMeta);
+        await exportStatsService.recordExport({
+          exportType: 'ATTENDANCE_LOGS_CSV',
+          exportTitle: 'Attendance Logs (CSV)',
+          shiftsCount,
+          recordsCount: logs.length,
+          scholarsCount,
+          scopeDescription: scopeDesc,
+          exportedBy: exportMeta.exportedBy,
+          office: exportMeta.office,
+          exportedAtDisplay: exportMeta.exportedAt,
+        });
         adminLogService.recordLog(
           'REPORT_EXPORTED',
           'Exported Attendance Logs (CSV)',
@@ -1248,6 +1291,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
                       <button
                         type="button"
+                        onClick={() => {
+                          setToolsDropdownOpen(false);
+                          setShowExportedShiftsModal(true);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-purple-950/50 text-purple-300 hover:text-purple-200 flex items-center justify-between gap-2 transition-colors cursor-pointer text-left"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Layers className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                          <span>Total Exported Shifts</span>
+                        </span>
+                        <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-purple-950/70 border border-purple-500/40 text-purple-200 tabular-nums">
+                          {exportedShiftsTotal.toLocaleString()}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => setNeonRunningEnabled(!neonRunningEnabled)}
                         className="w-full px-2.5 py-2 rounded-xl hover:bg-neutral-800/90 text-neutral-200 hover:text-white flex items-center justify-between gap-2 transition-colors cursor-pointer text-left"
                       >
@@ -1400,7 +1460,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             {syncSuccessMessage && (
               <span className="text-xs font-mono text-emerald-400 bg-emerald-950/60 px-3 py-1.5 rounded-xl border border-emerald-500/40 flex items-center gap-1.5">
                 <Check className="w-3.5 h-3.5" />
@@ -1408,15 +1468,29 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               </span>
             )}
             {isMaster && (
-              <button
-                type="button"
-                onClick={handleTestSyncPing}
-                disabled={isPinging}
-                className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                <Radio className="w-3.5 h-3.5 text-emerald-400" />
-                {isPinging ? 'Broadcasting...' : 'Broadcast Test Sync Ping'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowExportedShiftsModal(true)}
+                  className="px-3.5 py-2 rounded-xl bg-purple-950/60 hover:bg-purple-900/70 text-purple-200 hover:text-white border border-purple-500/40 text-xs font-mono flex items-center gap-2 transition-colors cursor-pointer shadow-sm"
+                  title="Superadmin Only: View total exported shifts cumulative from the start and full export ledger"
+                >
+                  <Layers className="w-3.5 h-3.5 text-purple-400" />
+                  <span>Total Exported Shifts:</span>
+                  <span className="px-1.5 py-0.5 rounded-md bg-purple-900/80 border border-purple-400/40 font-bold text-white tabular-nums">
+                    {exportedShiftsTotal.toLocaleString()}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTestSyncPing}
+                  disabled={isPinging}
+                  className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Radio className="w-3.5 h-3.5 text-emerald-400" />
+                  {isPinging ? 'Broadcasting...' : 'Broadcast Test Sync Ping'}
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -4388,6 +4462,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         onConfirm={handleConfirmAttendanceExport}
         onClose={() => setPendingAttendanceExport(null)}
       />
+
+      {/* Superadmin Cumulative Exported Shifts Ledger Modal (Master Admin Only) */}
+      {isMaster && showExportedShiftsModal && (
+        <ExportedShiftsModal onClose={() => setShowExportedShiftsModal(false)} />
+      )}
     </div>
   );
 };

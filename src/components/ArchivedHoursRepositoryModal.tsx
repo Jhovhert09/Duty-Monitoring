@@ -31,6 +31,7 @@ import { pdfReportService } from '../services/pdfReportService';
 import { collectAllSemesterOptions, compareSemesters } from '../services/settingsService';
 import { maskStudentId } from '../utils/privacyHelper';
 import { ExportDetailsModal } from './ExportDetailsModal';
+import { exportStatsService } from '../services/exportStatsService';
 
 interface ArchivedHoursRepositoryModalProps {
   scholars: Scholar[];
@@ -197,6 +198,17 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
         50,
         exportMeta
       );
+      await exportStatsService.recordExport({
+        exportType: 'ARCHIVED_SCHOLAR_DTR_PDF',
+        exportTitle: 'Archived Scholar DTR (PDF)',
+        shiftsCount: pendingExportSummary.totalArchivedShiftsCount,
+        recordsCount: pendingExportSummary.allSessions.length,
+        scholarsCount: 1,
+        scopeDescription: `${pendingExportSummary.name} • Archived Repository`,
+        exportedBy: exportMeta.exportedBy,
+        office: exportMeta.office,
+        exportedAtDisplay: exportMeta.exportedAt,
+      });
       adminLogService.recordLog(
         'REPORT_EXPORTED',
         'Exported Archived Scholar DTR (PDF)',

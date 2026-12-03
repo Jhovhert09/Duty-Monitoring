@@ -343,4 +343,31 @@ export interface ExportMetadata {
   exportedAt: string;
 }
 
+export type ShiftExportCategory =
+  | 'ATTENDANCE_LOGS_PDF'
+  | 'ATTENDANCE_LOGS_CSV'
+  | 'DUTY_HOURS_SUMMARY_PDF'
+  | 'DUTY_HOURS_SUMMARY_CSV'
+  | 'SCHOLAR_DTR_PDF'
+  | 'ALL_SCHOLAR_DTR_ZIP'
+  | 'ARCHIVED_SCHOLAR_DTR_PDF'
+  | 'DTR_TEMPLATE_PDF'
+  | 'DTR_TEMPLATE_CSV';
+
+export interface ShiftExportRecord {
+  id: string;
+  exportType: ShiftExportCategory;
+  exportTitle: string;
+  shiftsCount: number;
+  recordsCount?: number;
+  scholarsCount?: number;
+  scopeDescription: string;
+  exportedBy: string;
+  office: string;
+  exportedAtDisplay: string;
+  accountUsername: string;
+  accountRole: string;
+  timestamp: string;
+}
+
 

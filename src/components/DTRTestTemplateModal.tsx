@@ -22,6 +22,7 @@ import { settingsService } from '../services/settingsService';
 import { adminLogService } from '../services/adminLogService';
 import { RunningNeonCard } from './RunningNeonCard';
 import { ExportDetailsModal } from './ExportDetailsModal';
+import { exportStatsService } from '../services/exportStatsService';
 
 interface DTRTestTemplateModalProps {
   scholars: Scholar[];
@@ -104,9 +105,22 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
     if (!format) return;
     setIsExportingPdf(true);
     try {
+      const realShiftsCount = mode === 'scholar_logs' ? previewData.totalRenderedDays : 0;
+      const realScholarsCount = mode === 'scholar_logs' ? 1 : 0;
       if (format === 'pdf') {
         await pdfReportService.generateDTRTestTemplatePDF(templateOptions, exportMeta);
         const msg = `Exported Daily Time Record (DTR) Test Template PDF (${previewData.monthLabel}, ${mode.replace('_', ' ')})`;
+        await exportStatsService.recordExport({
+          exportType: 'DTR_TEMPLATE_PDF',
+          exportTitle: 'DTR Template (PDF)',
+          shiftsCount: realShiftsCount,
+          recordsCount: previewData.rows.length,
+          scholarsCount: realScholarsCount,
+          scopeDescription: `${previewData.monthLabel} • ${mode.replace('_', ' ')} • ${previewData.scholarName}`,
+          exportedBy: exportMeta.exportedBy,
+          office: exportMeta.office,
+          exportedAtDisplay: exportMeta.exportedAt,
+        });
         adminLogService.recordLog(
           'REPORT_EXPORTED',
           'Exported DTR Test Template (PDF)',
@@ -118,6 +132,17 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
       } else {
         pdfReportService.exportDTRTestTemplateCSV(templateOptions, exportMeta);
         const msg = `Exported Daily Time Record (DTR) Test Template CSV (${previewData.monthLabel}, ${mode.replace('_', ' ')})`;
+        await exportStatsService.recordExport({
+          exportType: 'DTR_TEMPLATE_CSV',
+          exportTitle: 'DTR Template (CSV)',
+          shiftsCount: realShiftsCount,
+          recordsCount: previewData.rows.length,
+          scholarsCount: realScholarsCount,
+          scopeDescription: `${previewData.monthLabel} • ${mode.replace('_', ' ')} • ${previewData.scholarName}`,
+          exportedBy: exportMeta.exportedBy,
+          office: exportMeta.office,
+          exportedAtDisplay: exportMeta.exportedAt,
+        });
         adminLogService.recordLog(
           'REPORT_EXPORTED',
           'Exported DTR Test Template (CSV)',
