@@ -489,7 +489,7 @@ export const DTRTestTemplateModal: React.FC<DTRTestTemplateModalProps> = ({
                 <thead className="sticky top-0 bg-neutral-900 text-neutral-400 border-b border-neutral-800">
                   <tr>
                     <th className="py-2 px-2.5">{previewData.compactRecordedOnly ? 'Date' : 'Day'}</th>
-                    <th className="py-2 px-2">Wkday</th>
+                    <th className="py-2 px-2">Weekday</th>
                     <th className="py-2 px-2">AM In</th>
                     <th className="py-2 px-2">AM Out</th>
                     <th className="py-2 px-2">PM In</th>

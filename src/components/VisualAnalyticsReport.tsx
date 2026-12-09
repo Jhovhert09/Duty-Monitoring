@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { RunningNeonCard } from './RunningNeonCard';
 import { Scholar, AttendanceLog, ScholarDutySummary } from '../types';
-import { attendanceService } from '../services/attendanceService';
+import { attendanceService, formatLocalDateString } from '../services/attendanceService';
 import { settingsService } from '../services/settingsService';
 import { maskStudentId } from '../utils/privacyHelper';
 
@@ -80,33 +80,34 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
     start.setHours(0, 0, 0, 0);
     end.setHours(23, 59, 59, 999);
 
-    // Build day strings list
+    // Build day strings list using local calendar dates
     const list: string[] = [];
     const cur = new Date(start);
     while (cur <= end) {
-      list.push(cur.toISOString().split('T')[0]);
+      list.push(formatLocalDateString(cur));
       cur.setDate(cur.getDate() + 1);
     }
 
     return { startDate: start, endDate: end, dateList: list };
   }, [period]);
 
+  const startStr = useMemo(() => formatLocalDateString(startDate), [startDate]);
+  const endStr = useMemo(() => formatLocalDateString(endDate), [endDate]);
+
   // Filter logs by date range and scholar affiliation
   const filteredLogs = useMemo(() => {
     const scholarIdSet = new Set(filteredScholars.map((s) => s.id));
     return logs.filter((log) => {
       if (!scholarIdSet.has(log.scholarId)) return false;
-      const logDate = new Date(log.timestamp);
-      return logDate >= startDate && logDate <= endDate;
+      if (period === 'this-month') return log.date.startsWith(endStr.substring(0, 7));
+      return log.date >= startStr && log.date <= endStr;
     });
-  }, [logs, filteredScholars, startDate, endDate]);
+  }, [logs, filteredScholars, period, startStr, endStr]);
 
   // 1. Compute Scholar Duty Summaries for the selected period
   const scholarSummaries: ScholarDutySummary[] = useMemo(() => {
     const periodArg =
       period === 'this-month' ? 'this-month' : 'custom';
-    const startStr = startDate.toISOString().split('T')[0];
-    const endStr = endDate.toISOString().split('T')[0];
 
     return attendanceService.getDutyHoursSummary(
       filteredScholars,
@@ -114,7 +115,7 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
       startStr,
       endStr
     );
-  }, [filteredScholars, period, startDate, endDate]);
+  }, [filteredScholars, period, startStr, endStr]);
 
   // 2. High-Level KPI Aggregations
   const totalNetMinutes = useMemo(() => {

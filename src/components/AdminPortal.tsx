@@ -75,7 +75,7 @@ import { adminLogService } from '../services/adminLogService';
 import { syncService, SyncPing } from '../services/syncService';
 import { updatesService } from '../services/updatesService';
 import { maskEmail, maskPhone, maskStudentId } from '../utils/privacyHelper';
-import { AttendanceFilter, AttendanceLog, ExportMetadata, Scholar, AffiliationType } from '../types';
+import { AttendanceFilter, AttendanceLog, ExportMetadata, Scholar, AffiliationType, ScholarDutySummary } from '../types';
 import { AdminCredentialsModal } from './AdminCredentialsModal';
 import { AdminLogsView } from './AdminLogsView';
 import { BatchPrintBadges } from './BatchPrintBadges';
@@ -728,20 +728,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     setPendingAttendanceExport('csv');
   };
 
-  // Total duty hours map per scholar for quick profile cards display (strictly active non-archived duty hours)
-  const scholarHoursMap = React.useMemo(() => {
-    const map: Record<string, string> = {};
-    const allLogs = attendanceService.getLogs();
-    scholars.forEach((scholar) => {
-      const totalMinutes = allLogs
-        .filter((l) => l.scholarId === scholar.id && !l.isArchived)
-        .reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
-      const hours = Math.floor(totalMinutes / 60);
-      const mins = totalMinutes % 60;
-      map[scholar.id] = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+  // Total duty summary & hours map per scholar (strictly active non-archived duty hours)
+  const scholarSummaryMap = React.useMemo(() => {
+    const map: Record<string, ScholarDutySummary> = {};
+    const summaries = attendanceService.getDutyHoursSummary(scholars, 'all');
+    summaries.forEach((summary) => {
+      map[summary.scholarId] = summary;
     });
     return map;
   }, [scholars, logs]);
+
+  const scholarHoursMap = React.useMemo(() => {
+    const map: Record<string, string> = {};
+    Object.values(scholarSummaryMap).forEach((summary) => {
+      map[summary.scholarId] = summary.totalHoursDisplay;
+    });
+    return map;
+  }, [scholarSummaryMap]);
 
   // Available semesters across settings, scholars, and logs
   const availableSemesterFilters = React.useMemo(() => {
@@ -761,7 +764,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
   const timeOutCount = logs.filter(isCompletedLog).length;
   const timeInCount = totalLogsCount - timeOutCount;
-  const totalDurationMinutes = logs.reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
+  const totalDurationMinutes = dailyTotals.reduce((acc, curr) => acc + curr.netMinutes, 0);
   const totalHours = Math.floor(totalDurationMinutes / 60);
   const remainingMins = totalDurationMinutes % 60;
 
@@ -2196,13 +2199,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
               }
               if (rosterSortBy === 'hours-desc') {
-                const allLogs = attendanceService.getLogs();
-                const aMins = allLogs
-                  .filter((l) => l.scholarId === a.id && !l.isArchived)
-                  .reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
-                const bMins = allLogs
-                  .filter((l) => l.scholarId === b.id && !l.isArchived)
-                  .reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
+                const aMins = scholarSummaryMap[a.id]?.totalMinutes || 0;
+                const bMins = scholarSummaryMap[b.id]?.totalMinutes || 0;
                 return bMins - aMins;
               }
               if (rosterSortBy === 'recent') {
@@ -2895,16 +2893,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     const scholarAllLogs = attendanceService
                       .getLogs()
                       .filter((l) => l.scholarId === scholar.id);
-                    const allScholarLogs = scholarAllLogs.filter((l) => !l.isArchived);
                     const hasArchivedLogs = scholarAllLogs.some((l) => !!l.isArchived);
                     const scholarSemester =
                       scholar.dutySemester ||
                       settingsService.getSettings().semesterTitle ||
                       'AY 2026-2027 1st Semester';
-                    const totalMins = allScholarLogs.reduce(
-                      (acc, curr) => acc + (curr.durationMinutes || 0),
-                      0
-                    );
+                    const totalMins = scholarSummaryMap[scholar.id]?.totalMinutes || 0;
                     const percent = Math.min(
                       100,
                       Math.round((totalMins / (targetHours * 60)) * 100)

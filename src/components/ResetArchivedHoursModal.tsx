@@ -85,7 +85,12 @@ export const ResetArchivedHoursModal: React.FC<ResetArchivedHoursModalProps> = (
     return true;
   });
 
-  const activeMinutes = eligibleActiveLogs.reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
+  const scopeScholars =
+    targetScope === 'specific'
+      ? scholars.filter((s) => s.id === selectedScholarId)
+      : scholars;
+  const activeSummaries = attendanceService.getDutyHoursSummary(scopeScholars, 'all');
+  const activeMinutes = activeSummaries.reduce((acc, curr) => acc + curr.totalMinutes, 0);
   const activeHours = Math.floor(activeMinutes / 60);
   const activeMins = activeMinutes % 60;
   const activeHoursDisplay = activeHours > 0 ? `${activeHours}h ${activeMins}m` : `${activeMins}m`;

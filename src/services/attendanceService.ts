@@ -18,12 +18,15 @@ const LOCAL_STORAGE_KEY = 'osc_duty_attendance_logs_cache_v2';
 export const OFFICIAL_DUTY_START_MINUTES = 480; // 08:00 AM official duty start
 export const OFFICIAL_DUTY_START_DISPLAY = '08:00:00 AM';
 
-export function getTodayDateString(): string {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
+export function formatLocalDateString(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+export function getTodayDateString(): string {
+  return formatLocalDateString(new Date());
 }
 
 export function formatTimeDisplay(date: Date): string {
@@ -114,14 +117,15 @@ export function calculateLunchOverlapMinutes(
 
   const policy = settingsService.getLunchPolicy();
   if (policy.enabled === false) return 0;
-  const policyStart = parseTimeToMinutes(policy.startTime) ?? 720;
-  const policyEnd = parseTimeToMinutes(policy.endTime) ?? 780;
+  const policyStart = Math.floor(parseTimeToMinutes(policy.startTime) ?? 720);
+  const policyEnd = Math.floor(parseTimeToMinutes(policy.endTime) ?? 780);
 
   if (startMin !== null && endMin !== null) {
-    const effectiveStartMin = Math.max(startMin, OFFICIAL_DUTY_START_MINUTES);
-    if (endMin <= effectiveStartMin) return 0;
-    const overlap = Math.max(0, Math.min(endMin, policyEnd) - Math.max(effectiveStartMin, policyStart));
-    return Math.round(overlap);
+    const startWholeMin = Math.floor(startMin);
+    const endWholeMin = Math.floor(endMin);
+    const effectiveStartMin = Math.max(startWholeMin, OFFICIAL_DUTY_START_MINUTES);
+    if (endWholeMin <= effectiveStartMin) return 0;
+    return Math.max(0, Math.min(endWholeMin, policyEnd) - Math.max(effectiveStartMin, policyStart));
   }
 
   // Fallback using Date objects
@@ -129,19 +133,18 @@ export function calculateLunchOverlapMinutes(
   const end = endInput instanceof Date ? endInput : new Date(endInput);
   if (isNaN(start.getTime()) || isNaN(end.getTime()) || end.getTime() <= start.getTime()) return 0;
 
-  // Determine wall-clock minutes using local or UTC+8
-  let sMin = start.getHours() * 60 + start.getMinutes() + (start.getSeconds() / 60);
-  let eMin = end.getHours() * 60 + end.getMinutes() + (end.getSeconds() / 60);
+  // Determine wall-clock minutes using local or UTC+8 (whole minutes, ignoring seconds)
+  let sMin = start.getHours() * 60 + start.getMinutes();
+  let eMin = end.getHours() * 60 + end.getMinutes();
   if (!(sMin >= 360 && eMin <= 1320 && eMin > sMin)) {
-    sMin = (((start.getUTCHours() + 8) % 24) * 60) + start.getUTCMinutes() + (start.getUTCSeconds() / 60);
-    eMin = (((end.getUTCHours() + 8) % 24) * 60) + end.getUTCMinutes() + (end.getUTCSeconds() / 60);
+    sMin = (((start.getUTCHours() + 8) % 24) * 60) + start.getUTCMinutes();
+    eMin = (((end.getUTCHours() + 8) % 24) * 60) + end.getUTCMinutes();
   }
 
   if (eMin > sMin) {
     const effectiveStartMin = Math.max(sMin, OFFICIAL_DUTY_START_MINUTES);
     if (eMin <= effectiveStartMin) return 0;
-    const overlap = Math.max(0, Math.min(eMin, policyEnd) - Math.max(effectiveStartMin, policyStart));
-    return Math.round(overlap);
+    return Math.max(0, Math.min(eMin, policyEnd) - Math.max(effectiveStartMin, policyStart));
   }
 
   return 0;
@@ -166,8 +169,8 @@ export function calculateDutyDuration(
 } {
   const policy = settingsService.getLunchPolicy();
   const policyActive = policy.enabled !== false;
-  const policyStart = parseTimeToMinutes(policy.startTime) ?? 720;
-  const policyEnd = parseTimeToMinutes(policy.endTime) ?? 780;
+  const policyStart = Math.floor(parseTimeToMinutes(policy.startTime) ?? 720);
+  const policyEnd = Math.floor(parseTimeToMinutes(policy.endTime) ?? 780);
 
   const inStr = inTimeDisplay || (typeof startInput === 'string' ? startInput : '');
   const outStr = outTimeDisplay || (typeof endInput === 'string' ? endInput : '');
@@ -175,21 +178,24 @@ export function calculateDutyDuration(
   const startMin = parseTimeToMinutes(inStr);
   const endMin = parseTimeToMinutes(outStr);
 
-  // If wall-clock minute-of-day can be directly parsed, compute using wall-clock time
+  // Compute using whole wall-clock minutes (HH:MM) so displayed Time In / Time Out match net hours exactly
   if (startMin !== null && endMin !== null) {
-    if (endMin <= startMin) {
-      return { minutes: 0, display: '0m', grossMinutes: 0, lunchDeductedMinutes: 0, anchoredToOfficialStart: false };
-    }
+    const startWholeMin = Math.floor(startMin);
+    const endWholeMin = Math.floor(endMin);
+    const anchoredToOfficialStart = startWholeMin < OFFICIAL_DUTY_START_MINUTES;
 
-    const anchoredToOfficialStart = startMin < OFFICIAL_DUTY_START_MINUTES;
-    const effectiveStartMin = Math.max(startMin, OFFICIAL_DUTY_START_MINUTES);
-    if (endMin <= effectiveStartMin) {
+    if (endWholeMin <= startWholeMin) {
       return { minutes: 0, display: '0m', grossMinutes: 0, lunchDeductedMinutes: 0, anchoredToOfficialStart };
     }
 
-    const grossMinutes = Math.round(endMin - effectiveStartMin);
+    const effectiveStartMin = Math.max(startWholeMin, OFFICIAL_DUTY_START_MINUTES);
+    if (endWholeMin <= effectiveStartMin) {
+      return { minutes: 0, display: '0m', grossMinutes: 0, lunchDeductedMinutes: 0, anchoredToOfficialStart };
+    }
+
+    const grossMinutes = endWholeMin - effectiveStartMin;
     const lunchDeductedMinutes = policyActive
-      ? Math.round(Math.max(0, Math.min(endMin, policyEnd) - Math.max(effectiveStartMin, policyStart)))
+      ? Math.max(0, Math.min(endWholeMin, policyEnd) - Math.max(effectiveStartMin, policyStart))
       : 0;
     const netMinutes = Math.max(0, grossMinutes - lunchDeductedMinutes);
     const hours = Math.floor(netMinutes / 60);
@@ -205,13 +211,32 @@ export function calculateDutyDuration(
     };
   }
 
-  // Fallback to Date/ISO timestamp parsing
-  const start = startInput instanceof Date ? startInput : new Date(startInput);
-  const end = endInput instanceof Date ? endInput : new Date(endInput);
+  // Fallback to Date/ISO timestamp parsing (aligned to whole-minute boundaries)
+  const startRaw = startInput instanceof Date ? startInput : new Date(startInput);
+  const endRaw = endInput instanceof Date ? endInput : new Date(endInput);
 
-  if (isNaN(start.getTime()) || isNaN(end.getTime()) || end.getTime() <= start.getTime()) {
+  if (isNaN(startRaw.getTime()) || isNaN(endRaw.getTime()) || endRaw.getTime() <= startRaw.getTime()) {
     return { minutes: 0, display: '0m', grossMinutes: 0, lunchDeductedMinutes: 0, anchoredToOfficialStart: false };
   }
+
+  const start = new Date(
+    startRaw.getFullYear(),
+    startRaw.getMonth(),
+    startRaw.getDate(),
+    startRaw.getHours(),
+    startRaw.getMinutes(),
+    0,
+    0
+  );
+  const end = new Date(
+    endRaw.getFullYear(),
+    endRaw.getMonth(),
+    endRaw.getDate(),
+    endRaw.getHours(),
+    endRaw.getMinutes(),
+    0,
+    0
+  );
 
   // Enforce 8:00 AM official duty start floor on the shift start date
   const officialStart = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 8, 0, 0, 0);
@@ -223,7 +248,7 @@ export function calculateDutyDuration(
   }
 
   const grossMs = Math.max(0, end.getTime() - effectiveStartMs);
-  const grossMinutes = Math.round(grossMs / (1000 * 60));
+  const grossMinutes = Math.floor(grossMs / (1000 * 60));
 
   if (grossMinutes <= 0) {
     return { minutes: 0, display: '0m', grossMinutes: 0, lunchDeductedMinutes: 0, anchoredToOfficialStart };
@@ -331,6 +356,18 @@ class AttendanceService {
 
     if (typeof window !== 'undefined') {
       syncService.onAreaRefresh('attendance', () => this.refreshFromFirestore());
+      let initialSettingsEmission = true;
+      settingsService.subscribe(() => {
+        if (initialSettingsEmission) {
+          initialSettingsEmission = false;
+          return;
+        }
+        if (this.logs.length > 0) {
+          this.logs = this.standardizeLogDurations(this.logs);
+          this.persistLocal();
+          this.notifyListeners();
+        }
+      });
       window.addEventListener('storage', (e) => {
         if (e.key === LOCAL_STORAGE_KEY && e.newValue) {
           this.loadInitialLogs();
@@ -468,9 +505,32 @@ class AttendanceService {
     // Final pass for any standalone manual entries or single-log records
     for (let i = 0; i < deduplicated.length; i++) {
       const log = deduplicated[i];
-      if (log.method === 'MANUAL_ENTRY' || log.notes?.toLowerCase().includes('manual')) {
+      const hasValidExplicitPair = Boolean(
+        log.timeIn &&
+        log.timeOut &&
+        log.timeIn !== '—' &&
+        log.timeOut !== '—' &&
+        log.timeIn !== log.timeOut
+      );
+      const isCompletedRecord = log.action === 'TIME OUT' || hasValidExplicitPair;
+
+      if (!isCompletedRecord) {
+        // Open TIME IN logs must remain 0m until clocked out
+        if (log.durationMinutes || log.lunchDeductedMinutes || log.durationDisplay) {
+          deduplicated[i] = {
+            ...log,
+            timeOut: undefined,
+            durationMinutes: 0,
+            durationDisplay: '',
+            lunchDeductedMinutes: 0,
+          };
+        }
+        continue;
+      }
+
+      if (log.method === 'MANUAL_ENTRY' || log.notes?.toLowerCase().includes('manual') || log.action === 'TIME OUT') {
         let inDisp = log.timeIn || '';
-        let outDisp = log.timeOut || log.timeDisplay;
+        const outDisp = log.timeOut || log.timeDisplay;
 
         if (!inDisp || inDisp === outDisp || inDisp === '—') {
           const outD = parseTimeToDate(log.date, outDisp);
@@ -483,29 +543,34 @@ class AttendanceService {
         }
 
         const calc = calculateDutyDuration(inDisp, outDisp, inDisp, outDisp);
-        deduplicated[i] = {
-          ...log,
-          timeIn: inDisp,
-          timeOut: outDisp,
-          durationMinutes: calc.minutes,
-          durationDisplay: calc.display,
-          lunchDeductedMinutes: calc.lunchDeductedMinutes,
-        };
-      } else if (log.timeIn && log.timeOut && log.timeIn !== log.timeOut) {
-        // Ensure any QR scan log with timeIn & timeOut also has accurate net duration
-        const calc = calculateDutyDuration(log.timeIn, log.timeOut, log.timeIn, log.timeOut);
         if (
+          log.action !== 'TIME OUT' ||
+          log.timeIn !== inDisp ||
+          log.timeOut !== outDisp ||
           calc.minutes !== log.durationMinutes ||
           calc.lunchDeductedMinutes !== log.lunchDeductedMinutes ||
           calc.display !== log.durationDisplay
         ) {
           deduplicated[i] = {
             ...log,
+            action: 'TIME OUT',
+            timeIn: inDisp,
+            timeOut: outDisp,
             durationMinutes: calc.minutes,
             durationDisplay: calc.display,
             lunchDeductedMinutes: calc.lunchDeductedMinutes,
           };
         }
+      } else if (hasValidExplicitPair) {
+        // Ensure any completed record with explicit timeIn & timeOut also has accurate net duration
+        const calc = calculateDutyDuration(log.timeIn!, log.timeOut!, log.timeIn!, log.timeOut!);
+        deduplicated[i] = {
+          ...log,
+          action: 'TIME OUT',
+          durationMinutes: calc.minutes,
+          durationDisplay: calc.display,
+          lunchDeductedMinutes: calc.lunchDeductedMinutes,
+        };
       }
     }
 
@@ -1156,7 +1221,7 @@ class AttendanceService {
       ...updates,
     };
 
-    // If timeIn and timeOut are provided/updated, ensure duration is auto recalculated
+    // If timeIn and timeOut are provided/updated, ensure duration is auto recalculated and promoted to completed TIME OUT
     if (updated.date && (updated.timeIn || updated.timeOut)) {
       const inDate = parseTimeToDate(updated.date, updated.timeIn || current.timeDisplay);
       const outDate = parseTimeToDate(updated.date, updated.timeOut || current.timeDisplay);
@@ -1164,6 +1229,9 @@ class AttendanceService {
         const inDisplay = formatTimeDisplay(inDate);
         const outDisplay = formatTimeDisplay(outDate);
         const calc = calculateDutyDuration(inDisplay, outDisplay, inDisplay, outDisplay);
+        updated.action = 'TIME OUT';
+        updated.timeDisplay = outDisplay;
+        updated.timestamp = outDate.toISOString();
         updated.durationMinutes = calc.minutes;
         updated.durationDisplay = calc.display;
         updated.lunchDeductedMinutes = calc.lunchDeductedMinutes;
@@ -1378,7 +1446,8 @@ class AttendanceService {
       return true;
     });
 
-    const archivedMinutes = archivedLogs.reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
+    const archivedDaily = this.getDailyDutyTotals(undefined, archivedLogs, true);
+    const archivedMinutes = archivedDaily.reduce((acc, curr) => acc + curr.netMinutes, 0);
     const h = Math.floor(archivedMinutes / 60);
     const m = archivedMinutes % 60;
     const archivedHoursDisplay = h > 0 ? `${h}h ${m}m` : `${m}m`;
@@ -1462,19 +1531,23 @@ class AttendanceService {
         // Build sessions pairing
         let currentPendingIn: AttendanceLog | null = null;
         for (const log of bLogs) {
-          if (log.action === 'TIME IN') {
+          const hasExplicitPair =
+            log.action === 'TIME IN' &&
+            Boolean(log.timeIn && log.timeOut && log.timeIn !== '—' && log.timeOut !== '—' && log.timeIn !== log.timeOut);
+
+          if (log.action === 'TIME IN' && !hasExplicitPair) {
             currentPendingIn = log;
-          } else if (log.action === 'TIME OUT') {
+          } else if (log.action === 'TIME OUT' || hasExplicitPair) {
             let duration = log.durationMinutes || 0;
             let durationDisplay = log.durationDisplay || '';
             let lunchDeducted = log.lunchDeductedMinutes || 0;
             let timeIn = log.timeIn || '';
             let timeOut = log.timeOut || log.timeDisplay;
 
-            if (currentPendingIn) {
+            if (currentPendingIn && currentPendingIn.date === log.date && log.action === 'TIME OUT') {
               const inDisp = currentPendingIn.timeIn || currentPendingIn.timeDisplay;
               const outDisp = log.timeOut || log.timeDisplay;
-              const calc = calculateDutyDuration(currentPendingIn.timestamp, log.timestamp, inDisp, outDisp);
+              const calc = calculateDutyDuration(inDisp, outDisp, inDisp, outDisp);
               duration = calc.minutes;
               durationDisplay = calc.display;
               lunchDeducted = calc.lunchDeductedMinutes;
@@ -1583,9 +1656,14 @@ class AttendanceService {
       timeOut = timeOut || log.timeDisplay;
 
       if (!timeIn || timeIn === timeOut || timeIn === '—') {
-        // Look up corresponding TIME IN for this scholar on the same date
+        // Look up corresponding TIME IN for this scholar on the same date & archive state
         const scholarLogs = this.logs
-          .filter((l) => l.scholarId === log.scholarId && l.date === log.date)
+          .filter(
+            (l) =>
+              l.scholarId === log.scholarId &&
+              l.date === log.date &&
+              Boolean(l.isArchived) === Boolean(log.isArchived)
+          )
           .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
 
         const prevIn = scholarLogs
@@ -1636,8 +1714,13 @@ class AttendanceService {
       }
     }
 
-    // If manual entry has equal timeIn & timeOut (e.g. 03:30:00 PM), anchor start to 08:00 AM
-    if (timeIn && timeOut && timeIn === timeOut && (log.method === 'MANUAL_ENTRY' || log.notes?.toLowerCase().includes('manual'))) {
+    // If a TIME OUT or manual entry has equal timeIn & timeOut, anchor start to 08:00 AM
+    if (
+      timeIn &&
+      timeOut &&
+      timeIn === timeOut &&
+      (log.action === 'TIME OUT' || log.method === 'MANUAL_ENTRY' || log.notes?.toLowerCase().includes('manual'))
+    ) {
       const outD = parseTimeToDate(log.date, timeOut);
       if (outD) {
         const inD = new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), 8, 0, 0);
@@ -1675,11 +1758,11 @@ class AttendanceService {
 
     const yesterdayObj = new Date();
     yesterdayObj.setDate(yesterdayObj.getDate() - 1);
-    const yesterday = yesterdayObj.toISOString().split('T')[0];
+    const yesterday = formatLocalDateString(yesterdayObj);
 
     const weekAgoObj = new Date();
     weekAgoObj.setDate(weekAgoObj.getDate() - 7);
-    const weekAgo = weekAgoObj.toISOString().split('T')[0];
+    const weekAgo = formatLocalDateString(weekAgoObj);
 
     const fallbackSemester = settingsService.getSettings().semesterTitle || 'AY 2026-2027 1st Semester';
     const scholarSemesterCache = new Map<string, string>();
@@ -1801,8 +1884,8 @@ class AttendanceService {
         `"${times.timeIn}"`,
         `"${times.timeOut || (times.isOnDuty ? 'Active On Duty' : '—')}"`,
         `"${log.action}"`,
-        log.durationMinutes ?? 0,
-        `"${log.durationDisplay || ''}"`,
+        times.durationMinutes ?? 0,
+        `"${times.durationDisplay || ''}"`,
         `"${log.method}"`,
         `"${(log.notes || '').replace(/"/g, '""')}"`,
         `"${log.timestamp}"`,
@@ -1856,7 +1939,7 @@ class AttendanceService {
 
     const weekAgoObj = new Date();
     weekAgoObj.setDate(weekAgoObj.getDate() - 7);
-    const weekAgoStr = weekAgoObj.toISOString().split('T')[0];
+    const weekAgoStr = formatLocalDateString(weekAgoObj);
 
     const fallbackSemester = settingsService.getSettings().semesterTitle || 'AY 2026-2027 1st Semester';
     const scholarById = new Map<string, Scholar>(scholars.map((s) => [s.id, s]));
@@ -1890,26 +1973,30 @@ class AttendanceService {
       let totalLunchDeductedMinutes = 0;
 
       for (const log of scholarLogs) {
-        if (log.action === 'TIME IN') {
+        const hasExplicitPair =
+          log.action === 'TIME IN' &&
+          Boolean(log.timeIn && log.timeOut && log.timeIn !== '—' && log.timeOut !== '—' && log.timeIn !== log.timeOut);
+
+        if (log.action === 'TIME IN' && !hasExplicitPair) {
           currentPendingIn = log;
-        } else if (log.action === 'TIME OUT') {
+        } else if (log.action === 'TIME OUT' || hasExplicitPair) {
           let duration = log.durationMinutes || 0;
           let durationDisplay = log.durationDisplay || '';
           let lunchDeducted = log.lunchDeductedMinutes || 0;
           let timeIn = '';
           let timeOut = log.timeOut || log.timeDisplay;
 
-          if (currentPendingIn) {
+          if (currentPendingIn && currentPendingIn.date === log.date && log.action === 'TIME OUT') {
             const inDisp = currentPendingIn.timeIn || currentPendingIn.timeDisplay;
             const outDisp = log.timeOut || log.timeDisplay;
-            const calc = calculateDutyDuration(currentPendingIn.timestamp, log.timestamp, inDisp, outDisp);
+            const calc = calculateDutyDuration(inDisp, outDisp, inDisp, outDisp);
             duration = calc.minutes;
             durationDisplay = calc.display;
             lunchDeducted = calc.lunchDeductedMinutes;
             timeIn = inDisp;
             timeOut = outDisp;
           } else {
-            // Standalone or un-paired TIME OUT: resolve using getLogTimeDetails
+            // Standalone or un-paired TIME OUT (or same-record completed shift): resolve using getLogTimeDetails
             const times = this.getLogTimeDetails(log);
             timeIn = times.timeIn;
             timeOut = times.timeOut || log.timeDisplay;
@@ -2033,21 +2120,36 @@ class AttendanceService {
 
       let pendingIn: AttendanceLog | null = null;
       for (const log of dayLogs) {
-        if (log.action === 'TIME IN') {
+        const hasExplicitPair =
+          log.action === 'TIME IN' &&
+          Boolean(log.timeIn && log.timeOut && log.timeIn !== '—' && log.timeOut !== '—' && log.timeIn !== log.timeOut);
+
+        if (log.action === 'TIME IN' && !hasExplicitPair) {
           pendingIn = log;
-          if (firstTimeIn === '—') firstTimeIn = log.timeDisplay;
-        } else if (log.action === 'TIME OUT') {
+          if (firstTimeIn === '—') firstTimeIn = log.timeIn || log.timeDisplay;
+        } else if (log.action === 'TIME OUT' || hasExplicitPair) {
           shiftsCount++;
-          lastTimeOut = log.timeDisplay;
-          if (pendingIn) {
-            const inDisp = pendingIn.timeIn || pendingIn.timeDisplay;
+          if (pendingIn && log.action === 'TIME OUT') {
+            let inDisp = pendingIn.timeIn || pendingIn.timeDisplay;
             const outDisp = log.timeOut || log.timeDisplay;
-            const calc = calculateDutyDuration(pendingIn.timestamp, log.timestamp, inDisp, outDisp);
+            if (inDisp && outDisp && inDisp === outDisp) {
+              const outD = parseTimeToDate(log.date, outDisp);
+              if (outD) {
+                inDisp = formatTimeDisplay(new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), 8, 0, 0));
+              }
+            }
+            if (firstTimeIn === '—' && inDisp) firstTimeIn = inDisp;
+            lastTimeOut = outDisp;
+            const calc = calculateDutyDuration(inDisp, outDisp, inDisp, outDisp);
             grossMinutes += calc.grossMinutes;
             lunchDeductedMinutes += calc.lunchDeductedMinutes;
             netMinutes += calc.minutes;
           } else {
             const times = this.getLogTimeDetails(log);
+            if (firstTimeIn === '—' && times.timeIn && times.timeIn !== '—') {
+              firstTimeIn = times.timeIn;
+            }
+            lastTimeOut = times.timeOut && times.timeOut !== '—' ? times.timeOut : log.timeDisplay;
             netMinutes += times.durationMinutes;
             lunchDeductedMinutes += times.lunchDeductedMinutes;
             grossMinutes += (times.durationMinutes + times.lunchDeductedMinutes);
@@ -2057,7 +2159,7 @@ class AttendanceService {
       }
 
       if (pendingIn) {
-        if (firstTimeIn === '—') firstTimeIn = pendingIn.timeDisplay;
+        if (firstTimeIn === '—') firstTimeIn = pendingIn.timeIn || pendingIn.timeDisplay;
         lastTimeOut = 'On Duty (Active)';
       }
 

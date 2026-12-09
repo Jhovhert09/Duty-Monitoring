@@ -2,7 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import JSZip from 'jszip';
 import { AffiliationType, AttendanceLog, DailyScholarDutyTotal, ExportMetadata, Scholar, ScholarDutySummary } from '../types';
-import { attendanceService, calculateDutyDuration, formatTimeDisplay, OFFICIAL_DUTY_START_MINUTES, parseTimeToDate, parseTimeToMinutes } from './attendanceService';
+import { attendanceService, calculateDutyDuration, formatLocalDateString, formatTimeDisplay, OFFICIAL_DUTY_START_MINUTES, parseTimeToDate, parseTimeToMinutes } from './attendanceService';
 import { rosterService } from './rosterService';
 import { settingsService } from './settingsService';
 import { maskStudentId } from '../utils/privacyHelper';
@@ -129,11 +129,11 @@ function formatShortTime(timeStr: string): string {
   return timeStr.replace(/:(\d{2})\s*(AM|PM)/i, ' $2').trim();
 }
 
-function formatCompactDateLabel(year: number, monthIndex: number, day: number, includeYear = false): string {
+function formatCompactDateLabel(year: number, monthIndex: number, day: number, _includeYear = false): string {
   const d = new Date(year, monthIndex, day);
-  const mon = d.toLocaleDateString('en-US', { month: 'short' });
+  const mon = d.toLocaleDateString('en-US', { month: 'long' });
   const dayPad = String(day).padStart(2, '0');
-  return includeYear ? `${mon} ${dayPad}, ${String(year).slice(-2)}` : `${mon} ${dayPad}`;
+  return `${mon} ${dayPad}, ${year}`;
 }
 
 function formatMonthPeriodLabel(sortedMonths: string[]): { label: string; prefix: 'Month:' | 'Period:'; spansMultipleYears: boolean } {
@@ -221,11 +221,11 @@ export function buildDTRTemplateData(options: DTRTemplateOptions): DTRTemplateDa
     ? (scholar.targetDutyHours || settings.defaultGoalHours || 50)
     : (options.placeholderGoalHours || settings.defaultGoalHours || 50);
 
-  // If scholar_logs mode, index scholar logs by YYYY-MM-DD
+  // If scholar_logs mode, index active scholar logs by YYYY-MM-DD
   const logsByDate = new Map<string, AttendanceLog[]>();
   if (options.mode === 'scholar_logs' && scholar) {
     const allLogs = attendanceService.getLogs().filter(
-      (l) => l.scholarId === scholar.id && l.date.startsWith(normalizedYM)
+      (l) => !l.isArchived && l.scholarId === scholar.id && l.date.startsWith(normalizedYM)
     );
     allLogs.forEach((log) => {
       const list = logsByDate.get(log.date) || [];
@@ -252,7 +252,7 @@ export function buildDTRTemplateData(options: DTRTemplateOptions): DTRTemplateDa
     const dateObj = new Date(year, monthIndex, day);
     const dayOfWeek = dateObj.getDay(); // 0=Sun, 6=Sat
     const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
-    const weekday = dateObj.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase();
+    const weekday = dateObj.toLocaleDateString('en-US', { weekday: 'long' });
     const dateStr = `${normalizedYM}-${String(day).padStart(2, '0')}`;
 
     let amIn = '';
@@ -268,7 +268,7 @@ export function buildDTRTemplateData(options: DTRTemplateOptions): DTRTemplateDa
       remarks = isWeekend ? weekday : '';
     } else if (options.mode === 'sample') {
       if (isWeekend) {
-        remarks = dayOfWeek === 6 ? 'SATURDAY' : 'SUNDAY';
+        remarks = weekday;
       } else if (day <= 14) {
         // Populate first two weeks with rich sample shifts and keep later days blank/sample mix
         const pat = samplePatterns[(day - 1) % samplePatterns.length];
@@ -288,7 +288,9 @@ export function buildDTRTemplateData(options: DTRTemplateOptions): DTRTemplateDa
         remarks = 'Mid-Month Cut-off (Test)';
       }
     } else if (options.mode === 'scholar_logs') {
-      const dayLogs = logsByDate.get(dateStr) || [];
+      const dayLogs = [...(logsByDate.get(dateStr) || [])].sort(
+        (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+      );
       if (dayLogs.length === 0) {
         remarks = isWeekend ? weekday : '';
       } else {
@@ -298,52 +300,85 @@ export function buildDTRTemplateData(options: DTRTemplateOptions): DTRTemplateDa
         const pmOuts: string[] = [];
         const notesSet = new Set<string>();
         let hasEarlyIn = false;
+        let pendingIn: AttendanceLog | null = null;
+        let completedShiftCount = 0;
 
-        dayLogs.forEach((log) => {
-          const details = attendanceService.getLogTimeDetails(log);
-          const inMins = parseTimeToMinutes(details.timeIn);
-          const outMins = parseTimeToMinutes(details.timeOut);
+        const recordShiftSpan = (inTime: string, outTime: string | undefined, durMins: number, lunchMins: number, note?: string) => {
+          const inMins = parseTimeToMinutes(inTime);
+          const outMins = parseTimeToMinutes(outTime);
           if (inMins !== null && inMins < OFFICIAL_DUTY_START_MINUTES) {
             hasEarlyIn = true;
           }
 
-          if (details.timeIn && details.timeIn !== '—') {
+          if (inTime && inTime !== '—') {
             if (inMins !== null && inMins < 750) {
-              // Started before 12:30 PM -> AM Arrival
-              amIns.push(formatShortTime(details.timeIn));
-              if (outMins !== null && outMins <= 780 && details.timeOut && details.timeOut !== '—') {
-                amOuts.push(formatShortTime(details.timeOut));
-              } else if (outMins !== null && outMins > 780 && details.timeOut && details.timeOut !== '—') {
-                // Full-day shift crossing lunch
+              amIns.push(formatShortTime(inTime));
+              if (outMins !== null && outMins <= 780 && outTime && outTime !== '—') {
+                amOuts.push(formatShortTime(outTime));
+              } else if (outMins !== null && outMins > 780 && outTime && outTime !== '—') {
                 amOuts.push('12:00 PM');
                 pmIns.push('01:00 PM');
-                pmOuts.push(formatShortTime(details.timeOut));
+                pmOuts.push(formatShortTime(outTime));
               }
             } else {
-              // Started in afternoon
-              pmIns.push(formatShortTime(details.timeIn));
-              if (details.timeOut && details.timeOut !== '—') {
-                pmOuts.push(formatShortTime(details.timeOut));
+              pmIns.push(formatShortTime(inTime));
+              if (outTime && outTime !== '—') {
+                pmOuts.push(formatShortTime(outTime));
               }
             }
           }
 
-          lunchDeductedMins += details.lunchDeductedMinutes || 0;
-          netMinutes += details.durationMinutes || 0;
-          if (log.notes) notesSet.add(log.notes);
-        });
+          lunchDeductedMins += lunchMins;
+          netMinutes += durMins;
+          if (note) notesSet.add(note);
+        };
+
+        for (const log of dayLogs) {
+          const hasExplicitPair =
+            log.action === 'TIME IN' &&
+            Boolean(log.timeIn && log.timeOut && log.timeIn !== '—' && log.timeOut !== '—' && log.timeIn !== log.timeOut);
+
+          if (log.action === 'TIME IN' && !hasExplicitPair) {
+            pendingIn = log;
+            if (log.notes) notesSet.add(log.notes);
+          } else if (log.action === 'TIME OUT' || hasExplicitPair) {
+            completedShiftCount++;
+            if (pendingIn && log.action === 'TIME OUT') {
+              let inDisp = pendingIn.timeIn || pendingIn.timeDisplay;
+              const outDisp = log.timeOut || log.timeDisplay;
+              if (inDisp && outDisp && inDisp === outDisp) {
+                const outD = parseTimeToDate(dateStr, outDisp);
+                if (outD) {
+                  inDisp = formatTimeDisplay(new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), 8, 0, 0));
+                }
+              }
+              const calc = calculateDutyDuration(inDisp, outDisp, inDisp, outDisp);
+              recordShiftSpan(inDisp, outDisp, calc.minutes, calc.lunchDeductedMinutes, log.notes || pendingIn.notes);
+            } else {
+              const details = attendanceService.getLogTimeDetails(log);
+              recordShiftSpan(details.timeIn, details.timeOut, details.durationMinutes || 0, details.lunchDeductedMinutes || 0, log.notes);
+            }
+            pendingIn = null;
+          }
+        }
+
+        if (pendingIn) {
+          recordShiftSpan(pendingIn.timeIn || pendingIn.timeDisplay, undefined, 0, 0, pendingIn.notes);
+        }
 
         amIn = amIns[0] || '';
         amOut = amOuts[amOuts.length - 1] || '';
         pmIn = pmIns[0] || '';
         pmOut = pmOuts[pmOuts.length - 1] || '';
-        const hasActiveOnDay = dayLogs.some((l) => !l.timeOut);
         netDisplay = netMinutes > 0
           ? formatDurationCompact(netMinutes)
-          : hasActiveOnDay
+          : pendingIn
           ? 'On Duty'
           : '0m';
-        const baseRemark = notesSet.size > 0 ? Array.from(notesSet).join('; ') : `${dayLogs.length} shift(s)`;
+        const baseRemark =
+          notesSet.size > 0
+            ? Array.from(notesSet).join('; ')
+            : `${Math.max(1, completedShiftCount)} shift(s)`;
         remarks =
           hasEarlyIn && !/8:00/i.test(baseRemark)
             ? `${baseRemark} (Counted from 8:00 AM)`
@@ -484,7 +519,7 @@ function buildDTRTemplateDatasetsFromSummary(
     const dateObj = new Date(year, monthIndex, day);
     const dayOfWeek = dateObj.getDay();
     const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
-    const weekday = dateObj.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase();
+    const weekday = dateObj.toLocaleDateString('en-US', { weekday: 'long' });
     const daySessions = sessionsByDate.get(dateStr) || [];
     if (daySessions.length === 0) return;
 
@@ -795,9 +830,7 @@ async function renderUnifiedDTRDocument(
     const useDateLabel = Boolean(data.compactRecordedOnly);
     const firstColHeader = useDateLabel ? 'Date' : 'Day';
     const firstColWidth = useDateLabel
-      ? data.spansMultipleYears
-        ? 19
-        : 16
+      ? 28
       : includeLunch
       ? 10
       : 11;
@@ -805,7 +838,7 @@ async function renderUnifiedDTRDocument(
     const columns = includeLunch
       ? [
           { header: firstColHeader, dataKey: 'day' },
-          { header: 'Wkday', dataKey: 'weekday' },
+          { header: 'Weekday', dataKey: 'weekday' },
           { header: 'A.M. Arrival', dataKey: 'amIn' },
           { header: 'A.M. Departure', dataKey: 'amOut' },
           { header: 'P.M. Arrival', dataKey: 'pmIn' },
@@ -816,7 +849,7 @@ async function renderUnifiedDTRDocument(
         ]
       : [
           { header: firstColHeader, dataKey: 'day' },
-          { header: 'Wkday', dataKey: 'weekday' },
+          { header: 'Weekday', dataKey: 'weekday' },
           { header: 'A.M. Arrival', dataKey: 'amIn' },
           { header: 'A.M. Departure', dataKey: 'amOut' },
           { header: 'P.M. Arrival', dataKey: 'pmIn' },
@@ -854,60 +887,48 @@ async function renderUnifiedDTRDocument(
 
     const colStyles: Record<string, any> = includeLunch
       ? useDateLabel
-        ? data.spansMultipleYears
-          ? {
-              day: { halign: 'center', cellWidth: firstColWidth, fontStyle: 'bold' },
-              weekday: { halign: 'center', cellWidth: 12 },
-              amIn: { halign: 'center', cellWidth: 20 },
-              amOut: { halign: 'center', cellWidth: 21 },
-              pmIn: { halign: 'center', cellWidth: 20 },
-              pmOut: { halign: 'center', cellWidth: 21 },
-              lunch: { halign: 'center', cellWidth: 13, textColor: [180, 95, 20] },
-              net: { halign: 'center', cellWidth: 20, fontStyle: 'bold', textColor: [16, 110, 80] },
-              remarks: { cellWidth: 40 },
-            }
-          : {
-              day: { halign: 'center', cellWidth: firstColWidth, fontStyle: 'bold' },
-              weekday: { halign: 'center', cellWidth: 12 },
-              amIn: { halign: 'center', cellWidth: 21 },
-              amOut: { halign: 'center', cellWidth: 22 },
-              pmIn: { halign: 'center', cellWidth: 21 },
-              pmOut: { halign: 'center', cellWidth: 22 },
-              lunch: { halign: 'center', cellWidth: 13, textColor: [180, 95, 20] },
-              net: { halign: 'center', cellWidth: 21, fontStyle: 'bold', textColor: [16, 110, 80] },
-              remarks: { cellWidth: 38 },
-            }
+        ? {
+            day: { halign: 'center', cellWidth: firstColWidth, fontStyle: 'bold' },
+            weekday: { halign: 'center', cellWidth: 18 },
+            amIn: { halign: 'center', cellWidth: 17.5 },
+            amOut: { halign: 'center', cellWidth: 18.5 },
+            pmIn: { halign: 'center', cellWidth: 17.5 },
+            pmOut: { halign: 'center', cellWidth: 18.5 },
+            lunch: { halign: 'center', cellWidth: 12, textColor: [180, 95, 20] },
+            net: { halign: 'center', cellWidth: 17, fontStyle: 'bold', textColor: [16, 110, 80] },
+            remarks: { cellWidth: 39 },
+          }
         : {
             day: { halign: 'center', cellWidth: 10, fontStyle: 'bold' },
-            weekday: { halign: 'center', cellWidth: 13 },
-            amIn: { halign: 'center', cellWidth: 22 },
-            amOut: { halign: 'center', cellWidth: 23 },
-            pmIn: { halign: 'center', cellWidth: 22 },
-            pmOut: { halign: 'center', cellWidth: 23 },
-            lunch: { halign: 'center', cellWidth: 14, textColor: [180, 95, 20] },
-            net: { halign: 'center', cellWidth: 21, fontStyle: 'bold', textColor: [16, 110, 80] },
-            remarks: { cellWidth: 38 },
+            weekday: { halign: 'center', cellWidth: 18 },
+            amIn: { halign: 'center', cellWidth: 21 },
+            amOut: { halign: 'center', cellWidth: 22 },
+            pmIn: { halign: 'center', cellWidth: 21 },
+            pmOut: { halign: 'center', cellWidth: 22 },
+            lunch: { halign: 'center', cellWidth: 13, textColor: [180, 95, 20] },
+            net: { halign: 'center', cellWidth: 20, fontStyle: 'bold', textColor: [16, 110, 80] },
+            remarks: { cellWidth: 39 },
           }
       : useDateLabel
       ? {
-          day: { halign: 'center', cellWidth: data.spansMultipleYears ? 20 : 17, fontStyle: 'bold' },
-          weekday: { halign: 'center', cellWidth: 13 },
-          amIn: { halign: 'center', cellWidth: data.spansMultipleYears ? 22 : 23 },
-          amOut: { halign: 'center', cellWidth: 24 },
-          pmIn: { halign: 'center', cellWidth: data.spansMultipleYears ? 22 : 23 },
-          pmOut: { halign: 'center', cellWidth: 24 },
-          net: { halign: 'center', cellWidth: data.spansMultipleYears ? 21 : 22, fontStyle: 'bold', textColor: [16, 110, 80] },
-          remarks: { cellWidth: 40 },
+          day: { halign: 'center', cellWidth: 28, fontStyle: 'bold' },
+          weekday: { halign: 'center', cellWidth: 18 },
+          amIn: { halign: 'center', cellWidth: 19 },
+          amOut: { halign: 'center', cellWidth: 20 },
+          pmIn: { halign: 'center', cellWidth: 19 },
+          pmOut: { halign: 'center', cellWidth: 20 },
+          net: { halign: 'center', cellWidth: 19, fontStyle: 'bold', textColor: [16, 110, 80] },
+          remarks: { cellWidth: 43 },
         }
       : {
           day: { halign: 'center', cellWidth: 11, fontStyle: 'bold' },
-          weekday: { halign: 'center', cellWidth: 14 },
-          amIn: { halign: 'center', cellWidth: 24 },
-          amOut: { halign: 'center', cellWidth: 25 },
-          pmIn: { halign: 'center', cellWidth: 24 },
-          pmOut: { halign: 'center', cellWidth: 25 },
-          net: { halign: 'center', cellWidth: 23, fontStyle: 'bold', textColor: [16, 110, 80] },
-          remarks: { cellWidth: 40 },
+          weekday: { halign: 'center', cellWidth: 18 },
+          amIn: { halign: 'center', cellWidth: 23 },
+          amOut: { halign: 'center', cellWidth: 24 },
+          pmIn: { halign: 'center', cellWidth: 23 },
+          pmOut: { halign: 'center', cellWidth: 24 },
+          net: { halign: 'center', cellWidth: 22, fontStyle: 'bold', textColor: [16, 110, 80] },
+          remarks: { cellWidth: 41 },
         };
 
     autoTable(doc, {
@@ -1525,13 +1546,18 @@ export const pdfReportService = {
     // -------------------------------------------------------------
     // 2. EXECUTIVE KPI OVERVIEW CARDS
     // -------------------------------------------------------------
-    const timeInCount = logs.filter((l) => l.action === 'TIME IN').length;
-    const timeOutCount = logs.filter((l) => l.action === 'TIME OUT').length;
-    const totalMinutes = logs.reduce((acc, curr) => acc + (curr.durationMinutes || 0), 0);
+    const dailyDutyTotals = attendanceService.getDailyDutyTotals(allRosterScholars, logs, true);
+    const isCompleted = (l: AttendanceLog): boolean => {
+      if (l.action === 'TIME OUT') return true;
+      return Boolean(l.timeIn && l.timeOut && l.timeIn !== '—' && l.timeOut !== '—' && l.timeIn !== l.timeOut);
+    };
+    const timeOutCount = logs.filter(isCompleted).length;
+    const timeInCount = logs.length - timeOutCount;
+    const totalMinutes = dailyDutyTotals.reduce((acc, curr) => acc + curr.netMinutes, 0);
     const totalHours = Math.floor(totalMinutes / 60);
     const remMins = totalMinutes % 60;
 
-    const totalLunchDeducted = logs.reduce((acc, curr) => acc + (curr.lunchDeductedMinutes || 0), 0);
+    const totalLunchDeducted = dailyDutyTotals.reduce((acc, curr) => acc + curr.lunchDeductedMinutes, 0);
     const totalLunchHours = Math.floor(totalLunchDeducted / 60);
     const totalLunchMins = totalLunchDeducted % 60;
 
@@ -1654,7 +1680,7 @@ export const pdfReportService = {
       });
     }
 
-    // Accumulate shift stats per student from logs
+    // Accumulate shift stats per student from logs (using same per-day pairing as daily totals)
     studentMap.forEach((student, scholarId) => {
       const scholarLogs = logs
         .filter((l) => l.scholarId === scholarId)
@@ -1662,14 +1688,24 @@ export const pdfReportService = {
 
       let pendingIn: AttendanceLog | null = null;
       for (const log of scholarLogs) {
-        if (log.action === 'TIME IN') {
+        const hasExplicitPair =
+          log.action === 'TIME IN' &&
+          Boolean(log.timeIn && log.timeOut && log.timeIn !== '—' && log.timeOut !== '—' && log.timeIn !== log.timeOut);
+
+        if (log.action === 'TIME IN' && !hasExplicitPair) {
           pendingIn = log;
-        } else if (log.action === 'TIME OUT') {
+        } else if (log.action === 'TIME OUT' || hasExplicitPair) {
           student.completedShifts++;
-          if (pendingIn) {
-            const inDisp = pendingIn.timeIn || pendingIn.timeDisplay;
+          if (pendingIn && pendingIn.date === log.date && log.action === 'TIME OUT') {
+            let inDisp = pendingIn.timeIn || pendingIn.timeDisplay;
             const outDisp = log.timeOut || log.timeDisplay;
-            const calc = calculateDutyDuration(pendingIn.timestamp, log.timestamp, inDisp, outDisp);
+            if (inDisp && outDisp && inDisp === outDisp) {
+              const outD = parseTimeToDate(log.date, outDisp);
+              if (outD) {
+                inDisp = formatTimeDisplay(new Date(outD.getFullYear(), outD.getMonth(), outD.getDate(), 8, 0, 0));
+              }
+            }
+            const calc = calculateDutyDuration(inDisp, outDisp, inDisp, outDisp);
             student.netMinutes += calc.minutes;
             student.lunchMinutes += calc.lunchDeductedMinutes;
           } else {
@@ -1828,8 +1864,6 @@ export const pdfReportService = {
     doc.setFontSize(9.5);
     doc.setTextColor(16, 85, 60);
     doc.text('PART II: DAILY DUTY TOTALS PER STUDENT (TOTAL PER DAY HOURS EXCL. 12:00 PM – 1:00 PM LUNCH)', 14, currentY);
-
-    const dailyDutyTotals = attendanceService.getDailyDutyTotals(allRosterScholars, logs);
 
     const dailyColumns = [
       { header: '#', dataKey: 'index' },
@@ -2125,7 +2159,7 @@ export const pdfReportService = {
       doc.text(`Page ${i} of ${totalPages}`, pageWidth - 26, pageHeight - 4.5);
     }
 
-    const todayDate = new Date().toISOString().split('T')[0];
+    const todayDate = formatLocalDateString(new Date());
     doc.save(`OSC_Attendance_Log_and_Student_Summary_${todayDate}.pdf`);
   },
 
@@ -2214,7 +2248,7 @@ export const pdfReportService = {
     const url = URL.createObjectURL(content);
     const link = document.createElement('a');
     link.href = url;
-    const todayDate = new Date().toISOString().split('T')[0];
+    const todayDate = formatLocalDateString(new Date());
     link.download = `OSC_All_Scholar_DTRs_${todayDate}.zip`;
     document.body.appendChild(link);
     link.click();

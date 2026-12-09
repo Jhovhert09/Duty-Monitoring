@@ -147,6 +147,10 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
     semesterFilter
   );
 
+  const activeScholarSummary = selectedScholarSummary
+    ? allSummaries.find((s) => s.scholarId === selectedScholarSummary.scholarId) || selectedScholarSummary
+    : null;
+
   // Filter and Sort
   const filteredSummaries = allSummaries
     .filter((s) => {
@@ -181,16 +185,16 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
       return 0;
     });
 
-  // Aggregate Metrics
-  const totalRenderedMinutes = allSummaries.reduce((acc, curr) => acc + curr.totalMinutes, 0);
+  // Aggregate Metrics (synced with filtered table rows)
+  const totalRenderedMinutes = filteredSummaries.reduce((acc, curr) => acc + curr.totalMinutes, 0);
   const totalRenderedHours = Math.floor(totalRenderedMinutes / 60);
   const remainingMins = totalRenderedMinutes % 60;
-  const totalCompletedShifts = allSummaries.reduce((acc, curr) => acc + curr.completedShiftsCount, 0);
+  const totalCompletedShifts = filteredSummaries.reduce((acc, curr) => acc + curr.completedShiftsCount, 0);
   const averageMinutesPerScholar =
-    displayScholars.length > 0 ? Math.round(totalRenderedMinutes / displayScholars.length) : 0;
+    filteredSummaries.length > 0 ? Math.round(totalRenderedMinutes / filteredSummaries.length) : 0;
   const avgHours = Math.floor(averageMinutesPerScholar / 60);
   const avgMins = averageMinutesPerScholar % 60;
-  const scholarsMetTarget = allSummaries.filter(
+  const scholarsMetTarget = filteredSummaries.filter(
     (s) => s.totalMinutes >= (s.targetDutyHours || targetGoalHours) * 60
   ).length;
 
@@ -595,7 +599,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                 {totalRenderedHours}h {remainingMins}m
               </span>
               <span className="text-[11px] text-neutral-500 font-mono mt-1">
-                Across {scholars.length} scholars • Excl. 12PM–1PM lunch
+                Across {filteredSummaries.length} {filteredSummaries.length === 1 ? 'scholar' : 'scholars'} • Excl. 12PM–1PM lunch
               </span>
             </RunningNeonCard>
 
@@ -653,12 +657,12 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                 )}
               </div>
               <span className="text-2xl font-bold font-mono text-purple-300 mt-2">
-                {scholarsMetTarget} / {displayScholars.length}
+                {scholarsMetTarget} / {filteredSummaries.length}
               </span>
               <span className="text-[11px] text-neutral-500 font-mono mt-1 flex items-center justify-between">
                 <span>Scholars qualified for clearance</span>
                 <span className="text-purple-400 font-semibold font-mono">
-                  {displayScholars.length > 0 ? Math.round((scholarsMetTarget / displayScholars.length) * 100) : 0}%
+                  {filteredSummaries.length > 0 ? Math.round((scholarsMetTarget / filteredSummaries.length) * 100) : 0}%
                 </span>
               </span>
             </RunningNeonCard>
@@ -1198,31 +1202,31 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
       {/* ======================================================== */}
       {/* SCHOLAR INDIVIDUAL SHIFT BREAKDOWN MODAL                 */}
       {/* ======================================================== */}
-      {selectedScholarSummary && (
+      {activeScholarSummary && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm print:hidden">
           <div className="w-full max-w-2xl bg-neutral-900 neon-border-emerald rounded-2xl shadow-2xl overflow-hidden flex flex-col font-sans max-h-[92dvh]">
             {/* Modal Header */}
             <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-800 bg-neutral-950/70">
               <div className="flex items-center gap-3">
                 <div className="w-11 h-11 rounded-full overflow-hidden bg-neutral-800 border border-neutral-700 flex items-center justify-center shrink-0">
-                  {selectedScholarSummary.photoUrl ? (
+                  {activeScholarSummary.photoUrl ? (
                     <img
-                      src={selectedScholarSummary.photoUrl}
-                      alt={selectedScholarSummary.name}
+                      src={activeScholarSummary.photoUrl}
+                      alt={activeScholarSummary.name}
                       className="w-full h-full object-cover"
                     />
                   ) : (
                     <span className="text-sm font-bold font-mono text-emerald-400">
-                      {selectedScholarSummary.name.charAt(0)}
+                      {activeScholarSummary.name.charAt(0)}
                     </span>
                   )}
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-neutral-100">
-                    {selectedScholarSummary.name}
+                    {activeScholarSummary.name}
                   </h3>
                   <div className="text-xs font-mono text-neutral-400">
-                    ID: {selectedScholarSummary.studentId} • {selectedScholarSummary.program}
+                    ID: {activeScholarSummary.studentId} • {activeScholarSummary.program}
                   </div>
                 </div>
               </div>
@@ -1240,13 +1244,13 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
               <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
                 <span className="text-neutral-400 block text-[11px]">Total Duty Rendered:</span>
                 <span className="text-lg font-bold text-emerald-400">
-                  {selectedScholarSummary.totalHoursDisplay}
+                  {activeScholarSummary.totalHoursDisplay}
                 </span>
               </div>
               <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
                 <span className="text-neutral-400 block text-[11px]">Completed Shifts:</span>
                 <span className="text-lg font-bold text-neutral-100">
-                  {selectedScholarSummary.completedShiftsCount}
+                  {activeScholarSummary.completedShiftsCount}
                 </span>
               </div>
               <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
@@ -1264,18 +1268,18 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                 </div>
                 <div className="flex items-baseline gap-1 mt-0.5">
                   <span className="text-lg font-bold text-blue-400">
-                    {selectedScholarSummary.targetDutyHours || targetGoalHours}h
+                    {activeScholarSummary.targetDutyHours || targetGoalHours}h
                   </span>
                   <span className="text-[10px] text-neutral-500">
-                    ({Math.min(100, Math.round((selectedScholarSummary.totalMinutes / ((selectedScholarSummary.targetDutyHours || targetGoalHours) * 60)) * 100))}% met)
+                    ({Math.min(100, Math.round((activeScholarSummary.totalMinutes / ((activeScholarSummary.targetDutyHours || targetGoalHours) * 60)) * 100))}% met)
                   </span>
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
                 <span className="text-neutral-400 block text-[11px]">Current Duty State:</span>
                 <span className="text-sm font-bold text-teal-400">
-                  {selectedScholarSummary.isCurrentlyOnDuty
-                    ? `On Duty (since ${selectedScholarSummary.activeSince})`
+                  {activeScholarSummary.isCurrentlyOnDuty
+                    ? `On Duty (since ${activeScholarSummary.activeSince})`
                     : 'Off Duty'}
                 </span>
               </div>
@@ -1287,13 +1291,13 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                 Logged Duty Sessions History
               </h4>
 
-              {selectedScholarSummary.sessions.length === 0 ? (
+              {activeScholarSummary.sessions.length === 0 ? (
                 <div className="py-12 text-center text-neutral-500 font-mono text-xs">
                   No completed shifts logged for this scholar in the selected period.
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {selectedScholarSummary.sessions.map((session, idx) => (
+                  {activeScholarSummary.sessions.map((session, idx) => (
                     <div
                       key={session.logId || idx}
                       className="p-3 rounded-xl bg-neutral-950/70 border border-neutral-800 flex items-center justify-between text-xs"
@@ -1352,8 +1356,8 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                   onClick={() => {
                     setPendingExport({
                       type: 'scholar-dtr-pdf',
-                      summary: selectedScholarSummary,
-                      label: `Student DTR (PDF) — ${selectedScholarSummary.name} (${selectedScholarSummary.studentId})`,
+                      summary: activeScholarSummary,
+                      label: `Student DTR (PDF) — ${activeScholarSummary.name} (${activeScholarSummary.studentId})`,
                     });
                   }}
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-2 transition-all cursor-pointer shadow-md"
@@ -1366,7 +1370,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setTargetScholarForReset(selectedScholarSummary.scholarId);
+                      setTargetScholarForReset(activeScholarSummary.scholarId);
                       setShowArchiveResetModal(true);
                     }}
                     className="px-3 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
