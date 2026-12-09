@@ -17,15 +17,23 @@ import {
   RefreshCw,
   Zap,
   Archive,
+  FileText,
+  FileSpreadsheet,
+  X,
 } from 'lucide-react';
 import { RunningNeonCard } from './RunningNeonCard';
-import { Scholar, AttendanceLog, ScholarDutySummary } from '../types';
+import { ExportDetailsModal } from './ExportDetailsModal';
+import { Scholar, AttendanceLog, ScholarDutySummary, ExportMetadata } from '../types';
 import {
   attendanceService,
   formatLocalDateString,
   parseTimeToDate,
   parseTimeToMinutes,
 } from '../services/attendanceService';
+import { adminAuthService } from '../services/adminAuthService';
+import { adminLogService } from '../services/adminLogService';
+import { exportStatsService } from '../services/exportStatsService';
+import { pdfReportService, VisualAnalyticsPDFPayload } from '../services/pdfReportService';
 import { settingsService } from '../services/settingsService';
 import { maskStudentId } from '../utils/privacyHelper';
 
@@ -73,11 +81,18 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
   logs,
   privacyShield = false,
 }) => {
+  const isMaster = adminAuthService.isMasterAdmin();
   const [period, setPeriod] = useState<PeriodFilter>('30days');
   const [affiliationFilter, setAffiliationFilter] = useState<AffiliationFilter>('all');
   const [includeArchivedHours, setIncludeArchivedHours] = useState<boolean>(true);
   const [hoveredProgramIndex, setHoveredProgramIndex] = useState<number | null>(null);
   const [hoveredHourIndex, setHoveredHourIndex] = useState<number | null>(null);
+  const [pendingExport, setPendingExport] = useState<{
+    type: 'analytics-pdf' | 'analytics-csv';
+    label: string;
+  } | null>(null);
+  const [isExportingAnalytics, setIsExportingAnalytics] = useState<boolean>(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [allSystemLogs, setAllSystemLogs] = useState<AttendanceLog[]>(() =>
     attendanceService.getLogs()
   );
@@ -457,6 +472,152 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
     window.print();
   };
 
+  const getScopeLabels = () => {
+    const periodMap: Record<PeriodFilter, string> = {
+      '7days': 'Past 7 Days',
+      '14days': 'Past 14 Days',
+      '30days': 'Past 30 Days',
+      'this-month': 'This Month',
+      semester: 'Semester (120 Days)',
+      all: 'All Time',
+    };
+    const affiliationMap: Record<AffiliationFilter, string> = {
+      all: 'All Roles',
+      Scholar: 'Scholars',
+      Volunteer: 'Volunteers',
+      Intern: 'Interns',
+      Both: 'Scholar & Volunteer',
+    };
+    return {
+      periodLabel: periodMap[period],
+      affiliationLabel: affiliationMap[affiliationFilter],
+    };
+  };
+
+  const buildAnalyticsExportPayload = (): VisualAnalyticsPDFPayload => {
+    const { periodLabel, affiliationLabel } = getScopeLabels();
+    const archivedHoursDisplay =
+      includeArchivedHours && archivedOnlyMinutes > 0
+        ? `${Math.floor(archivedOnlyMinutes / 60)}h ${archivedOnlyMinutes % 60}m`
+        : undefined;
+
+    const peakHoursLabel =
+      hourlyTimeOutReport.peakHours.length > 0
+        ? `${hourlyTimeOutReport.peakHours.map((p) => p.label).join(' & ')} (${hourlyTimeOutReport.maxTimeOuts})`
+        : 'No Time-Out records yet';
+
+    return {
+      periodLabel,
+      affiliationLabel,
+      includeArchivedHours,
+      defaultGoalHours,
+      privacyShield,
+      kpis: {
+        totalNetHoursDisplay: `${totalNetHours}h ${totalNetRemainingMins}m`,
+        totalNetDecimalHours,
+        archivedHoursDisplay,
+        totalCompletedShifts,
+        clearedScholarsCount,
+        totalCohortCount: scholarSummaries.length,
+        completionRatePct: completionRate,
+        avgHoursPerScholar: Number((avgMinutesPerScholar / 60).toFixed(1)),
+        lunchExcludedHours: Number((totalLunchMinutesDeducted / 60).toFixed(1)),
+      },
+      goalTiers: goalTiers.map((t) => ({
+        key: t.key,
+        label: t.label,
+        count: t.count,
+        percentage: t.percentage,
+        colorHex: t.color,
+      })),
+      programData: programData.map((p) => ({
+        program: p.program,
+        scholarCount: p.scholarCount,
+        hours: p.hours,
+        avgHours: p.avgHours,
+        shareOfTotalPct: p.shareOfTotalPct,
+        relativeWidthPct: p.relativeWidthPct,
+      })),
+      hourlyTimeOutReport: {
+        rangeLabel: hourlyTimeOutReport.rangeLabel,
+        totalTimeOuts: hourlyTimeOutReport.totalTimeOuts,
+        totalTimeIns: hourlyTimeOutReport.totalTimeIns,
+        maxTimeOuts: hourlyTimeOutReport.maxTimeOuts,
+        peakHoursLabel,
+        buckets: hourlyTimeOutReport.buckets.map((b) => ({
+          hour: b.hour,
+          label: b.label,
+          timeOutCount: b.timeOutCount,
+          timeInCount: b.timeInCount,
+          isPeak: b.isPeak,
+          sharePct: b.sharePct,
+          relativeHeightPct: b.relativeHeightPct,
+        })),
+      },
+      topScholars,
+      allTimeEvaluationBaseCount: allTimeSummaries.length,
+      scholarSummaries,
+    };
+  };
+
+  const handleConfirmAnalyticsExport = async (exportMeta: ExportMetadata) => {
+    if (!pendingExport || !isMaster) return;
+    setIsExportingAnalytics(true);
+    try {
+      const payload = buildAnalyticsExportPayload();
+      const scopeDescription = `${payload.periodLabel} • ${payload.affiliationLabel} • ${
+        payload.includeArchivedHours ? 'Incl. Archived' : 'Active Only'
+      }`;
+
+      if (pendingExport.type === 'analytics-pdf') {
+        pdfReportService.generateVisualAnalyticsPDF(payload, exportMeta);
+        await exportStatsService.recordExport({
+          exportType: 'VISUAL_ANALYTICS_PDF',
+          exportTitle: 'Overall Visual Analytics Report (PDF)',
+          shiftsCount: payload.kpis.totalCompletedShifts,
+          recordsCount: payload.scholarSummaries.length,
+          scholarsCount: payload.scholarSummaries.length,
+          scopeDescription,
+          exportedBy: exportMeta.exportedBy,
+          office: exportMeta.office,
+          exportedAtDisplay: exportMeta.exportedAt,
+        });
+        adminLogService.recordLog(
+          'REPORT_EXPORTED',
+          'Exported Overall Visual Analytics Report (PDF)',
+          `Superadmin export (${scopeDescription}) by ${exportMeta.exportedBy} (${exportMeta.office}) at ${exportMeta.exportedAt}.`,
+          'SUCCESS'
+        );
+        setExportNotice(`Exported Overall Visual Analytics PDF (${scopeDescription}).`);
+      } else {
+        pdfReportService.exportVisualAnalyticsCSV(payload, exportMeta);
+        await exportStatsService.recordExport({
+          exportType: 'VISUAL_ANALYTICS_CSV',
+          exportTitle: 'Overall Visual Analytics Report (CSV)',
+          shiftsCount: payload.kpis.totalCompletedShifts,
+          recordsCount: payload.scholarSummaries.length,
+          scholarsCount: payload.scholarSummaries.length,
+          scopeDescription,
+          exportedBy: exportMeta.exportedBy,
+          office: exportMeta.office,
+          exportedAtDisplay: exportMeta.exportedAt,
+        });
+        adminLogService.recordLog(
+          'REPORT_EXPORTED',
+          'Exported Overall Visual Analytics Report (CSV)',
+          `Superadmin CSV export (${scopeDescription}) by ${exportMeta.exportedBy} (${exportMeta.office}) at ${exportMeta.exportedAt}.`,
+          'SUCCESS'
+        );
+        setExportNotice(`Exported Overall Visual Analytics CSV (${scopeDescription}).`);
+      }
+
+      setPendingExport(null);
+      setTimeout(() => setExportNotice(null), 5000);
+    } finally {
+      setIsExportingAnalytics(false);
+    }
+  };
+
   return (
     <div className="space-y-[var(--zoom-section-gap)]">
       {/* Visual Analytics Controls & Header */}
@@ -550,11 +711,45 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
             <span>{includeArchivedHours ? 'Archived: ON' : 'Archived: OFF'}</span>
           </button>
 
+          {/* Superadmin Only: Export Overall Visual Analytics Reports */}
+          {isMaster && (
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  setPendingExport({
+                    type: 'analytics-pdf',
+                    label: `Overall Visual Analytics Report (PDF • ${getScopeLabels().periodLabel})`,
+                  })
+                }
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm shadow-emerald-950/50 print:hidden"
+                title="Superadmin Only: Export Overall Visual Analytics Report as PDF with charts, leaderboard & cohort table"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Export Analytics (PDF)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setPendingExport({
+                    type: 'analytics-csv',
+                    label: `Overall Visual Analytics Report (CSV • ${getScopeLabels().periodLabel})`,
+                  })
+                }
+                className="px-2.5 py-1.5 rounded-xl bg-purple-600/20 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/40 font-semibold transition-colors cursor-pointer flex items-center gap-1.5 print:hidden"
+                title="Superadmin Only: Export Overall Visual Analytics data as CSV spreadsheet"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Analytics CSV</span>
+              </button>
+            </>
+          )}
+
           {/* Print Button */}
           <button
             type="button"
             onClick={handlePrint}
-            className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white transition-colors cursor-pointer flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white transition-colors cursor-pointer flex items-center gap-1.5 print:hidden"
             title="Print or Save Visual Analytics as PDF"
           >
             <Printer className="w-3.5 h-3.5 text-emerald-400" />
@@ -562,6 +757,23 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
           </button>
         </div>
       </div>
+
+      {exportNotice && (
+        <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-200 text-xs font-mono flex items-center justify-between gap-2 print:hidden">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{exportNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setExportNotice(null)}
+            className="p-1 rounded-lg hover:bg-white/10 text-emerald-300 cursor-pointer"
+            aria-label="Dismiss export notice"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* KPI Stat Cards Strip with Running Neon Light Beam */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-[var(--zoom-section-gap)]">
@@ -1100,6 +1312,17 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Superadmin Only: Pre-Export Verification Modal */}
+      {isMaster && (
+        <ExportDetailsModal
+          isOpen={pendingExport !== null}
+          fileLabel={pendingExport?.label || ''}
+          isExporting={isExportingAnalytics}
+          onConfirm={handleConfirmAnalyticsExport}
+          onClose={() => setPendingExport(null)}
+        />
+      )}
     </div>
   );
 };

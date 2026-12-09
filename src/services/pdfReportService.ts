@@ -60,6 +60,59 @@ function loadOriginalPuLogo(): Promise<LoadedLogoAsset | null> {
   return cachedPuLogoPromise;
 }
 
+export interface VisualAnalyticsPDFPayload {
+  periodLabel: string;
+  affiliationLabel: string;
+  includeArchivedHours: boolean;
+  defaultGoalHours: number;
+  privacyShield?: boolean;
+  kpis: {
+    totalNetHoursDisplay: string;
+    totalNetDecimalHours: number;
+    archivedHoursDisplay?: string;
+    totalCompletedShifts: number;
+    clearedScholarsCount: number;
+    totalCohortCount: number;
+    completionRatePct: number;
+    avgHoursPerScholar: number;
+    lunchExcludedHours: number;
+  };
+  goalTiers: {
+    key: string;
+    label: string;
+    count: number;
+    percentage: number;
+    colorHex: string;
+  }[];
+  programData: {
+    program: string;
+    scholarCount: number;
+    hours: number;
+    avgHours: number;
+    shareOfTotalPct: number;
+    relativeWidthPct: number;
+  }[];
+  hourlyTimeOutReport: {
+    rangeLabel: string;
+    totalTimeOuts: number;
+    totalTimeIns: number;
+    maxTimeOuts: number;
+    peakHoursLabel: string;
+    buckets: {
+      hour: number;
+      label: string;
+      timeOutCount: number;
+      timeInCount: number;
+      isPeak: boolean;
+      sharePct: number;
+      relativeHeightPct: number;
+    }[];
+  };
+  topScholars: ScholarDutySummary[];
+  allTimeEvaluationBaseCount: number;
+  scholarSummaries: ScholarDutySummary[];
+}
+
 export type DTRTemplateMode = 'sample' | 'blank' | 'scholar_logs';
 
 export interface DTRTemplateOptions {
@@ -2395,6 +2448,696 @@ export const pdfReportService = {
     link.href = url;
     const modeSlug = data.mode === 'scholar_logs' ? 'Preview' : data.mode === 'blank' ? 'Blank' : 'Sample';
     link.download = `OSC_DTR_Test_Template_${modeSlug}_${data.yearMonth}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  },
+
+  /**
+   * Generates and downloads an Overall Visual Analytics & Graph Report PDF (Superadmin Executive Report)
+   * with drawn vector charts, Peak Time-Out histogram, Program Workload bars, Clearance Tiers, Top 5 Leaderboard, and Cohort Table.
+   */
+  generateVisualAnalyticsPDF(
+    payload: VisualAnalyticsPDFPayload,
+    exportMeta?: ExportMetadata
+  ): void {
+    const doc = new jsPDF({
+      orientation: 'landscape',
+      unit: 'mm',
+      format: 'a4',
+    });
+
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const orgConfig = settingsService.getOrgConfig();
+    const signatories = settingsService.getSignatories();
+    const officeTitle = (
+      exportMeta?.office ||
+      orgConfig.officeName ||
+      'Office of Strategic Communications'
+    ).toUpperCase();
+
+    const hexToRgb = (hex: string): [number, number, number] => {
+      const clean = hex.replace('#', '');
+      if (clean.length === 6) {
+        const r = parseInt(clean.slice(0, 2), 16);
+        const g = parseInt(clean.slice(2, 4), 16);
+        const b = parseInt(clean.slice(4, 6), 16);
+        if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+          return [r, g, b];
+        }
+      }
+      return [16, 185, 129];
+    };
+
+    // -------------------------------------------------------------
+    // 1. INSTITUTIONAL HEADER & BANNER
+    // -------------------------------------------------------------
+    doc.setFillColor(16, 120, 85);
+    doc.rect(0, 0, pageWidth, 4.5, 'F');
+
+    doc.setFillColor(248, 250, 250);
+    doc.rect(14, 9, pageWidth - 28, 24, 'F');
+    doc.setDrawColor(210, 220, 220);
+    doc.rect(14, 9, pageWidth - 28, 24, 'S');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(16, 120, 85);
+    doc.text(`${officeTitle} • OSC DUTY ATTENDANCE MONITORING`, 18, 15);
+
+    doc.setFontSize(13.5);
+    doc.setTextColor(24, 34, 40);
+    doc.text('OVERALL VISUAL ANALYTICS & DUTY REPORT', 18, 21.5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(85, 100, 110);
+    const archivedLabel = payload.includeArchivedHours ? 'Archived: Included' : 'Archived: Excluded';
+    doc.text(
+      `Period: ${payload.periodLabel}  |  Cohort: ${payload.affiliationLabel}  |  ${archivedLabel}  |  Duty Goal: ${payload.defaultGoalHours}h  |  12–1 PM Lunch Excluded`,
+      18,
+      27.5
+    );
+
+    // Superadmin badge
+    doc.setFillColor(109, 40, 217);
+    doc.roundedRect(pageWidth - 66, 13, 48, 7, 1.5, 1.5, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.setTextColor(255, 255, 255);
+    doc.text('SUPERADMIN ANALYTICS', pageWidth - 62, 17.7);
+
+    // -------------------------------------------------------------
+    // 2. EXECUTIVE KPI SUMMARY STRIP (6 CARDS)
+    // -------------------------------------------------------------
+    const kpiY = 36;
+    const kpiGap = 2.5;
+    const kpiW = (pageWidth - 28 - kpiGap * 5) / 6;
+    const kpiH = 17;
+
+    const kpiCards = [
+      {
+        label: 'TOTAL DUTY HOURS',
+        value: `${payload.kpis.totalNetDecimalHours}h`,
+        sub: payload.kpis.archivedHoursDisplay
+          ? `${payload.kpis.totalNetHoursDisplay} (incl. ${payload.kpis.archivedHoursDisplay} arc)`
+          : `${payload.kpis.totalNetHoursDisplay} rendered`,
+        color: [16, 120, 85] as [number, number, number],
+      },
+      {
+        label: 'COMPLETED SHIFTS',
+        value: `${payload.kpis.totalCompletedShifts.toLocaleString()}`,
+        sub: 'Verified Time In / Out',
+        color: [8, 145, 178] as [number, number, number],
+      },
+      {
+        label: 'CLEARANCE MET',
+        value: `${payload.kpis.clearedScholarsCount} / ${payload.kpis.totalCohortCount}`,
+        sub: `${payload.kpis.completionRatePct}% Accomplished`,
+        color: [180, 95, 20] as [number, number, number],
+      },
+      {
+        label: 'AVG / SCHOLAR',
+        value: `${payload.kpis.avgHoursPerScholar}h`,
+        sub: `Target: ${payload.defaultGoalHours}h`,
+        color: [124, 58, 237] as [number, number, number],
+      },
+      {
+        label: 'LUNCH EXCLUDED',
+        value: `${payload.kpis.lunchExcludedHours}h`,
+        sub: '12–1 PM Policy Active',
+        color: [192, 38, 211] as [number, number, number],
+      },
+      {
+        label: 'ACTIVE COHORT',
+        value: `${payload.kpis.totalCohortCount}`,
+        sub: 'Evaluated Profiles',
+        color: [67, 56, 202] as [number, number, number],
+      },
+    ];
+
+    kpiCards.forEach((card, idx) => {
+      const x = 14 + idx * (kpiW + kpiGap);
+      doc.setFillColor(249, 251, 251);
+      doc.setDrawColor(215, 224, 226);
+      doc.roundedRect(x, kpiY, kpiW, kpiH, 1.5, 1.5, 'FD');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6);
+      doc.setTextColor(105, 115, 125);
+      doc.text(card.label, x + 2.5, kpiY + 4.2);
+
+      doc.setFontSize(10.5);
+      doc.setTextColor(card.color[0], card.color[1], card.color[2]);
+      doc.text(card.value, x + 2.5, kpiY + 10.2);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(5.7);
+      doc.setTextColor(100, 112, 122);
+      doc.text(card.sub.slice(0, 32), x + 2.5, kpiY + 14.5);
+    });
+
+    // -------------------------------------------------------------
+    // 3. VISUAL ANALYTICS PANELS (2x2 GRID ON PAGE 1)
+    // -------------------------------------------------------------
+    const colGap = 5;
+    const panelW = (pageWidth - 28 - colGap) / 2;
+    const row1Y = 56.5;
+    const row1H = 56;
+    const row2Y = row1Y + row1H + 4;
+    const row2H = 66;
+
+    // Panel A (Top-Left): Clearance & Target Goal Cohort Distribution
+    const panelAX = 14;
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(215, 222, 225);
+    doc.roundedRect(panelAX, row1Y, panelW, row1H, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(25, 35, 45);
+    doc.text('CLEARANCE & TARGET GOAL COHORT DISTRIBUTION', panelAX + 4, row1Y + 6);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(105, 115, 125);
+    doc.text(
+      `Clearance Rate: ${payload.kpis.completionRatePct}% Cleared (${payload.kpis.clearedScholarsCount} of ${payload.kpis.totalCohortCount})`,
+      panelAX + 4,
+      row1Y + 10.5
+    );
+
+    // Stacked distribution bar
+    const stackX = panelAX + 4;
+    const stackY = row1Y + 13.5;
+    const stackW = panelW - 8;
+    const stackH = 5;
+    doc.setFillColor(235, 240, 242);
+    doc.roundedRect(stackX, stackY, stackW, stackH, 1, 1, 'F');
+
+    const totalTierCount = Math.max(
+      1,
+      payload.goalTiers.reduce((sum, t) => sum + t.count, 0)
+    );
+    let tierCursorX = stackX;
+    payload.goalTiers.forEach((tier) => {
+      if (tier.count > 0) {
+        const w = (tier.count / totalTierCount) * stackW;
+        const [r, g, b] = hexToRgb(tier.colorHex);
+        doc.setFillColor(r, g, b);
+        doc.rect(tierCursorX, stackY, w, stackH, 'F');
+        tierCursorX += w;
+      }
+    });
+
+    // Individual tier progress rows
+    payload.goalTiers.forEach((tier, idx) => {
+      const ty = row1Y + 23.5 + idx * 6.2;
+      const [r, g, b] = hexToRgb(tier.colorHex);
+      doc.setFillColor(r, g, b);
+      doc.circle(panelAX + 5.5, ty - 1, 1.2, 'F');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.8);
+      doc.setTextColor(45, 55, 65);
+      doc.text(tier.label, panelAX + 8.5, ty);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(95, 105, 115);
+      doc.text(`${tier.count} (${tier.percentage}%)`, panelAX + panelW - 24, ty);
+
+      // Small mini bar
+      const miniX = panelAX + 66;
+      const miniW = Math.max(20, panelW - 94);
+      doc.setFillColor(238, 242, 244);
+      doc.rect(miniX, ty - 2.3, miniW, 2.3, 'F');
+      if (tier.percentage > 0) {
+        doc.setFillColor(r, g, b);
+        doc.rect(miniX, ty - 2.3, (tier.percentage / 100) * miniW, 2.3, 'F');
+      }
+    });
+
+    // Panel B (Top-Right): Duty Hours by Academic Program / Course
+    const panelBX = 14 + panelW + colGap;
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(215, 222, 225);
+    doc.roundedRect(panelBX, row1Y, panelW, row1H, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(25, 35, 45);
+    doc.text('DUTY HOURS BY ACADEMIC PROGRAM / COURSE', panelBX + 4, row1Y + 6);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(105, 115, 125);
+    doc.text(
+      `Top courses contributing to net office duty hours (${payload.programData.length} programs)`,
+      panelBX + 4,
+      row1Y + 10.5
+    );
+
+    const topPrograms = payload.programData.slice(0, 6);
+    if (topPrograms.length === 0) {
+      doc.setFontSize(7.5);
+      doc.text('No academic program data recorded for the selected scope.', panelBX + 4, row1Y + 26);
+    } else {
+      topPrograms.forEach((prog, idx) => {
+        const py = row1Y + 16.5 + idx * 6.5;
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.7);
+        doc.setTextColor(35, 45, 55);
+        const progLabel =
+          prog.program.length > 34 ? `${prog.program.slice(0, 32)}...` : prog.program;
+        doc.text(progLabel, panelBX + 4, py);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(16, 115, 80);
+        doc.text(
+          `${prog.scholarCount} stud • ${prog.hours}h (${prog.shareOfTotalPct}%)`,
+          panelBX + panelW - 4,
+          py,
+          { align: 'right' }
+        );
+
+        const barTrackX = panelBX + 4;
+        const barTrackW = panelW - 8;
+        doc.setFillColor(235, 240, 242);
+        doc.roundedRect(barTrackX, py + 1.1, barTrackW, 2.2, 0.5, 0.5, 'F');
+        if (prog.relativeWidthPct > 0) {
+          doc.setFillColor(16, 165, 120);
+          doc.roundedRect(
+            barTrackX,
+            py + 1.1,
+            Math.max(2, (prog.relativeWidthPct / 100) * barTrackW),
+            2.2,
+            0.5,
+            0.5,
+            'F'
+          );
+        }
+      });
+    }
+
+    // Panel C (Bottom-Left): Peak Time-Out Hours (All-Time Report)
+    const panelCX = 14;
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(215, 222, 225);
+    doc.roundedRect(panelCX, row2Y, panelW, row2H, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(25, 35, 45);
+    doc.text('PEAK TIME-OUT HOURS (ALL-TIME REPORT)', panelCX + 4, row2Y + 6);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(105, 115, 125);
+    doc.text(
+      `Time-Out frequency by hour from start (${payload.hourlyTimeOutReport.rangeLabel} • Time-In & Time-Out records)`,
+      panelCX + 4,
+      row2Y + 10.5
+    );
+
+    const histBuckets = payload.hourlyTimeOutReport.buckets;
+    const chartLeft = panelCX + 5;
+    const chartWidth = panelW - 10;
+    const chartBottom = row2Y + row2H - 15;
+    const chartMaxH = 34;
+
+    doc.setDrawColor(220, 226, 230);
+    doc.line(chartLeft, chartBottom, chartLeft + chartWidth, chartBottom);
+
+    if (histBuckets.length > 0) {
+      const slotW = chartWidth / histBuckets.length;
+      const barW = Math.min(7.5, slotW * 0.68);
+      histBuckets.forEach((b, idx) => {
+        const bx = chartLeft + idx * slotW + (slotW - barW) / 2;
+        const bh =
+          b.timeOutCount > 0
+            ? Math.max(2.5, (b.relativeHeightPct / 100) * chartMaxH)
+            : 1.2;
+        const by = chartBottom - bh;
+
+        if (b.isPeak) {
+          doc.setFillColor(6, 182, 212);
+        } else if (b.timeOutCount > 0) {
+          doc.setFillColor(16, 165, 120);
+        } else {
+          doc.setFillColor(225, 230, 234);
+        }
+        doc.rect(bx, by, barW, bh, 'F');
+
+        if (b.timeOutCount > 0) {
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(5.5);
+          doc.setTextColor(b.isPeak ? 8 : 30, b.isPeak ? 120 : 100, b.isPeak ? 150 : 75);
+          doc.text(String(b.timeOutCount), bx + barW / 2, by - 1, { align: 'center' });
+        }
+
+        doc.setFont('helvetica', b.isPeak ? 'bold' : 'normal');
+        doc.setFontSize(5.2);
+        doc.setTextColor(b.isPeak ? 8 : 100, b.isPeak ? 120 : 110, b.isPeak ? 150 : 120);
+        doc.text(b.label.replace(' ', ''), bx + barW / 2, chartBottom + 3.5, { align: 'center' });
+      });
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.5);
+    doc.setTextColor(35, 50, 60);
+    doc.text(
+      `Most Time-Outs: ${payload.hourlyTimeOutReport.peakHoursLabel}`,
+      panelCX + 4,
+      row2Y + row2H - 4
+    );
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(90, 105, 115);
+    doc.text(
+      `Time-Outs: ${payload.hourlyTimeOutReport.totalTimeOuts.toLocaleString()}  •  Time-Ins: ${payload.hourlyTimeOutReport.totalTimeIns.toLocaleString()}`,
+      panelCX + panelW - 4,
+      row2Y + row2H - 4,
+      { align: 'right' }
+    );
+
+    // Panel D (Bottom-Right): Top Duty Scholars Leaderboard (Top 5 All-Time, from start)
+    const panelDX = 14 + panelW + colGap;
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(215, 222, 225);
+    doc.roundedRect(panelDX, row2Y, panelW, row2H, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(25, 35, 45);
+    doc.text('TOP DUTY SCHOLARS LEADERBOARD (ALL-TIME)', panelDX + 4, row2Y + 6);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(105, 115, 125);
+    doc.text(
+      `Highest cumulative duty hours from start (active + archived • ${payload.allTimeEvaluationBaseCount} scholars)`,
+      panelDX + 4,
+      row2Y + 10.5
+    );
+
+    if (payload.topScholars.length === 0) {
+      doc.setFontSize(7.5);
+      doc.text('No duty records logged yet from the start.', panelDX + 4, row2Y + 26);
+    } else {
+      payload.topScholars.slice(0, 5).forEach((s, idx) => {
+        const ly = row2Y + 14 + idx * 9.5;
+        doc.setFillColor(248, 250, 251);
+        doc.setDrawColor(225, 232, 235);
+        doc.roundedRect(panelDX + 4, ly, panelW - 8, 8, 1, 1, 'FD');
+
+        // Rank Pill
+        if (idx === 0) doc.setFillColor(245, 158, 11);
+        else if (idx === 1) doc.setFillColor(100, 116, 139);
+        else if (idx === 2) doc.setFillColor(180, 83, 9);
+        else doc.setFillColor(71, 85, 105);
+        doc.roundedRect(panelDX + 6, ly + 1.5, 7, 5, 1, 1, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.5);
+        doc.setTextColor(255, 255, 255);
+        doc.text(`#${idx + 1}`, panelDX + 9.5, ly + 5, { align: 'center' });
+
+        // Name & ID/Program
+        const displayId =
+          s.confidential && payload.privacyShield
+            ? maskStudentId(s.studentId, true)
+            : s.confidential
+            ? maskStudentId(s.studentId, true)
+            : s.studentId;
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7);
+        doc.setTextColor(25, 35, 45);
+        doc.text(s.name.slice(0, 34), panelDX + 15, ly + 3.7);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6);
+        doc.setTextColor(100, 110, 120);
+        doc.text(`${displayId} • ${(s.program || 'OSC Duty').slice(0, 32)}`, panelDX + 15, ly + 6.7);
+
+        // Hours & Shifts
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(16, 115, 80);
+        doc.text(s.totalHoursDisplay, panelDX + panelW - 6, ly + 3.8, { align: 'right' });
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(5.8);
+        doc.setTextColor(100, 110, 120);
+        doc.text(
+          `${s.completedShiftsCount} ${s.completedShiftsCount === 1 ? 'shift' : 'shifts'} • From start`,
+          panelDX + panelW - 6,
+          ly + 6.7,
+          { align: 'right' }
+        );
+      });
+    }
+
+    // -------------------------------------------------------------
+    // 4. PAGE 2+: COMPLETE COHORT ANALYTICS BREAKDOWN TABLE
+    // -------------------------------------------------------------
+    doc.addPage();
+    doc.setFillColor(16, 120, 85);
+    doc.rect(0, 0, pageWidth, 4.5, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(24, 34, 40);
+    doc.text('COHORT DUTY HOURS & CLEARANCE BREAKDOWN', 14, 14);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(95, 105, 115);
+    doc.text(
+      `Scope: ${payload.periodLabel} • ${payload.affiliationLabel} • ${archivedLabel} • ${payload.scholarSummaries.length} Evaluated Profiles`,
+      14,
+      18.8
+    );
+
+    const tableRows = payload.scholarSummaries.map((s, idx) => {
+      const goal = s.targetDutyHours || payload.defaultGoalHours;
+      const pct = Math.min(100, Math.round((s.totalMinutes / (goal * 60)) * 100));
+      const statusText =
+        s.totalMinutes >= goal * 60 ? `[CLEARED] ${pct}%` : `${pct}% (${s.totalHoursDisplay} / ${goal}h)`;
+      const lunchD =
+        s.totalLunchDeductedMinutes && s.totalLunchDeductedMinutes > 0
+          ? `${Math.floor(s.totalLunchDeductedMinutes / 60)}h ${s.totalLunchDeductedMinutes % 60}m`
+          : '0m';
+
+      return {
+        index: String(idx + 1),
+        name: s.name + (s.confidential ? ' [CONFIDENTIAL]' : ''),
+        studentId: s.confidential ? maskStudentId(s.studentId, true) : s.studentId,
+        affiliation:
+          s.affiliationType === 'Both' ? 'Scholar & Volunteer' : s.affiliationType || 'Scholar',
+        program: s.program || 'OSC Duty Scholar',
+        shifts: `${s.completedShiftsCount} shifts`,
+        hours: s.totalHoursDisplay,
+        lunchDeducted: lunchD,
+        goal: `${goal} hrs`,
+        status: statusText,
+      };
+    });
+
+    autoTable(doc, {
+      startY: 22,
+      columns: [
+        { header: '#', dataKey: 'index' },
+        { header: 'Scholar Name', dataKey: 'name' },
+        { header: 'Student ID', dataKey: 'studentId' },
+        { header: 'Classification', dataKey: 'affiliation' },
+        { header: 'Program / Academic Course', dataKey: 'program' },
+        { header: 'Shifts', dataKey: 'shifts' },
+        { header: 'Net Hours', dataKey: 'hours' },
+        { header: 'Lunch Excluded', dataKey: 'lunchDeducted' },
+        { header: 'Target', dataKey: 'goal' },
+        { header: 'Clearance Status', dataKey: 'status' },
+      ],
+      body: tableRows,
+      theme: 'grid',
+      styles: {
+        font: 'helvetica',
+        fontSize: 7.5,
+        cellPadding: 2.1,
+        textColor: [35, 45, 50],
+        lineColor: [225, 230, 232],
+        lineWidth: 0.15,
+        valign: 'middle',
+      },
+      headStyles: {
+        fillColor: [16, 85, 60],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 7.5,
+      },
+      columnStyles: {
+        index: { halign: 'center', cellWidth: 8 },
+        name: { fontStyle: 'bold', cellWidth: 42 },
+        studentId: { cellWidth: 26 },
+        affiliation: { cellWidth: 26 },
+        program: { cellWidth: 48 },
+        shifts: { halign: 'center', cellWidth: 18 },
+        hours: { halign: 'center', fontStyle: 'bold', cellWidth: 22, textColor: [16, 110, 80] },
+        lunchDeducted: { halign: 'center', cellWidth: 22 },
+        goal: { halign: 'center', cellWidth: 18 },
+        status: { cellWidth: 39 },
+      },
+      alternateRowStyles: {
+        fillColor: [250, 252, 252],
+      },
+      margin: { left: 14, right: 14, bottom: 32 },
+    });
+
+    // Signatures block after table
+    const finalY = (doc as any).lastAutoTable?.finalY || 140;
+    let signY = finalY + 12;
+    if (finalY > pageHeight - 36) {
+      doc.addPage();
+      signY = 25;
+    }
+
+    const sigColWidth = 75;
+    doc.setDrawColor(180, 190, 195);
+    doc.line(18, signY + 8, 18 + sigColWidth, signY + 8);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(50, 65, 75);
+    doc.text(signatories.supervisorTitle || 'PREPARED & VERIFIED BY:', 18, signY + 12.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 115, 125);
+    doc.text(signatories.supervisorName || 'OSC Duty Scholar Attendance Supervisor', 18, signY + 16.5);
+
+    const rightX = pageWidth - 18 - sigColWidth;
+    doc.line(rightX, signY + 8, rightX + sigColWidth, signY + 8);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(40, 50, 60);
+    doc.text(signatories.officeLeadName || 'Kristoffer John Panem', rightX, signY + 12.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(80, 95, 105);
+    doc.text(signatories.officeLeadTitle || 'OFFICE LEAD CLEARANCE APPROVAL', rightX, signY + 16.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(100, 115, 125);
+    doc.text(
+      signatories.officeDepartmentName || orgConfig.officeName || 'Office of Strategic Communications',
+      rightX,
+      signY + 20.5
+    );
+
+    // Running Footer on every page
+    const totalPages = doc.getNumberOfPages();
+    for (let i = 1; i <= totalPages; i++) {
+      doc.setPage(i);
+      doc.setDrawColor(220, 225, 228);
+      doc.line(14, pageHeight - 10, pageWidth - 14, pageHeight - 10);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(130, 140, 145);
+      const exportFooter = exportMeta
+        ? `Exported By: ${exportMeta.exportedBy} (${exportMeta.office}) at ${exportMeta.exportedAt}`
+        : `${orgConfig.officeName || 'Office of Strategic Communications'} • Overall Visual Analytics Report`;
+      doc.text(exportFooter, 14, pageHeight - 5.5);
+      doc.text(`Page ${i} of ${totalPages}`, pageWidth - 26, pageHeight - 5.5);
+    }
+
+    const todayStr = formatLocalDateString(new Date());
+    const safePeriod = payload.periodLabel.replace(/[^a-zA-Z0-9_-]+/g, '_');
+    doc.save(`OSC_Overall_Visual_Analytics_${safePeriod}_${todayStr}.pdf`);
+  },
+
+  /**
+   * Exports Overall Visual Analytics Report as a structured multi-section CSV spreadsheet (Superadmin Only).
+   */
+  exportVisualAnalyticsCSV(
+    payload: VisualAnalyticsPDFPayload,
+    exportMeta?: ExportMetadata
+  ): void {
+    const esc = (val: string | number): string => {
+      const s = String(val ?? '');
+      if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+        return `"${s.replace(/"/g, '""')}"`;
+      }
+      return s;
+    };
+
+    const orgConfig = settingsService.getOrgConfig();
+    const officeTitle = (
+      exportMeta?.office ||
+      orgConfig.officeName ||
+      'Office of Strategic Communications'
+    ).toUpperCase();
+
+    const lines: string[] = [
+      `${esc(officeTitle)} - OVERALL VISUAL ANALYTICS REPORT`,
+      ...(exportMeta
+        ? [
+            `Exported By,${esc(exportMeta.exportedBy)}`,
+            `Office,${esc(exportMeta.office)}`,
+            `Time Exported,${esc(exportMeta.exportedAt)}`,
+          ]
+        : []),
+      `Period Scope,${esc(payload.periodLabel)}`,
+      `Affiliation Cohort,${esc(payload.affiliationLabel)}`,
+      `Archived Hours,${esc(payload.includeArchivedHours ? 'Included (Active + Archived)' : 'Excluded (Active Only)')}`,
+      `Default Duty Goal,${esc(`${payload.defaultGoalHours}h`)}`,
+      '',
+      'SECTION 1: EXECUTIVE KPI SUMMARY',
+      'Metric,Value,Detail',
+      `Total Duty Hours,${esc(`${payload.kpis.totalNetDecimalHours}h`)},${esc(payload.kpis.totalNetHoursDisplay)}`,
+      `Completed Shifts,${payload.kpis.totalCompletedShifts},Verified Time In / Out`,
+      `Clearance Met,${esc(`${payload.kpis.clearedScholarsCount} / ${payload.kpis.totalCohortCount}`)},${esc(`${payload.kpis.completionRatePct}% Accomplished`)}`,
+      `Average Per Scholar,${esc(`${payload.kpis.avgHoursPerScholar}h`)},${esc(`Target ${payload.defaultGoalHours}h`)}`,
+      `Lunch Excluded,${esc(`${payload.kpis.lunchExcludedHours}h`)},12:00 PM - 1:00 PM Policy`,
+      `Active Cohort Size,${payload.kpis.totalCohortCount},Evaluated Profiles`,
+      '',
+      'SECTION 2: CLEARANCE & TARGET GOAL DISTRIBUTION',
+      'Tier,Scholar Count,Share (%)',
+      ...payload.goalTiers.map((t) => `${esc(t.label)},${t.count},${t.percentage}%`),
+      '',
+      'SECTION 3: DUTY HOURS BY ACADEMIC PROGRAM',
+      'Program / Course,Students,Net Hours,Avg Hours / Student,Share of Total (%)',
+      ...payload.programData.map(
+        (p) => `${esc(p.program)},${p.scholarCount},${p.hours}h,${p.avgHours}h,${p.shareOfTotalPct}%`
+      ),
+      '',
+      'SECTION 4: PEAK TIME-OUT HOURS (ALL-TIME REPORT)',
+      `Peak Time-Out Hour(s),${esc(payload.hourlyTimeOutReport.peakHoursLabel)}`,
+      `Total All-Time Time-Outs,${payload.hourlyTimeOutReport.totalTimeOuts}`,
+      `Total All-Time Time-Ins,${payload.hourlyTimeOutReport.totalTimeIns}`,
+      'Hour,Time-Out Count,Time-In Count,Share of Time-Outs (%),Is Peak',
+      ...payload.hourlyTimeOutReport.buckets.map(
+        (b) =>
+          `${esc(b.label)},${b.timeOutCount},${b.timeInCount},${b.sharePct}%,${b.isPeak ? 'YES' : 'NO'}`
+      ),
+      '',
+      'SECTION 5: TOP 5 DUTY SCHOLARS LEADERBOARD (ALL-TIME FROM START)',
+      'Rank,Scholar Name,Student ID,Program,Cumulative Net Hours,Completed Shifts',
+      ...payload.topScholars.map((s, idx) => {
+        const displayId = s.confidential ? maskStudentId(s.studentId, true) : s.studentId;
+        return `${idx + 1},${esc(s.name)},${esc(displayId)},${esc(s.program || 'OSC Duty')},${esc(s.totalHoursDisplay)},${s.completedShiftsCount}`;
+      }),
+      '',
+      'SECTION 6: COMPLETE COHORT DUTY BREAKDOWN',
+      '#,Scholar Name,Student ID,Classification,Program,Completed Shifts,Total Net Hours,Lunch Excluded (Mins),Target Goal (Hours),Clearance Status',
+      ...payload.scholarSummaries.map((s, idx) => {
+        const goal = s.targetDutyHours || payload.defaultGoalHours;
+        const pct = Math.min(100, Math.round((s.totalMinutes / (goal * 60)) * 100));
+        const status = s.totalMinutes >= goal * 60 ? `CLEARED (${pct}%)` : `In Progress (${pct}%)`;
+        const displayId = s.confidential ? maskStudentId(s.studentId, true) : s.studentId;
+        return `${idx + 1},${esc(s.name)},${esc(displayId)},${esc(s.affiliationType || 'Scholar')},${esc(s.program || 'OSC Duty')},${s.completedShiftsCount},${esc(s.totalHoursDisplay)},${s.totalLunchDeductedMinutes || 0},${goal},${esc(status)}`;
+      }),
+    ];
+
+    const csvContent = lines.join('\n');
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const todayStr = formatLocalDateString(new Date());
+    const safePeriod = payload.periodLabel.replace(/[^a-zA-Z0-9_-]+/g, '_');
+    link.download = `OSC_Overall_Visual_Analytics_${safePeriod}_${todayStr}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
