@@ -13,6 +13,9 @@ import {
   UserCheck,
   Archive,
   RefreshCw,
+  Trash2,
+  AlertTriangle,
+  CheckCircle2,
 } from 'lucide-react';
 import { ShiftExportCategory, ShiftExportRecord } from '../types';
 import {
@@ -95,6 +98,12 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
   );
   const [isSyncingArchived, setIsSyncingArchived] = useState<boolean>(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [confirmDeleteRecord, setConfirmDeleteRecord] = useState<ShiftExportRecord | null>(null);
+  const [deletingRecordId, setDeletingRecordId] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     const refreshUnsynced = () => {
@@ -118,6 +127,12 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
     };
   }, []);
 
+  useEffect(() => {
+    if (!actionFeedback) return;
+    const timer = setTimeout(() => setActionFeedback(null), 5000);
+    return () => clearTimeout(timer);
+  }, [actionFeedback]);
+
   const handleSyncArchivedDtrs = async () => {
     setIsSyncingArchived(true);
     setSyncNotice(null);
@@ -135,13 +150,48 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!confirmDeleteRecord || !isMaster || deletingRecordId) return;
+    const target = confirmDeleteRecord;
+    setDeletingRecordId(target.id);
+    setActionFeedback(null);
+    try {
+      const result = await exportStatsService.deleteRecord(target.id);
+      if (result.success) {
+        const dtrCount = getRecordExportedDtrCount(target);
+        setActionFeedback({
+          type: 'success',
+          message: `Deleted export transaction "${target.exportTitle}" (${
+            dtrCount > 0 ? `${dtrCount} DTR${dtrCount === 1 ? '' : 's'}` : 'report export'
+          }) from the ledger.`,
+        });
+        setConfirmDeleteRecord(null);
+        setUnsyncedArchivedCount(exportStatsService.getUnsyncedArchivedDtrBatches().length);
+      } else {
+        setActionFeedback({
+          type: 'error',
+          message: result.error || 'Failed to delete export transaction.',
+        });
+        setConfirmDeleteRecord(null);
+      }
+    } finally {
+      setDeletingRecordId(null);
+    }
+  };
+
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (confirmDeleteRecord) {
+          if (!deletingRecordId) setConfirmDeleteRecord(null);
+          return;
+        }
+        onClose();
+      }
     };
     window.addEventListener('keydown', handleEsc);
     return () => window.removeEventListener('keydown', handleEsc);
-  }, [onClose]);
+  }, [onClose, confirmDeleteRecord, deletingRecordId]);
 
   const summary = useMemo(() => exportStatsService.computeSummary(records), [records]);
 
@@ -179,7 +229,7 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-in fade-in duration-150 font-sans"
       onClick={onClose}
     >
-      <div className="w-full max-w-5xl" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-6xl" onClick={(e) => e.stopPropagation()}>
         <RunningNeonCard
           variant="emerald"
           roundedClassName="rounded-3xl"
@@ -258,6 +308,33 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
               <div className="px-4 py-2.5 rounded-2xl bg-amber-950/50 border border-amber-500/40 text-amber-200 text-xs font-mono flex items-center gap-2">
                 <Archive className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>{syncNotice}</span>
+              </div>
+            )}
+
+            {actionFeedback && (
+              <div
+                className={`px-4 py-2.5 rounded-2xl border text-xs font-mono flex items-center justify-between gap-2 ${
+                  actionFeedback.type === 'success'
+                    ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-200'
+                    : 'bg-red-950/50 border-red-500/40 text-red-200'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  {actionFeedback.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+                  )}
+                  <span>{actionFeedback.message}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActionFeedback(null)}
+                  className="p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                  aria-label="Dismiss notice"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </div>
             )}
 
@@ -437,18 +514,21 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-neutral-800 bg-neutral-950 font-mono text-[11px] text-neutral-400 uppercase tracking-wider">
-                      <th className="py-3 px-4">Date &amp; Time</th>
-                      <th className="py-3 px-4">Export Document</th>
-                      <th className="py-3 px-4">DTRs Exported</th>
-                      <th className="py-3 px-4">Scope / Coverage</th>
-                      <th className="py-3 px-4">Exported By &amp; Office</th>
-                      <th className="py-3 px-4">Portal Session</th>
+                      <th className="py-3 px-3">Date &amp; Time</th>
+                      <th className="py-3 px-3">Export Document</th>
+                      <th className="py-3 px-3">DTRs Exported</th>
+                      <th className="py-3 px-3">Scope / Coverage</th>
+                      <th className="py-3 px-3">Exported By &amp; Office</th>
+                      <th className="py-3 px-3">Portal Session</th>
+                      <th className="py-3 px-3 text-center sticky right-0 z-10 bg-neutral-950 border-l border-neutral-800/80">
+                        Delete
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-800/60">
                     {filteredRecords.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="py-12 text-center text-neutral-500 font-mono text-xs">
+                        <td colSpan={7} className="py-12 text-center text-neutral-500 font-mono text-xs">
                           {records.length === 0
                             ? 'No exported DTRs have been recorded yet. Individual Scholar DTRs, ZIP DTR bundles, and Archived DTRs will be counted here automatically.'
                             : 'No DTR export records match the active filter.'}
@@ -458,8 +538,8 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
                       filteredRecords.map((rec) => {
                         const dtrCount = getRecordExportedDtrCount(rec);
                         return (
-                          <tr key={rec.id} className="hover:bg-neutral-900/60 transition-colors">
-                            <td className="py-3 px-4 font-mono whitespace-nowrap">
+                          <tr key={rec.id} className="group hover:bg-neutral-900/60 transition-colors">
+                            <td className="py-3 px-3 font-mono whitespace-nowrap">
                               <div className="text-neutral-200 font-semibold">
                                 {formatDateTime(rec.timestamp)}
                               </div>
@@ -467,7 +547,7 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
                                 Stamp: {rec.exportedAtDisplay}
                               </div>
                             </td>
-                            <td className="py-3 px-4">
+                            <td className="py-3 px-3">
                               <span
                                 className={`inline-block px-2 py-0.5 rounded-md border text-[10px] font-mono font-bold uppercase ${getCategoryBadgeStyle(
                                   rec.exportType
@@ -476,7 +556,7 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
                                 {rec.exportTitle}
                               </span>
                             </td>
-                            <td className="py-3 px-4 font-mono whitespace-nowrap">
+                            <td className="py-3 px-3 font-mono whitespace-nowrap">
                               {dtrCount > 0 ? (
                                 <span className="px-2.5 py-1 rounded-lg bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 font-bold tabular-nums">
                                   +{dtrCount.toLocaleString()} {dtrCount === 1 ? 'DTR' : 'DTRs'}
@@ -487,24 +567,26 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
                                 </span>
                               )}
                             </td>
-                            <td className="py-3 px-4 text-neutral-300 text-xs max-w-[220px]">
+                            <td className="py-3 px-3 text-neutral-300 text-xs max-w-[180px]">
                               <div className="truncate" title={rec.scopeDescription}>
                                 {rec.scopeDescription}
                               </div>
                             </td>
-                            <td className="py-3 px-4 font-mono text-[11px]">
+                            <td className="py-3 px-3 font-mono text-[11px]">
                               <div className="text-neutral-200 font-semibold flex items-center gap-1">
                                 <UserCheck className="w-3 h-3 text-emerald-400 shrink-0" />
-                                <span>{rec.exportedBy}</span>
+                                <span className="truncate max-w-[150px]" title={rec.exportedBy}>
+                                  {rec.exportedBy}
+                                </span>
                               </div>
                               <div className="text-neutral-400 flex items-center gap-1 mt-0.5">
                                 <Building2 className="w-3 h-3 text-cyan-400 shrink-0" />
-                                <span className="truncate max-w-[180px]" title={rec.office}>
+                                <span className="truncate max-w-[150px]" title={rec.office}>
                                   {rec.office}
                                 </span>
                               </div>
                             </td>
-                            <td className="py-3 px-4 font-mono whitespace-nowrap">
+                            <td className="py-3 px-3 font-mono whitespace-nowrap">
                               <div className="text-neutral-200 font-bold">@{rec.accountUsername}</div>
                               <div
                                 className={`text-[10px] mt-0.5 ${
@@ -513,6 +595,18 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
                               >
                                 {rec.accountRole}
                               </div>
+                            </td>
+                            <td className="py-3 px-3 text-center whitespace-nowrap sticky right-0 z-10 bg-neutral-950/95 group-hover:bg-neutral-900/95 border-l border-neutral-800/60 transition-colors">
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteRecord(rec)}
+                                disabled={deletingRecordId === rec.id}
+                                className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-red-950/40 hover:bg-red-600 text-red-400 hover:text-white border border-red-500/35 hover:border-red-400 transition-colors cursor-pointer disabled:opacity-40"
+                                title="Delete this export transaction (Superadmin only)"
+                                aria-label={`Delete export transaction ${rec.exportTitle}`}
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
                             </td>
                           </tr>
                         );
@@ -540,6 +634,105 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
           </div>
         </RunningNeonCard>
       </div>
+
+      {/* Superadmin Delete Transaction Confirmation Dialog */}
+      {confirmDeleteRecord && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150"
+          onClick={() => {
+            if (!deletingRecordId) setConfirmDeleteRecord(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-neutral-950 border border-red-500/40 shadow-2xl overflow-hidden font-mono"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-neutral-800 bg-red-950/20 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-red-500/15 border border-red-500/40 flex items-center justify-center text-red-400 shrink-0">
+                  <AlertTriangle className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-red-200">
+                    Delete Export Transaction
+                  </h4>
+                  <p className="text-[11px] text-neutral-400">
+                    Superadmin confirmation required
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(deletingRecordId)}
+                onClick={() => setConfirmDeleteRecord(null)}
+                className="p-1 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer disabled:opacity-40"
+                aria-label="Cancel delete confirmation"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <p className="text-neutral-300 font-sans leading-relaxed">
+                This will permanently remove the selected export transaction from the cumulative ledger and Cloud Firestore, updating all exported DTR totals across connected devices.
+              </p>
+
+              <div className="p-3.5 rounded-xl bg-neutral-900/90 border border-neutral-800 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span
+                    className={`inline-block px-2 py-0.5 rounded-md border text-[10px] font-bold uppercase ${getCategoryBadgeStyle(
+                      confirmDeleteRecord.exportType
+                    )}`}
+                  >
+                    {confirmDeleteRecord.exportTitle}
+                  </span>
+                  {getRecordExportedDtrCount(confirmDeleteRecord) > 0 ? (
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 font-bold tabular-nums text-[11px]">
+                      +{getRecordExportedDtrCount(confirmDeleteRecord).toLocaleString()} DTR
+                      {getRecordExportedDtrCount(confirmDeleteRecord) === 1 ? '' : 's'}
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-md bg-neutral-800 border border-neutral-700 text-neutral-400 text-[11px]">
+                      Excluded Report
+                    </span>
+                  )}
+                </div>
+
+                <div className="text-neutral-200 text-xs font-sans break-words">
+                  {confirmDeleteRecord.scopeDescription}
+                </div>
+
+                <div className="pt-1 border-t border-neutral-800/80 text-[11px] text-neutral-400 space-y-0.5">
+                  <div>Date: {formatDateTime(confirmDeleteRecord.timestamp)}</div>
+                  <div>
+                    Exported by: {confirmDeleteRecord.exportedBy} (@{confirmDeleteRecord.accountUsername})
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={Boolean(deletingRecordId)}
+                  onClick={() => setConfirmDeleteRecord(null)}
+                  className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white transition-colors cursor-pointer font-semibold disabled:opacity-40"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(deletingRecordId)}
+                  onClick={handleConfirmDelete}
+                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white transition-colors cursor-pointer font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{deletingRecordId ? 'Deleting...' : 'Delete Transaction'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

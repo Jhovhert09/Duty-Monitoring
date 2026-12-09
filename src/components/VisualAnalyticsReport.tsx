@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   BarChart3,
   TrendingUp,
@@ -6,22 +6,26 @@ import {
   Award,
   Users,
   Target,
-  Calendar,
   Layers,
   ArrowUpRight,
   Filter,
   CheckCircle2,
   PieChart as PieChartIcon,
-  Activity,
   Printer,
   ChevronDown,
   ShieldCheck,
   RefreshCw,
   Zap,
+  Archive,
 } from 'lucide-react';
 import { RunningNeonCard } from './RunningNeonCard';
 import { Scholar, AttendanceLog, ScholarDutySummary } from '../types';
-import { attendanceService, formatLocalDateString } from '../services/attendanceService';
+import {
+  attendanceService,
+  formatLocalDateString,
+  parseTimeToDate,
+  parseTimeToMinutes,
+} from '../services/attendanceService';
 import { settingsService } from '../services/settingsService';
 import { maskStudentId } from '../utils/privacyHelper';
 
@@ -31,8 +35,38 @@ interface VisualAnalyticsReportProps {
   privacyShield?: boolean;
 }
 
-type PeriodFilter = '7days' | '14days' | '30days' | 'this-month' | 'semester';
+type PeriodFilter = '7days' | '14days' | '30days' | 'this-month' | 'semester' | 'all';
 type AffiliationFilter = 'all' | 'Scholar' | 'Volunteer' | 'Intern' | 'Both';
+
+function extractHourFromRecord(
+  dateStr: string | undefined,
+  timeStr: string | undefined,
+  fallbackTimestamp?: string
+): number | null {
+  if (timeStr && timeStr !== '—' && timeStr !== '-') {
+    if (dateStr) {
+      const parsed = parseTimeToDate(dateStr, timeStr);
+      if (parsed && !Number.isNaN(parsed.getTime())) {
+        return parsed.getHours();
+      }
+    }
+    const mins = parseTimeToMinutes(timeStr);
+    if (mins !== null) {
+      return Math.floor(mins / 60) % 24;
+    }
+  }
+  if (fallbackTimestamp) {
+    const mins = parseTimeToMinutes(fallbackTimestamp);
+    if (mins !== null) {
+      return Math.floor(mins / 60) % 24;
+    }
+    const d = new Date(fallbackTimestamp);
+    if (!Number.isNaN(d.getTime())) {
+      return d.getHours();
+    }
+  }
+  return null;
+}
 
 export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
   scholars,
@@ -41,26 +75,29 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
 }) => {
   const [period, setPeriod] = useState<PeriodFilter>('30days');
   const [affiliationFilter, setAffiliationFilter] = useState<AffiliationFilter>('all');
-  const [hoveredDailyIndex, setHoveredDailyIndex] = useState<number | null>(null);
+  const [includeArchivedHours, setIncludeArchivedHours] = useState<boolean>(true);
   const [hoveredProgramIndex, setHoveredProgramIndex] = useState<number | null>(null);
   const [hoveredHourIndex, setHoveredHourIndex] = useState<number | null>(null);
+  const [allSystemLogs, setAllSystemLogs] = useState<AttendanceLog[]>(() =>
+    attendanceService.getLogs()
+  );
+
+  // Subscribe to full unfiltered attendance logs (active + archived across all dates)
+  useEffect(() => {
+    const unsub = attendanceService.subscribe((updatedLogs) => {
+      setAllSystemLogs(updatedLogs);
+    });
+    return () => unsub();
+  }, []);
+
+  const effectiveLogs = allSystemLogs.length > 0 ? allSystemLogs : logs;
 
   // System settings
   const systemSettings = settingsService.getSettings();
   const defaultGoalHours = systemSettings.defaultGoalHours || 50;
 
-  // Filter scholars based on affiliation and hide status
-  const activeScholars = useMemo(() => {
-    return scholars.filter((s) => !s.hidden && !s.archived);
-  }, [scholars]);
-
-  const filteredScholars = useMemo(() => {
-    if (affiliationFilter === 'all') return activeScholars;
-    return activeScholars.filter((s) => (s.affiliationType || 'Scholar') === affiliationFilter);
-  }, [activeScholars, affiliationFilter]);
-
   // Compute date range based on selected period
-  const { startDate, endDate, dateList } = useMemo(() => {
+  const { startDate, endDate } = useMemo(() => {
     const end = new Date();
     const start = new Date();
 
@@ -72,55 +109,100 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
       start.setDate(end.getDate() - 29);
     } else if (period === 'this-month') {
       start.setDate(1);
-    } else {
+    } else if (period === 'semester') {
       // Semester: last 120 days
       start.setDate(end.getDate() - 119);
+    } else {
+      // All Time: start from earliest available log date
+      const visibleLogs = includeArchivedHours
+        ? effectiveLogs
+        : effectiveLogs.filter((l) => !l.isArchived);
+      let minDateStr = '';
+      for (const l of visibleLogs) {
+        if (l.date && (!minDateStr || l.date < minDateStr)) {
+          minDateStr = l.date;
+        }
+      }
+      if (minDateStr) {
+        const parsed = new Date(`${minDateStr}T00:00:00`);
+        if (!Number.isNaN(parsed.getTime()) && parsed <= end) {
+          start.setTime(parsed.getTime());
+        } else {
+          start.setDate(end.getDate() - 29);
+        }
+      } else {
+        start.setDate(end.getDate() - 29);
+      }
     }
 
     start.setHours(0, 0, 0, 0);
     end.setHours(23, 59, 59, 999);
 
-    // Build day strings list using local calendar dates
-    const list: string[] = [];
-    const cur = new Date(start);
-    while (cur <= end) {
-      list.push(formatLocalDateString(cur));
-      cur.setDate(cur.getDate() + 1);
-    }
-
-    return { startDate: start, endDate: end, dateList: list };
-  }, [period]);
+    return { startDate: start, endDate: end };
+  }, [period, effectiveLogs, includeArchivedHours]);
 
   const startStr = useMemo(() => formatLocalDateString(startDate), [startDate]);
   const endStr = useMemo(() => formatLocalDateString(endDate), [endDate]);
 
-  // Filter logs by date range and scholar affiliation
-  const filteredLogs = useMemo(() => {
-    const scholarIdSet = new Set(filteredScholars.map((s) => s.id));
-    return logs.filter((log) => {
-      if (!scholarIdSet.has(log.scholarId)) return false;
-      if (period === 'this-month') return log.date.startsWith(endStr.substring(0, 7));
-      return log.date >= startStr && log.date <= endStr;
-    });
-  }, [logs, filteredScholars, period, startStr, endStr]);
+  // Include active scholars plus any archived scholars who have duty logs in the period when archived hours are included
+  const activeScholars = useMemo(() => {
+    const idsWithLogsInWindow = new Set<string>();
+    if (includeArchivedHours) {
+      effectiveLogs.forEach((log) => {
+        if (period === 'all') {
+          idsWithLogsInWindow.add(log.scholarId);
+        } else if (period === 'this-month') {
+          if (log.date.startsWith(endStr.substring(0, 7))) {
+            idsWithLogsInWindow.add(log.scholarId);
+          }
+        } else if (log.date >= startStr && log.date <= endStr) {
+          idsWithLogsInWindow.add(log.scholarId);
+        }
+      });
+    }
+    return scholars.filter(
+      (s) => !s.hidden && (!s.archived || (includeArchivedHours && idsWithLogsInWindow.has(s.id)))
+    );
+  }, [scholars, effectiveLogs, includeArchivedHours, period, startStr, endStr]);
 
-  // 1. Compute Scholar Duty Summaries for the selected period
+  const filteredScholars = useMemo(() => {
+    if (affiliationFilter === 'all') return activeScholars;
+    return activeScholars.filter((s) => (s.affiliationType || 'Scholar') === affiliationFilter);
+  }, [activeScholars, affiliationFilter]);
+
+  // 1. Compute Scholar Duty Summaries for the selected period (including archived hours when enabled)
   const scholarSummaries: ScholarDutySummary[] = useMemo(() => {
     const periodArg =
-      period === 'this-month' ? 'this-month' : 'custom';
+      period === 'all' ? 'all' : period === 'this-month' ? 'this-month' : 'custom';
 
     return attendanceService.getDutyHoursSummary(
       filteredScholars,
       periodArg,
       startStr,
-      endStr
+      endStr,
+      includeArchivedHours
     );
-  }, [filteredScholars, period, startStr, endStr]);
+  }, [filteredScholars, effectiveLogs, period, startStr, endStr, includeArchivedHours]);
 
   // 2. High-Level KPI Aggregations
   const totalNetMinutes = useMemo(() => {
     return scholarSummaries.reduce((acc, s) => acc + s.totalMinutes, 0);
   }, [scholarSummaries]);
+
+  const archivedOnlyMinutes = useMemo(() => {
+    if (!includeArchivedHours) return 0;
+    const periodArg =
+      period === 'all' ? 'all' : period === 'this-month' ? 'this-month' : 'custom';
+    const activeOnlySummaries = attendanceService.getDutyHoursSummary(
+      filteredScholars,
+      periodArg,
+      startStr,
+      endStr,
+      false
+    );
+    const activeOnlyMinutes = activeOnlySummaries.reduce((acc, s) => acc + s.totalMinutes, 0);
+    return Math.max(0, totalNetMinutes - activeOnlyMinutes);
+  }, [includeArchivedHours, filteredScholars, effectiveLogs, period, startStr, endStr, totalNetMinutes]);
 
   const totalNetHours = Math.floor(totalNetMinutes / 60);
   const totalNetRemainingMins = totalNetMinutes % 60;
@@ -150,65 +232,7 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
     return Math.round(totalNetMinutes / scholarSummaries.length);
   }, [totalNetMinutes, scholarSummaries.length]);
 
-  // 3. Daily Duty Hours & Shift Volume Time-Series Data
-  const dailyTimeSeries = useMemo(() => {
-    // Map of date -> { netMinutes, shifts, scholarIds: Set }
-    const map = new Map<
-      string,
-      { netMinutes: number; lunchMinutes: number; shifts: number; activeScholarIds: Set<string> }
-    >();
-
-    dateList.forEach((d) => {
-      map.set(d, {
-        netMinutes: 0,
-        lunchMinutes: 0,
-        shifts: 0,
-        activeScholarIds: new Set(),
-      });
-    });
-
-    // Populate from daily totals helper
-    const dailyTotals = attendanceService.getDailyDutyTotals(filteredScholars, filteredLogs);
-
-    dailyTotals.forEach((d) => {
-      const entry = map.get(d.date);
-      if (entry) {
-        entry.netMinutes += d.netMinutes;
-        entry.lunchMinutes += d.lunchDeductedMinutes;
-        entry.shifts += d.shiftsCount;
-        entry.activeScholarIds.add(d.scholarId);
-      }
-    });
-
-    return dateList.map((date) => {
-      const data = map.get(date)!;
-      const hours = Number((data.netMinutes / 60).toFixed(1));
-      const dObj = new Date(`${date}T00:00:00`);
-      const label = dObj.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-      });
-      const weekday = dObj.toLocaleDateString('en-US', { weekday: 'short' });
-
-      return {
-        date,
-        label,
-        weekday,
-        hours,
-        netMinutes: data.netMinutes,
-        lunchMinutes: data.lunchMinutes,
-        shifts: data.shifts,
-        activeScholarsCount: data.activeScholarIds.size,
-      };
-    });
-  }, [dateList, filteredScholars, filteredLogs]);
-
-  const maxDailyHours = useMemo(() => {
-    const max = Math.max(...dailyTimeSeries.map((d) => d.hours), 1);
-    return Math.ceil(max * 1.15); // Add headroom
-  }, [dailyTimeSeries]);
-
-  // 4. Goal Accomplishment Tier Distribution (Donut & Milestones)
+  // 3. Goal Accomplishment Tier Distribution (Donut & Milestones)
   const goalTiers = useMemo(() => {
     const tiers = {
       cleared: { label: 'Cleared (100%+)', min: 100, max: Infinity, count: 0, color: '#10b981', fill: 'bg-emerald-500' },
@@ -272,60 +296,161 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
     }));
   }, [scholarSummaries, totalNetMinutes]);
 
-  // 6. Hourly Duty Traffic Distribution (Time of Day Heatmap 7 AM - 7 PM)
-  const hourlyTraffic = useMemo(() => {
-    const hours = Array.from({ length: 13 }, (_, i) => i + 7); // 7 AM to 7 PM
-    const traffic = hours.map((hour) => ({
-      hour,
-      label: hour === 12 ? '12 PM' : hour > 12 ? `${hour - 12} PM` : `${hour} AM`,
-      timeInCount: 0,
-      timeOutCount: 0,
-      isLunchBreak: hour === 12,
-    }));
-
-    filteredLogs.forEach((log) => {
-      const d = new Date(log.timestamp);
-      // Determine local or adjusted UTC+8 hour
-      let h = d.getHours();
-      if (h < 5 || h > 22) {
-        h = (d.getUTCHours() + 8) % 24;
+  // All-time cohort (all non-hidden scholars matching affiliation filter, including archived scholars with logs)
+  const allTimeLeaderboardCohort = useMemo(() => {
+    const scholarsWithAnyLogs = new Set(effectiveLogs.map((l) => l.scholarId));
+    return scholars.filter((s) => {
+      if (s.hidden) return false;
+      if (s.archived && !scholarsWithAnyLogs.has(s.id)) return false;
+      if (affiliationFilter !== 'all' && (s.affiliationType || 'Scholar') !== affiliationFilter) {
+        return false;
       }
-      const match = traffic.find((t) => t.hour === h);
-      if (match) {
-        if (log.action === 'TIME IN') match.timeInCount++;
-        else if (log.action === 'TIME OUT') match.timeOutCount++;
+      return true;
+    });
+  }, [scholars, effectiveLogs, affiliationFilter]);
+
+  // All-time summaries across all active + archived duty records in the system
+  const allTimeRawSummaries = useMemo(() => {
+    return attendanceService.getDutyHoursSummary(
+      allTimeLeaderboardCohort,
+      'all',
+      undefined,
+      undefined,
+      true
+    );
+  }, [allTimeLeaderboardCohort, effectiveLogs]);
+
+  // 5. All-Time Peak Time-Out Hours Distribution (from completed Time-In / Time-Out records)
+  const hourlyTimeOutReport = useMemo(() => {
+    const timeOutCounts = new Array<number>(24).fill(0);
+    const timeInCounts = new Array<number>(24).fill(0);
+    const seenSessionLogIds = new Set<string>();
+
+    // Primary source: every completed duty session (same authoritative source as Leaderboard & Duty Reports)
+    allTimeRawSummaries.forEach((summary) => {
+      summary.sessions.forEach((sess) => {
+        if (sess.logId) seenSessionLogIds.add(sess.logId);
+
+        const inHour = extractHourFromRecord(sess.date, sess.timeIn);
+        if (inHour !== null && inHour >= 0 && inHour < 24) {
+          timeInCounts[inHour] += 1;
+        }
+
+        if (sess.timeOut && sess.timeOut !== '—' && sess.timeOut !== '-') {
+          const outHour = extractHourFromRecord(sess.date, sess.timeOut);
+          if (outHour !== null && outHour >= 0 && outHour < 24) {
+            timeOutCounts[outHour] += 1;
+          }
+        }
+      });
+    });
+
+    // Secondary pass over raw system logs for open TIME IN entries or any standalone TIME OUT logs
+    const cohortIds = new Set(allTimeLeaderboardCohort.map((s) => s.id));
+    effectiveLogs.forEach((log) => {
+      if (!cohortIds.has(log.scholarId)) return;
+
+      const hasExplicitPair =
+        log.action === 'TIME IN' &&
+        Boolean(
+          log.timeIn &&
+            log.timeOut &&
+            log.timeIn !== '—' &&
+            log.timeOut !== '—' &&
+            log.timeIn !== log.timeOut
+        );
+
+      if (seenSessionLogIds.has(log.id)) return;
+
+      if (log.action === 'TIME IN' && !hasExplicitPair) {
+        const inHour = extractHourFromRecord(
+          log.date,
+          log.timeIn || log.timeDisplay,
+          log.timestamp
+        );
+        if (inHour !== null && inHour >= 0 && inHour < 24) {
+          timeInCounts[inHour] += 1;
+        }
+      } else if (log.action === 'TIME OUT' || hasExplicitPair) {
+        const inStr = log.timeIn || '';
+        const outStr = log.timeOut || log.timeDisplay || '';
+        const inHour = inStr ? extractHourFromRecord(log.date, inStr, log.timestamp) : null;
+        if (inHour !== null && inHour >= 0 && inHour < 24) {
+          timeInCounts[inHour] += 1;
+        }
+        const outHour = extractHourFromRecord(log.date, outStr, log.timestamp);
+        if (outHour !== null && outHour >= 0 && outHour < 24) {
+          timeOutCounts[outHour] += 1;
+        }
       }
     });
 
-    const maxScan = Math.max(
-      ...traffic.map((t) => t.timeInCount + t.timeOutCount),
-      1
-    );
+    // Cover standard 7 AM - 8 PM window, expanding automatically if any Time-Out occurred earlier/later
+    let minHour = 7;
+    let maxHour = 20;
+    for (let h = 0; h < 24; h++) {
+      if (timeOutCounts[h] > 0) {
+        if (h < minHour) minHour = h;
+        if (h > maxHour) maxHour = h;
+      }
+    }
 
-    return traffic.map((t) => ({
-      ...t,
-      totalScans: t.timeInCount + t.timeOutCount,
-      relativeHeightPct: Math.min(100, Math.round(((t.timeInCount + t.timeOutCount) / maxScan) * 100)),
+    const hours = Array.from({ length: maxHour - minHour + 1 }, (_, i) => i + minHour);
+    const totalTimeOuts = timeOutCounts.reduce((sum, c) => sum + c, 0);
+    const totalTimeIns = timeInCounts.reduce((sum, c) => sum + c, 0);
+
+    const buckets = hours.map((hour) => {
+      const timeOutCount = timeOutCounts[hour] || 0;
+      const timeInCount = timeInCounts[hour] || 0;
+      return {
+        hour,
+        label:
+          hour === 0
+            ? '12 AM'
+            : hour === 12
+            ? '12 PM'
+            : hour > 12
+            ? `${hour - 12} PM`
+            : `${hour} AM`,
+        timeOutCount,
+        timeInCount,
+        isLunchBreak: hour === 12,
+      };
+    });
+
+    const maxTimeOuts = Math.max(...buckets.map((b) => b.timeOutCount), 0);
+    const enriched = buckets.map((b) => ({
+      ...b,
+      isPeak: maxTimeOuts > 0 && b.timeOutCount === maxTimeOuts,
+      sharePct: totalTimeOuts > 0 ? Math.round((b.timeOutCount / totalTimeOuts) * 100) : 0,
+      relativeHeightPct:
+        maxTimeOuts > 0 ? Math.min(100, Math.round((b.timeOutCount / maxTimeOuts) * 100)) : 0,
     }));
-  }, [filteredLogs]);
 
-  // 7. Top 5 Contributors Leaderboard
+    const peakHours = enriched.filter((b) => b.isPeak);
+    const rangeStartLabel = enriched[0]?.label || '7 AM';
+    const rangeEndLabel = enriched[enriched.length - 1]?.label || '8 PM';
+
+    return {
+      buckets: enriched,
+      totalTimeOuts,
+      totalTimeIns,
+      maxTimeOuts,
+      peakHours,
+      rangeLabel: `${rangeStartLabel} – ${rangeEndLabel}`,
+    };
+  }, [allTimeRawSummaries, allTimeLeaderboardCohort, effectiveLogs]);
+
+  // 6. Top 5 Contributors Leaderboard (Highest cumulative duty hours from the start, active + archived)
+  const allTimeSummaries = useMemo(() => {
+    return allTimeRawSummaries
+      .filter((s) => s.totalMinutes > 0)
+      .sort((a, b) => b.totalMinutes - a.totalMinutes);
+  }, [allTimeRawSummaries]);
+
   const topScholars = useMemo(() => {
-    return scholarSummaries.slice(0, 5);
-  }, [scholarSummaries]);
-
-  // SVG Chart Geometry Helpers for Multi-Series Area/Bar Chart
-  const svgWidth = 800;
-  const svgHeight = 220;
-  const paddingLeft = 45;
-  const paddingRight = 20;
-  const paddingTop = 25;
-  const paddingBottom = 35;
-  const chartWidth = svgWidth - paddingLeft - paddingRight;
-  const chartHeight = svgHeight - paddingTop - paddingBottom;
-
-  const barStep = dailyTimeSeries.length > 0 ? chartWidth / dailyTimeSeries.length : 1;
-  const barWidth = Math.max(4, Math.min(barStep * 0.65, 24));
+    return allTimeSummaries.slice(0, 5);
+  }, [allTimeSummaries]);
 
   // Print Report Handler
   const handlePrint = () => {
@@ -346,7 +471,7 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
             </h2>
           </div>
           <p className="text-xs text-neutral-400 mt-1 font-mono">
-            High-density graphical breakdown • Daily trends, clearance cohorts, program workloads &amp; rush hours
+            High-density graphical breakdown • Clearance cohorts, program workloads, peak time-out hours &amp; top contributors
           </p>
         </div>
 
@@ -361,6 +486,7 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
                 { id: '30days', label: '30D' },
                 { id: 'this-month', label: 'Month' },
                 { id: 'semester', label: 'Semester' },
+                { id: 'all', label: 'All Time' },
               ] as const
             ).map((tab) => (
               <button
@@ -403,6 +529,27 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
             ))}
           </div>
 
+          {/* Include Archived Hours Toggle (Default ON) */}
+          <button
+            type="button"
+            onClick={() => setIncludeArchivedHours((prev) => !prev)}
+            className={`px-2.5 py-1.5 rounded-xl text-xs font-mono transition-colors cursor-pointer flex items-center gap-1.5 ${
+              includeArchivedHours
+                ? 'bg-amber-600 text-neutral-950 font-bold shadow-sm'
+                : 'bg-neutral-950 text-neutral-400 hover:text-amber-300 border border-neutral-800'
+            }`}
+            title={
+              includeArchivedHours
+                ? 'Including both active and archived duty hours in Visual Analytics'
+                : 'Showing only active duty cycle hours (click to include archived hours)'
+            }
+          >
+            <Archive
+              className={`w-3.5 h-3.5 ${includeArchivedHours ? 'text-neutral-950' : 'text-amber-400'}`}
+            />
+            <span>{includeArchivedHours ? 'Archived: ON' : 'Archived: OFF'}</span>
+          </button>
+
           {/* Print Button */}
           <button
             type="button"
@@ -434,6 +581,11 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
             </div>
             <div className="text-[11px] font-mono text-neutral-400 mt-0.5">
               {totalNetHours}h {totalNetRemainingMins}m rendered
+              {includeArchivedHours && archivedOnlyMinutes > 0 && (
+                <span className="block text-amber-300/90 mt-0.5">
+                  incl. {Math.floor(archivedOnlyMinutes / 60)}h {archivedOnlyMinutes % 60}m archived
+                </span>
+              )}
             </div>
           </div>
         </RunningNeonCard>
@@ -540,206 +692,7 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
         </RunningNeonCard>
       </div>
 
-      {/* GRAPH 1: Interactive Daily Duty Hours & Shift Volume Trend */}
-      <div className="p-5 rounded-3xl bg-neutral-900 border border-neutral-800">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-mono font-bold uppercase text-white tracking-wider flex items-center gap-1.5">
-                <Activity className="w-4 h-4 text-emerald-400" />
-                Daily Duty Hours &amp; Shift Volume Chronology
-              </span>
-            </div>
-            <p className="text-xs text-neutral-400 font-mono mt-0.5">
-              Net duty hours rendered daily (excluding 12–1 PM lunch break) and shift frequency
-            </p>
-          </div>
-
-          <div className="flex items-center gap-4 text-xs font-mono">
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-sm bg-emerald-500" />
-              <span className="text-neutral-300">Daily Net Hours</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 border border-cyan-300" />
-              <span className="text-neutral-300">Duty Shifts</span>
-            </div>
-          </div>
-        </div>
-
-        {/* SVG Responsive Area & Bar Chart */}
-        <div className="relative w-full overflow-x-auto pb-2">
-          <div className="min-w-[620px]">
-            <svg
-              viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-              className="w-full h-56 select-none overflow-visible"
-            >
-              <defs>
-                <linearGradient id="barGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#10b981" stopOpacity="0.9" />
-                  <stop offset="100%" stopColor="#059669" stopOpacity="0.4" />
-                </linearGradient>
-                <linearGradient id="barHoverGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#34d399" stopOpacity="1" />
-                  <stop offset="100%" stopColor="#10b981" stopOpacity="0.7" />
-                </linearGradient>
-              </defs>
-
-              {/* Horizontal grid lines & Y-axis labels */}
-              {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
-                const y = paddingTop + chartHeight * (1 - ratio);
-                const val = Math.round(maxDailyHours * ratio);
-                return (
-                  <g key={ratio}>
-                    <line
-                      x1={paddingLeft}
-                      y1={y}
-                      x2={svgWidth - paddingRight}
-                      y2={y}
-                      stroke="#262626"
-                      strokeDasharray={ratio === 0 ? 'none' : '3 3'}
-                      strokeWidth="1"
-                    />
-                    <text
-                      x={paddingLeft - 8}
-                      y={y + 3}
-                      fill="#737373"
-                      fontSize="10"
-                      fontFamily="monospace"
-                      textAnchor="end"
-                    >
-                      {val}h
-                    </text>
-                  </g>
-                );
-              })}
-
-              {/* Render Bars for Daily Net Hours */}
-              {dailyTimeSeries.map((d, idx) => {
-                const xCenter = paddingLeft + idx * barStep + barStep / 2;
-                const barHeight = (d.hours / maxDailyHours) * chartHeight;
-                const yTop = paddingTop + chartHeight - barHeight;
-                const isHovered = hoveredDailyIndex === idx;
-
-                return (
-                  <g
-                    key={d.date}
-                    className="cursor-pointer transition-all"
-                    onMouseEnter={() => setHoveredDailyIndex(idx)}
-                    onMouseLeave={() => setHoveredDailyIndex(null)}
-                  >
-                    {/* Hover column background highlight */}
-                    {isHovered && (
-                      <rect
-                        x={xCenter - barStep / 2}
-                        y={paddingTop}
-                        width={barStep}
-                        height={chartHeight}
-                        fill="#ffffff"
-                        fillOpacity="0.04"
-                      />
-                    )}
-
-                    {/* Duty Hour Bar */}
-                    <rect
-                      x={xCenter - barWidth / 2}
-                      y={yTop}
-                      width={barWidth}
-                      height={Math.max(barHeight, d.hours > 0 ? 3 : 0)}
-                      rx="3"
-                      fill={isHovered ? 'url(#barHoverGradient)' : 'url(#barGradient)'}
-                    />
-
-                    {/* Value indicator on top of bar if active */}
-                    {d.hours > 0 && isHovered && (
-                      <text
-                        x={xCenter}
-                        y={yTop - 6}
-                        fill="#6ee7b7"
-                        fontSize="10"
-                        fontWeight="bold"
-                        fontFamily="monospace"
-                        textAnchor="middle"
-                      >
-                        {d.hours}h
-                      </text>
-                    )}
-
-                    {/* Shift Count Node (Cyan circle) */}
-                    {d.shifts > 0 && (
-                      <circle
-                        cx={xCenter}
-                        cy={yTop + 4}
-                        r={isHovered ? 4.5 : 3}
-                        fill="#06b6d4"
-                        stroke="#083344"
-                        strokeWidth="1.5"
-                      />
-                    )}
-
-                    {/* X-axis date labels: selective display to prevent crowding */}
-                    {(dailyTimeSeries.length <= 14 ||
-                      idx % Math.ceil(dailyTimeSeries.length / 10) === 0 ||
-                      idx === dailyTimeSeries.length - 1) && (
-                      <text
-                        x={xCenter}
-                        y={svgHeight - 10}
-                        fill={isHovered ? '#ffffff' : '#737373'}
-                        fontSize="9.5"
-                        fontFamily="monospace"
-                        textAnchor="middle"
-                      >
-                        {d.label}
-                      </text>
-                    )}
-                  </g>
-                );
-              })}
-            </svg>
-          </div>
-
-          {/* Hover Tooltip Box */}
-          {hoveredDailyIndex !== null && dailyTimeSeries[hoveredDailyIndex] && (
-            <div className="mt-2 p-3 rounded-xl bg-neutral-950 border border-emerald-500/30 flex items-center justify-between text-xs font-mono">
-              <div className="flex items-center gap-2">
-                <Calendar className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="font-bold text-white">
-                  {dailyTimeSeries[hoveredDailyIndex].weekday},{' '}
-                  {dailyTimeSeries[hoveredDailyIndex].label}
-                </span>
-              </div>
-              <div className="flex items-center gap-4">
-                <div>
-                  <span className="text-neutral-400 mr-1.5">Net Duty:</span>
-                  <span className="font-bold text-emerald-400">
-                    {dailyTimeSeries[hoveredDailyIndex].hours} hrs
-                  </span>
-                </div>
-                <div>
-                  <span className="text-neutral-400 mr-1.5">Shifts:</span>
-                  <span className="font-bold text-cyan-400">
-                    {dailyTimeSeries[hoveredDailyIndex].shifts}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-neutral-400 mr-1.5">Active Scholars:</span>
-                  <span className="font-bold text-purple-300">
-                    {dailyTimeSeries[hoveredDailyIndex].activeScholarsCount}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-neutral-400 mr-1.5">Lunch Excluded:</span>
-                  <span className="font-bold text-amber-300">
-                    {Math.round(dailyTimeSeries[hoveredDailyIndex].lunchMinutes)} min
-                  </span>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* 2-Column Split: Graph 2 & Graph 3 */}
+      {/* 2-Column Split: Clearance Distribution & Program Workload */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* GRAPH 2: Clearance & Target Goal Completion Distribution */}
         <div className="p-5 rounded-3xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between">
@@ -933,63 +886,75 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
         </div>
       </div>
 
-      {/* 2-Column Split: Graph 4 (Peak Traffic) & Graph 5 (Top Scholars Leaderboard) */}
+      {/* 2-Column Split: Peak Time-Out Hours (All-Time) & Top Scholars Leaderboard */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* GRAPH 4: Hourly Duty Traffic Distribution (Heatmap 7 AM - 7 PM) */}
+        {/* Peak Time-Out Hours (All-Time Report) */}
         <div className="p-5 rounded-3xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className="text-xs font-mono font-bold uppercase text-white tracking-wider flex items-center gap-1.5">
-                <TrendingUp className="w-4 h-4 text-emerald-400" />
-                Hourly Attendance Rush &amp; Station Traffic
+                <Clock className="w-4 h-4 text-emerald-400" />
+                Peak Time-Out Hours
               </span>
-              <span className="text-xs font-mono text-amber-300 bg-amber-950/40 border border-amber-800/60 px-2 py-0.5 rounded-md">
-                12–1 PM Lunch Policy
+              <span className="text-[11px] font-mono text-emerald-300 bg-emerald-950/50 border border-emerald-500/40 px-2 py-0.5 rounded-md font-semibold">
+                All-Time Report
               </span>
             </div>
             <p className="text-xs text-neutral-400 font-mono mt-0.5">
-              Check-in and check-out volume by hour of day (7:00 AM – 7:00 PM)
+              Which hour has the most Time-Outs from the start ({hourlyTimeOutReport.rangeLabel} • Time-In &amp; Time-Out records)
             </p>
 
             {/* Histogram bars */}
-            <div className="mt-6 flex items-end justify-between gap-1.5 h-36 pt-4 border-b border-neutral-800">
-              {hourlyTraffic.map((t, idx) => {
+            <div className="mt-6 flex items-end justify-between gap-1.5 pt-2 border-b border-neutral-800 pb-2">
+              {hourlyTimeOutReport.buckets.map((t, idx) => {
                 const isHovered = hoveredHourIndex === idx;
                 return (
                   <div
                     key={t.hour}
                     onMouseEnter={() => setHoveredHourIndex(idx)}
                     onMouseLeave={() => setHoveredHourIndex(null)}
-                    className="flex-1 flex flex-col items-center justify-end h-full group cursor-pointer"
+                    className="flex-1 flex flex-col items-center group cursor-pointer"
                   >
-                    {/* Hover stat label */}
-                    {isHovered && t.totalScans > 0 && (
-                      <span className="text-[10px] font-mono font-bold text-emerald-300 mb-1">
-                        {t.totalScans}
-                      </span>
-                    )}
+                    {/* Reserved count label slot */}
+                    <div className="h-4 flex items-center justify-center mb-1">
+                      {t.timeOutCount > 0 && (t.isPeak || isHovered) && (
+                        <span
+                          className={`text-[10px] font-mono font-bold leading-none ${
+                            t.isPeak ? 'text-cyan-300' : 'text-emerald-300'
+                          }`}
+                        >
+                          {t.timeOutCount}
+                        </span>
+                      )}
+                    </div>
 
-                    {/* Bar */}
-                    <div
-                      className={`w-full max-w-[22px] rounded-t-md transition-all duration-200 ${
-                        t.isLunchBreak
-                          ? 'bg-amber-500/80 border border-amber-400/50'
-                          : isHovered
-                          ? 'bg-emerald-400'
-                          : 'bg-emerald-600/70 hover:bg-emerald-500'
-                      }`}
-                      style={{
-                        height: `${Math.max(t.relativeHeightPct, t.totalScans > 0 ? 8 : 2)}%`,
-                      }}
-                    />
+                    {/* Fixed-height bar track so percentage heights always render reliably */}
+                    <div className="h-28 w-full flex items-end justify-center">
+                      <div
+                        className={`w-full max-w-[22px] rounded-t-md transition-all duration-200 ${
+                          t.isPeak
+                            ? 'bg-gradient-to-t from-emerald-500 to-cyan-400 shadow-[0_0_12px_rgba(16,185,129,0.45)]'
+                            : isHovered
+                            ? 'bg-emerald-400'
+                            : t.timeOutCount > 0
+                            ? 'bg-emerald-600/70 hover:bg-emerald-500'
+                            : 'bg-neutral-800/80'
+                        }`}
+                        style={{
+                          height: `${Math.max(t.relativeHeightPct, t.timeOutCount > 0 ? 8 : 3)}%`,
+                        }}
+                      />
+                    </div>
 
                     {/* Hour label */}
                     <span
                       className={`mt-2 text-[9px] font-mono whitespace-nowrap ${
-                        t.isLunchBreak
-                          ? 'text-amber-400 font-bold'
+                        t.isPeak
+                          ? 'text-cyan-300 font-bold'
                           : isHovered
                           ? 'text-white'
+                          : t.isLunchBreak
+                          ? 'text-amber-400/80'
                           : 'text-neutral-500'
                       }`}
                     >
@@ -1001,29 +966,46 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
             </div>
 
             {/* Hover details */}
-            {hoveredHourIndex !== null && (
-              <div className="mt-3 p-2.5 rounded-xl bg-neutral-950 border border-neutral-800 flex items-center justify-between text-xs font-mono">
+            {hoveredHourIndex !== null && hourlyTimeOutReport.buckets[hoveredHourIndex] && (
+              <div className="mt-3 p-2.5 rounded-xl bg-neutral-950 border border-neutral-800 flex items-center justify-between flex-wrap gap-2 text-xs font-mono">
                 <span className="font-semibold text-white">
-                  Hour {hourlyTraffic[hoveredHourIndex].label}:
+                  {hourlyTimeOutReport.buckets[hoveredHourIndex].label}
+                  {hourlyTimeOutReport.buckets[hoveredHourIndex].isPeak ? ' (Peak)' : ''}:
                 </span>
                 <div className="flex items-center gap-3">
+                  <span className="text-cyan-300 font-bold">
+                    {hourlyTimeOutReport.buckets[hoveredHourIndex].timeOutCount} Time Out
+                    {hourlyTimeOutReport.buckets[hoveredHourIndex].timeOutCount === 1 ? '' : 's'}
+                  </span>
                   <span className="text-emerald-400">
-                    {hourlyTraffic[hoveredHourIndex].timeInCount} Time In
+                    {hourlyTimeOutReport.buckets[hoveredHourIndex].timeInCount} Time In
+                    {hourlyTimeOutReport.buckets[hoveredHourIndex].timeInCount === 1 ? '' : 's'}
                   </span>
-                  <span className="text-teal-400">
-                    {hourlyTraffic[hoveredHourIndex].timeOutCount} Time Out
-                  </span>
-                  <span className="font-bold text-neutral-200">
-                    Total: {hourlyTraffic[hoveredHourIndex].totalScans} scans
+                  <span className="text-neutral-400">
+                    ({hourlyTimeOutReport.buckets[hoveredHourIndex].sharePct}% of Time-Outs)
                   </span>
                 </div>
               </div>
             )}
           </div>
 
-          <div className="mt-4 pt-3 border-t border-neutral-800 flex items-center justify-between text-xs font-mono text-neutral-400">
-            <span>Peak Activity: 8:00 AM &amp; 1:00 PM Transitions</span>
-            <span className="text-neutral-300">Station Throughput: Nominal</span>
+          <div className="mt-4 pt-3 border-t border-neutral-800 flex items-center justify-between gap-2 flex-wrap text-xs font-mono text-neutral-400">
+            <span>
+              Most Time-Outs:{' '}
+              {hourlyTimeOutReport.peakHours.length > 0 ? (
+                <strong className="text-cyan-300">
+                  {hourlyTimeOutReport.peakHours.map((p) => p.label).join(' & ')} (
+                  {hourlyTimeOutReport.maxTimeOuts})
+                </strong>
+              ) : (
+                <strong className="text-neutral-300">No Time-Out records yet</strong>
+              )}
+            </span>
+            <span className="text-neutral-300">
+              Time-Outs: <strong>{hourlyTimeOutReport.totalTimeOuts.toLocaleString()}</strong>
+              <span className="text-neutral-500 mx-1.5">•</span>
+              Time-Ins: <strong>{hourlyTimeOutReport.totalTimeIns.toLocaleString()}</strong>
+            </span>
           </div>
         </div>
 
@@ -1036,24 +1018,21 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
                 Top Duty Scholars Leaderboard
               </span>
               <span className="text-xs font-mono text-neutral-400">
-                Top 5 Contributors
+                Top 5 All-Time
               </span>
             </div>
             <p className="text-xs text-neutral-400 font-mono mt-0.5">
-              Leading scholars ranked by cumulative duty hours rendered in the selected timeframe
+              Leading scholars ranked by highest cumulative duty hours rendered from the start (active + archived)
             </p>
 
             <div className="mt-4 space-y-2.5 font-mono">
               {topScholars.length === 0 ? (
                 <div className="py-12 text-center text-neutral-500 text-xs">
-                  No attendance records logged yet for this period.
+                  No attendance records logged yet from the start.
                 </div>
               ) : (
                 topScholars.map((s, idx) => {
-                  const targetHours = s.targetDutyHours || defaultGoalHours;
-                  const pct = Math.min(100, Math.round((s.totalMinutes / (targetHours * 60)) * 100));
                   const isConf = !!s.confidential;
-                  const isCleared = s.totalMinutes >= targetHours * 60;
 
                   return (
                     <div
@@ -1096,17 +1075,14 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
                         </div>
                       </div>
 
-                      {/* Hours & Progress */}
+                      {/* Cumulative Duty Hours & Shifts (No Percentage Rank) */}
                       <div className="text-right shrink-0">
                         <div className="text-xs font-bold text-emerald-400 tabular-nums">
                           {s.totalHoursDisplay}
                         </div>
                         <div className="text-[10px] text-neutral-400 mt-0.5">
-                          {isCleared ? (
-                            <span className="text-emerald-400 font-semibold">100% Cleared</span>
-                          ) : (
-                            `${pct}% of ${targetHours}h`
-                          )}
+                          {s.completedShiftsCount}{' '}
+                          {s.completedShiftsCount === 1 ? 'shift' : 'shifts'} • From start
                         </div>
                       </div>
                     </div>
@@ -1117,9 +1093,9 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
           </div>
 
           <div className="mt-4 pt-3 border-t border-neutral-800 flex items-center justify-between text-xs font-mono text-neutral-400">
-            <span>Evaluation Base: {scholarSummaries.length} Scholars</span>
+            <span>Evaluation Base: {allTimeSummaries.length} Scholars</span>
             <span className="text-amber-400 font-semibold">
-              Office Honor Roll
+              All-Time Honor Roll
             </span>
           </div>
         </div>

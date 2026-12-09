@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
 import { cleanObjectForFirestore, db, isQuotaExceededError } from '../firebase';
 import {
   ScholarArchivedBatch,
@@ -7,13 +7,17 @@ import {
   ShiftExportRecord,
 } from '../types';
 import { adminAuthService } from './adminAuthService';
+import { adminLogService } from './adminLogService';
 import { attendanceService } from './attendanceService';
 import { rosterService } from './rosterService';
 import { syncService } from './syncService';
 
 const COLLECTION_NAME = 'shift_export_records';
+const SETTINGS_COLLECTION = 'system_settings';
+const LEDGER_CONFIG_DOC_ID = 'export_ledger_config';
 const LOCAL_STORAGE_KEY = 'osc_shift_export_records_v1';
 const PENDING_KEY = 'osc_shift_export_records_pending_v1';
+const DISMISSED_ARCHIVED_KEY = 'osc_shift_export_dismissed_archived_v1';
 const ARCHIVE_BASELINE_CUTOFF_MS = Date.parse('2026-12-03T06:00:00.000Z');
 
 export interface RecordShiftExportInput {
@@ -118,11 +122,14 @@ class ExportStatsService {
   private records: ShiftExportRecord[] = [];
   private listeners: ((records: ShiftExportRecord[]) => void)[] = [];
   private pendingRecords = new Map<string, ShiftExportRecord>();
+  private pendingDeletes = new Map<string, number>();
+  private dismissedArchivedIds = new Set<string>();
   private hasSyncedFirestore = false;
   private isRefreshing = false;
 
   constructor() {
     this.loadPending();
+    this.loadDismissedArchivedIds();
     this.loadFromCache();
     void this.refreshFromFirestore();
 
@@ -139,6 +146,9 @@ class ExportStatsService {
         }
       });
       window.addEventListener('storage', (e) => {
+        if (e.key === DISMISSED_ARCHIVED_KEY) {
+          this.loadDismissedArchivedIds();
+        }
         if (e.key === LOCAL_STORAGE_KEY && e.newValue) {
           this.loadFromCache();
           this.notifyListeners();
@@ -174,6 +184,53 @@ class ExportStatsService {
       localStorage.setItem(PENDING_KEY, JSON.stringify(obj));
     } catch {
       // ignore
+    }
+  }
+
+  private loadDismissedArchivedIds() {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = localStorage.getItem(DISMISSED_ARCHIVED_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          this.dismissedArchivedIds = new Set(
+            parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+          );
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  private saveDismissedArchivedIds() {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.setItem(
+        DISMISSED_ARCHIVED_KEY,
+        JSON.stringify(Array.from(this.dismissedArchivedIds).slice(-500))
+      );
+    } catch {
+      // ignore
+    }
+  }
+
+  private async persistDismissedArchivedIdsToFirestore(): Promise<void> {
+    try {
+      const configRef = doc(db, SETTINGS_COLLECTION, LEDGER_CONFIG_DOC_ID);
+      await setDoc(
+        configRef,
+        {
+          dismissedArchivedExportIds: Array.from(this.dismissedArchivedIds).slice(-500),
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+    } catch (err) {
+      if (!isQuotaExceededError(err)) {
+        console.warn('Could not sync dismissed archived export IDs to Firestore:', err);
+      }
     }
   }
 
@@ -259,12 +316,45 @@ class ExportStatsService {
     }
   }
 
+  private prunePendingDeletes() {
+    const now = Date.now();
+    this.pendingDeletes.forEach((expiresAt, id) => {
+      if (expiresAt <= now) {
+        this.pendingDeletes.delete(id);
+      }
+    });
+  }
+
   public async refreshFromFirestore(): Promise<void> {
     if (typeof window === 'undefined' || this.isRefreshing) return;
     this.isRefreshing = true;
 
     try {
-      const snapshot = await getDocs(collection(db, COLLECTION_NAME));
+      this.prunePendingDeletes();
+
+      const [snapshot, ledgerConfigSnap] = await Promise.all([
+        getDocs(collection(db, COLLECTION_NAME)),
+        getDoc(doc(db, SETTINGS_COLLECTION, LEDGER_CONFIG_DOC_ID)).catch(() => null),
+      ]);
+
+      if (ledgerConfigSnap && ledgerConfigSnap.exists()) {
+        const configData = ledgerConfigSnap.data() as {
+          dismissedArchivedExportIds?: unknown;
+        };
+        if (Array.isArray(configData?.dismissedArchivedExportIds)) {
+          let changed = false;
+          configData.dismissedArchivedExportIds.forEach((id) => {
+            if (typeof id === 'string' && id.trim().length > 0 && !this.dismissedArchivedIds.has(id)) {
+              this.dismissedArchivedIds.add(id);
+              changed = true;
+            }
+          });
+          if (changed) {
+            this.saveDismissedArchivedIds();
+          }
+        }
+      }
+
       const byId = new Map<string, ShiftExportRecord>();
       const existingCloudIds = new Set<string>();
 
@@ -272,6 +362,9 @@ class ExportStatsService {
         const data = docSnap.data() as ShiftExportRecord;
         const resolvedId = data.id || docSnap.id;
         existingCloudIds.add(resolvedId);
+        if (this.pendingDeletes.has(resolvedId)) {
+          return;
+        }
         byId.set(resolvedId, {
           ...data,
           id: resolvedId,
@@ -279,6 +372,10 @@ class ExportStatsService {
       });
 
       this.pendingRecords.forEach((r, id) => {
+        if (this.pendingDeletes.has(id)) {
+          this.pendingRecords.delete(id);
+          return;
+        }
         if (!byId.has(id)) {
           byId.set(id, r);
         } else {
@@ -358,7 +455,7 @@ class ExportStatsService {
       for (const batch of summary.batches) {
         if (batch.shiftsCount <= 0) continue;
         const id = buildArchivedExportRecordId(summary.scholarId, batch.batchId);
-        if (!existingIds.has(id)) {
+        if (!existingIds.has(id) && !this.dismissedArchivedIds.has(id)) {
           missing.push({ id, summary, batch });
         }
       }
@@ -462,6 +559,100 @@ class ExportStatsService {
     }
 
     return record;
+  }
+
+  public async deleteRecord(id: string): Promise<{ success: boolean; error?: string }> {
+    if (!adminAuthService.isAuthenticated() || !adminAuthService.isMasterAdmin()) {
+      return {
+        success: false,
+        error: 'Only the Master Admin (Superadmin) can delete export transactions.',
+      };
+    }
+
+    const target = this.records.find((r) => r.id === id);
+    if (!target) {
+      return {
+        success: false,
+        error: 'Export transaction record was not found.',
+      };
+    }
+
+    const prevRecords = [...this.records];
+    const prevPending = this.pendingRecords.get(id);
+    const wasDismissed = this.dismissedArchivedIds.has(id);
+    const isArchivedRecord = id.startsWith('EXP-ARC-');
+
+    this.pendingDeletes.set(id, Date.now() + 15_000);
+    this.pendingRecords.delete(id);
+    this.savePending();
+    this.records = this.records.filter((r) => r.id !== id);
+    this.saveToCache();
+
+    if (isArchivedRecord) {
+      this.dismissedArchivedIds.add(id);
+      this.saveDismissedArchivedIds();
+    }
+
+    this.notifyListeners();
+
+    try {
+      await deleteDoc(doc(db, COLLECTION_NAME, id));
+      if (isArchivedRecord) {
+        await this.persistDismissedArchivedIdsToFirestore();
+      }
+      this.pendingDeletes.set(id, Date.now() + 2_000);
+      syncService.notifyRemoteChange('export_stats', `Deleted export transaction ${id}`);
+
+      const dtrCount = getRecordExportedDtrCount(target);
+      void adminLogService.recordLog(
+        'EXPORT_RECORD_DELETED',
+        'Export Transaction Deleted',
+        `Superadmin deleted export transaction "${target.exportTitle}" (${
+          dtrCount > 0 ? `${dtrCount} DTR${dtrCount === 1 ? '' : 's'}` : 'report export'
+        }, scope: ${target.scopeDescription}, exported by ${target.exportedBy}).`,
+        'WARNING',
+        adminAuthService.getUsername() || 'oscadmin',
+        {
+          deletedRecordId: id,
+          exportType: target.exportType,
+          exportTitle: target.exportTitle,
+          dtrsCount: dtrCount,
+          exportedBy: target.exportedBy,
+          originalTimestamp: target.timestamp,
+        }
+      );
+
+      return { success: true };
+    } catch (err) {
+      this.pendingDeletes.delete(id);
+      this.records = prevRecords;
+      if (prevPending) {
+        this.pendingRecords.set(id, prevPending);
+        this.savePending();
+      }
+      if (isArchivedRecord && !wasDismissed) {
+        this.dismissedArchivedIds.delete(id);
+        this.saveDismissedArchivedIds();
+      }
+      this.saveToCache();
+      this.notifyListeners();
+
+      if (isQuotaExceededError(err)) {
+        return {
+          success: false,
+          error: 'Firestore daily quota exceeded. Unable to delete export transaction right now.',
+        };
+      }
+
+      console.error('Failed to delete export transaction from Firestore:', id, err);
+      return {
+        success: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Unable to delete export transaction from Cloud Firestore.',
+      };
+    }
   }
 
   public computeSummary(records: ShiftExportRecord[] = this.records): ExportStatsSummary {

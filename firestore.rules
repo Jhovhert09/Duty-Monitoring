@@ -158,12 +158,13 @@ service cloud.firestore {
       allow delete: if isValidAccessAccountId(accountId);
     }
 
-    // Cumulative exported shifts audit ledger (immutable from the start)
+    // Cumulative exported DTR audit ledger (append-only; Superadmin can delete export transactions)
     match /shift_export_records/{recordId} {
       allow get: if isValidAccessAccountId(recordId);
       allow list: if true;
       allow create: if isValidAccessAccountId(recordId) && isValidShiftExportRecord(request.resource.data, recordId);
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isValidAccessAccountId(recordId);
     }
   }
 }

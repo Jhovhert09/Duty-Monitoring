@@ -457,7 +457,7 @@
     },
     "ShiftExportRecord": {
       "title": "ShiftExportRecord",
-      "description": "Immutable cumulative export audit record tracking how many shifts were exported from the start.",
+      "description": "Cumulative export audit record tracking exported DTRs and reports (append-only; Superadmin can delete transactions).",
       "type": "object",
       "properties": {
         "id": {
@@ -590,7 +590,7 @@
       "schema": {
         "$ref": "#/entities/ShiftExportRecord"
       },
-      "description": "Immutable cumulative export records tracking total exported shifts from the start."
+      "description": "Cumulative export transaction records tracking exported DTRs from the start (Superadmin-deletable)."
     }
   }
 }
