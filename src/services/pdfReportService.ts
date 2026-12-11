@@ -5,7 +5,7 @@ import { AffiliationType, AttendanceLog, DailyScholarDutyTotal, ExportMetadata, 
 import { attendanceService, calculateDutyDuration, formatLocalDateString, formatTimeDisplay, OFFICIAL_DUTY_START_MINUTES, parseTimeToDate, parseTimeToMinutes } from './attendanceService';
 import { rosterService } from './rosterService';
 import { settingsService } from './settingsService';
-import { maskStudentId } from '../utils/privacyHelper';
+import { maskEmail, maskPhone, maskStudentId } from '../utils/privacyHelper';
 
 const PU_LOGO_PATH = '/assets/aistudio/PU-Logo_SVG__49fd4bde.png';
 
@@ -111,6 +111,12 @@ export interface VisualAnalyticsPDFPayload {
   topScholars: ScholarDutySummary[];
   allTimeEvaluationBaseCount: number;
   scholarSummaries: ScholarDutySummary[];
+}
+
+export interface ScholarRosterPDFOptions {
+  scholars: Scholar[];
+  scopeDescription: string;
+  privacyShield?: boolean;
 }
 
 export type DTRTemplateMode = 'sample' | 'blank' | 'scholar_logs';
@@ -3142,5 +3148,297 @@ export const pdfReportService = {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  },
+
+  /**
+   * Generates and downloads a formatted PDF directory of Registered OSC Duty Scholars & Volunteers
+   * (Accessible to both Superadmin and Admin).
+   */
+  generateScholarRosterPDF(
+    options: ScholarRosterPDFOptions,
+    exportMeta?: ExportMetadata
+  ): void {
+    const doc = new jsPDF({
+      orientation: 'landscape',
+      unit: 'mm',
+      format: 'a4',
+    });
+
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const orgConfig = settingsService.getOrgConfig();
+    const signatories = settingsService.getSignatories();
+    const settings = settingsService.getSettings();
+    const fallbackSemester = settings.semesterTitle || 'AY 2026-2027 1st Semester';
+    const officeTitle = (
+      exportMeta?.office ||
+      orgConfig.officeName ||
+      'Office of Strategic Communications'
+    ).toUpperCase();
+
+    const list = options.scholars || [];
+    const generatedAt = new Date().toLocaleString('en-US', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+
+    // -------------------------------------------------------------
+    // 1. INSTITUTIONAL HEADER & BANNER
+    // -------------------------------------------------------------
+    doc.setFillColor(16, 120, 85);
+    doc.rect(0, 0, pageWidth, 5, 'F');
+
+    doc.setFillColor(248, 250, 250);
+    doc.rect(14, 10, pageWidth - 28, 25, 'F');
+    doc.setDrawColor(210, 220, 220);
+    doc.rect(14, 10, pageWidth - 28, 25, 'S');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(16, 120, 85);
+    doc.text(`${officeTitle} • OFFICIAL SCHOLAR & VOLUNTEER ROSTER`, 18, 16);
+
+    doc.setFontSize(14);
+    doc.setTextColor(24, 34, 40);
+    doc.text('REGISTERED OSC DUTY SCHOLARS DIRECTORY', 18, 23);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.8);
+    doc.setTextColor(85, 100, 110);
+    doc.text(
+      `Filter Scope: ${options.scopeDescription}  |  Total Listed: ${list.length}  |  Generated: ${generatedAt}`,
+      18,
+      29.5
+    );
+
+    doc.setFillColor(16, 120, 85);
+    doc.roundedRect(pageWidth - 62, 14, 44, 7, 1.5, 1.5, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text('OFFICIAL ROSTER', pageWidth - 56.5, 18.8);
+
+    // -------------------------------------------------------------
+    // 2. EXECUTIVE ROSTER KPI CARDS
+    // -------------------------------------------------------------
+    const scholarCnt = list.filter((s) => (s.affiliationType || 'Scholar') === 'Scholar').length;
+    const volunteerCnt = list.filter((s) => (s.affiliationType || 'Scholar') === 'Volunteer').length;
+    const internCnt = list.filter((s) => (s.affiliationType || 'Scholar') === 'Intern').length;
+    const bothCnt = list.filter((s) => (s.affiliationType || 'Scholar') === 'Both').length;
+
+    const activeCnt = list.filter((s) => !s.archived && !s.hidden).length;
+    const archivedCnt = list.filter((s) => !!s.archived).length;
+    const confidentialCnt = list.filter((s) => !!s.confidential).length;
+
+    const kpiY = 39;
+    const kpiW = (pageWidth - 28 - 6) / 3;
+    const kpiH = 16;
+
+    const kpis = [
+      {
+        label: 'TOTAL LISTED PROFILES',
+        value: `${list.length} ${list.length === 1 ? 'Scholar' : 'Scholars'}`,
+        sub: `${activeCnt} Active • ${archivedCnt} Archived`,
+        fill: [240, 246, 244],
+        border: [180, 215, 200],
+        color: [16, 110, 80],
+      },
+      {
+        label: 'ROLE CLASSIFICATION MIX',
+        value: `Sch: ${scholarCnt} • Vol: ${volunteerCnt}`,
+        sub: `Intern: ${internCnt} • Both: ${bothCnt}`,
+        fill: [243, 248, 252],
+        border: [190, 215, 235],
+        color: [20, 95, 160],
+      },
+      {
+        label: 'ACCOUNT ACCESS STATUS',
+        value: `${activeCnt} Active Accounts`,
+        sub: `${confidentialCnt} Confidential • ${list.filter((s) => !!s.hidden).length} Hidden`,
+        fill: [246, 244, 252],
+        border: [210, 200, 235],
+        color: [100, 60, 160],
+      },
+    ];
+
+    kpis.forEach((kpi, idx) => {
+      const x = 14 + idx * (kpiW + 3);
+      doc.setFillColor(kpi.fill[0], kpi.fill[1], kpi.fill[2]);
+      doc.setDrawColor(kpi.border[0], kpi.border[1], kpi.border[2]);
+      doc.roundedRect(x, kpiY, kpiW, kpiH, 1.5, 1.5, 'FD');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.5);
+      doc.setTextColor(100, 110, 120);
+      doc.text(kpi.label, x + 3.5, kpiY + 4.5);
+
+      doc.setFontSize(10.5);
+      doc.setTextColor(kpi.color[0], kpi.color[1], kpi.color[2]);
+      doc.text(kpi.value, x + 3.5, kpiY + 10);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.5);
+      doc.setTextColor(110, 125, 135);
+      doc.text(kpi.sub, x + 3.5, kpiY + 14);
+    });
+
+    // -------------------------------------------------------------
+    // 3. SCHOLAR ROSTER DIRECTORY TABLE
+    // -------------------------------------------------------------
+    const tableColumns = [
+      { header: '#', dataKey: 'index' },
+      { header: 'Scholar Name', dataKey: 'name' },
+      { header: 'Student ID', dataKey: 'studentId' },
+      { header: 'Role', dataKey: 'affiliation' },
+      { header: 'Program / Course', dataKey: 'program' },
+      { header: 'Shift Semester', dataKey: 'semester' },
+      { header: 'Shift / Unit', dataKey: 'shiftUnit' },
+      { header: 'Status', dataKey: 'status' },
+      { header: 'Contact Info', dataKey: 'contact' },
+    ];
+
+    const tableRows = list.map((s, idx) => {
+      const isConf = !!s.confidential;
+      const shouldMask = isConf;
+      const displayId = shouldMask ? maskStudentId(s.studentId, true) : s.studentId;
+      const emailPart = s.email ? (shouldMask ? maskEmail(s.email, true) : s.email) : '';
+      const phonePart = s.phone ? (shouldMask ? maskPhone(s.phone, true) : s.phone) : '';
+      const contactStr = [emailPart, phonePart].filter(Boolean).join(' / ') || '—';
+
+      const statusFlags: string[] = [];
+      if (s.archived) statusFlags.push('Archived');
+      else if (s.hidden) statusFlags.push('Hidden');
+      else statusFlags.push('Active');
+      if (isConf) statusFlags.push('Confidential');
+
+      const affLabel =
+        s.affiliationType === 'Both' ? 'Scholar & Volunteer' : s.affiliationType || 'Scholar';
+      const shiftUnit = [s.assignedShift, s.unit].filter(Boolean).join(' • ') || 'Standard Duty';
+
+      return {
+        index: String(idx + 1),
+        name: s.name + (isConf ? ' [CONF]' : ''),
+        studentId: displayId,
+        affiliation: affLabel,
+        program: s.program || 'OSC Duty Scholar',
+        semester: s.dutySemester || fallbackSemester,
+        shiftUnit,
+        status: statusFlags.join(' • '),
+        contact: contactStr,
+      };
+    });
+
+    autoTable(doc, {
+      startY: 59,
+      columns: tableColumns,
+      body: tableRows,
+      theme: 'grid',
+      styles: {
+        font: 'helvetica',
+        fontSize: 7.2,
+        cellPadding: 2,
+        textColor: [35, 45, 50],
+        lineColor: [225, 230, 232],
+        lineWidth: 0.15,
+        valign: 'middle',
+      },
+      headStyles: {
+        fillColor: [16, 85, 60],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 7.3,
+        halign: 'left',
+      },
+      columnStyles: {
+        index: { halign: 'center', cellWidth: 8 },
+        name: { fontStyle: 'bold', cellWidth: 42 },
+        studentId: { cellWidth: 24 },
+        affiliation: { cellWidth: 24 },
+        program: { cellWidth: 42 },
+        semester: { cellWidth: 34 },
+        shiftUnit: { cellWidth: 35 },
+        status: { halign: 'center', cellWidth: 22 },
+        contact: { cellWidth: 38 },
+      },
+      alternateRowStyles: {
+        fillColor: [250, 252, 252],
+      },
+      didParseCell: (data) => {
+        if (data.section === 'body' && data.column.dataKey === 'status') {
+          const raw = String(data.cell.raw || '');
+          if (raw.startsWith('Active')) {
+            data.cell.styles.textColor = [16, 125, 65];
+            data.cell.styles.fontStyle = 'bold';
+          } else if (raw.startsWith('Archived')) {
+            data.cell.styles.textColor = [180, 100, 20];
+          } else {
+            data.cell.styles.textColor = [100, 110, 125];
+          }
+        }
+      },
+      margin: { left: 14, right: 14, bottom: 28 },
+    });
+
+    // -------------------------------------------------------------
+    // 4. OFFICIAL SIGNATURES & ATTESTATION
+    // -------------------------------------------------------------
+    const finalY = (doc as any).lastAutoTable?.finalY || 160;
+    let signY = finalY + 12;
+    if (finalY > pageHeight - 36) {
+      doc.addPage();
+      signY = 24;
+    }
+
+    const sigColWidth = 75;
+    doc.setDrawColor(180, 190, 195);
+    doc.line(18, signY + 9, 18 + sigColWidth, signY + 9);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(50, 65, 75);
+    doc.text(signatories.supervisorTitle || 'PREPARED & VERIFIED BY:', 18, signY + 13.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 115, 125);
+    doc.text(signatories.supervisorName || 'OSC Duty Scholar Attendance Supervisor', 18, signY + 17.5);
+
+    const rightX = pageWidth - 18 - sigColWidth;
+    doc.line(rightX, signY + 9, rightX + sigColWidth, signY + 9);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(40, 50, 60);
+    doc.text(signatories.officeLeadName || 'Kristoffer John Panem', rightX, signY + 13.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(80, 95, 105);
+    doc.text(signatories.officeLeadTitle || 'OFFICE LEAD CLEARANCE APPROVAL', rightX, signY + 17.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(100, 115, 125);
+    doc.text(
+      signatories.officeDepartmentName || orgConfig.officeName || 'Office of Strategic Communications',
+      rightX,
+      signY + 21.5
+    );
+
+    // -------------------------------------------------------------
+    // 5. RUNNING FOOTER ON ALL PAGES
+    // -------------------------------------------------------------
+    const totalPages = doc.getNumberOfPages();
+    for (let i = 1; i <= totalPages; i++) {
+      doc.setPage(i);
+      doc.setDrawColor(220, 225, 228);
+      doc.line(14, pageHeight - 10, pageWidth - 14, pageHeight - 10);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(130, 140, 145);
+      const exportFooter = exportMeta
+        ? `Exported By: ${exportMeta.exportedBy} (${exportMeta.office}) at ${exportMeta.exportedAt}`
+        : `${orgConfig.officeName || 'Office of Strategic Communications'} • Official Registered Scholars Directory`;
+      doc.text(exportFooter, 14, pageHeight - 5.5);
+      doc.text(`Page ${i} of ${totalPages}`, pageWidth - 26, pageHeight - 5.5);
+    }
+
+    const todayStr = formatLocalDateString(new Date());
+    doc.save(`OSC_Registered_Scholars_List_${todayStr}.pdf`);
   },
 };

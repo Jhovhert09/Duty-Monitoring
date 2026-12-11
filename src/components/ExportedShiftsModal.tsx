@@ -66,6 +66,7 @@ function getCategoryBadgeStyle(type: ShiftExportCategory): string {
     case 'DUTY_HOURS_SUMMARY_CSV':
     case 'VISUAL_ANALYTICS_PDF':
     case 'VISUAL_ANALYTICS_CSV':
+    case 'SCHOLAR_ROSTER_PDF':
       return 'bg-purple-950/60 text-purple-300 border-purple-500/40';
     default:
       return 'bg-neutral-800 text-neutral-300 border-neutral-700';

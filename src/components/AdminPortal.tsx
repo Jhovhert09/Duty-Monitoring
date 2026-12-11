@@ -631,6 +631,51 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   const [pendingAttendanceExport, setPendingAttendanceExport] = useState<'pdf' | 'csv' | null>(null);
   const [isExportingAttendanceFile, setIsExportingAttendanceFile] = useState<boolean>(false);
+  const [pendingRosterExport, setPendingRosterExport] = useState<{
+    scholars: Scholar[];
+    scopeDescription: string;
+  } | null>(null);
+  const [isExportingRosterPdf, setIsExportingRosterPdf] = useState<boolean>(false);
+
+  const handleConfirmRosterPDFExport = async (exportMeta: ExportMetadata) => {
+    if (!pendingRosterExport) return;
+    setIsExportingRosterPdf(true);
+    try {
+      const { scholars: exportList, scopeDescription } = pendingRosterExport;
+      pdfReportService.generateScholarRosterPDF(
+        {
+          scholars: exportList,
+          scopeDescription,
+          privacyShield,
+        },
+        exportMeta
+      );
+      await exportStatsService.recordExport({
+        exportType: 'SCHOLAR_ROSTER_PDF',
+        exportTitle: 'Registered Scholars List (PDF)',
+        shiftsCount: 0,
+        recordsCount: exportList.length,
+        scholarsCount: exportList.length,
+        scopeDescription,
+        exportedBy: exportMeta.exportedBy,
+        office: exportMeta.office,
+        exportedAtDisplay: exportMeta.exportedAt,
+      });
+      adminLogService.recordLog(
+        'REPORT_EXPORTED',
+        'Exported Scholars Roster List (PDF)',
+        `Scope: ${scopeDescription} (${exportList.length} profiles) • Exported by ${exportMeta.exportedBy} (${exportMeta.office}) at ${exportMeta.exportedAt}.`,
+        'SUCCESS'
+      );
+      setRosterActionNotice(
+        `Exported Scholars List PDF (${exportList.length} ${exportList.length === 1 ? 'profile' : 'profiles'}) — By ${exportMeta.exportedBy} (${exportMeta.office})`
+      );
+      setTimeout(() => setRosterActionNotice(null), 4500);
+      setPendingRosterExport(null);
+    } finally {
+      setIsExportingRosterPdf(false);
+    }
+  };
 
   const buildAttendanceExportScopeDesc = () => {
     let scopeDesc = 'All Records';
@@ -2383,6 +2428,38 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={filteredRoster.length === 0}
+                    onClick={() => {
+                      const statusLabel =
+                        rosterStatusFilter === 'all'
+                          ? 'All Statuses'
+                          : rosterStatusFilter.charAt(0).toUpperCase() + rosterStatusFilter.slice(1);
+                      const roleLabel =
+                        rosterAffiliationFilter === 'all'
+                          ? 'All Roles'
+                          : rosterAffiliationFilter === 'Both'
+                          ? 'Scholar & Volunteer'
+                          : `${rosterAffiliationFilter}s`;
+                      const semLabel =
+                        rosterSemesterFilter === 'all' ? 'All Semesters' : rosterSemesterFilter;
+                      const parts = [statusLabel, roleLabel, semLabel];
+                      if (rosterSearch.trim()) {
+                        parts.push(`Search: "${rosterSearch.trim()}"`);
+                      }
+                      setPendingRosterExport({
+                        scholars: filteredRoster,
+                        scopeDescription: parts.join(' • '),
+                      });
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                    title="Export the filtered list of scholars & volunteers as an official PDF directory"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-blue-400" />
+                    Export List (PDF)
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => setShowBatchPrint(true)}
@@ -4451,7 +4528,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         />
       )}
 
-      {/* Pre-Export Verification Details Modal */}
+      {/* Pre-Export Verification Details Modal (Attendance Logs) */}
       <ExportDetailsModal
         isOpen={pendingAttendanceExport !== null}
         fileLabel={
@@ -4462,6 +4539,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         isExporting={isExportingAttendanceFile}
         onConfirm={handleConfirmAttendanceExport}
         onClose={() => setPendingAttendanceExport(null)}
+      />
+
+      {/* Pre-Export Verification Details Modal (Scholar Roster List PDF — Superadmin & Admin) */}
+      <ExportDetailsModal
+        isOpen={pendingRosterExport !== null}
+        fileLabel={
+          pendingRosterExport
+            ? `Registered Scholars & Volunteers Directory (PDF • ${pendingRosterExport.scholars.length} profiles)`
+            : ''
+        }
+        isExporting={isExportingRosterPdf}
+        onConfirm={handleConfirmRosterPDFExport}
+        onClose={() => setPendingRosterExport(null)}
       />
 
       {/* Superadmin Cumulative Exported Shifts Ledger Modal (Master Admin Only) */}
