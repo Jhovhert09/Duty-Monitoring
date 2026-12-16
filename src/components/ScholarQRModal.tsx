@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, Download, Printer, Check, Copy, Sparkles, AlertTriangle } from 'lucide-react';
 import { Scholar } from '../types';
+import { adminAuthService } from '../services/adminAuthService';
 import { downloadDataUrl, generateQRDataUrl, generateQRSvgString } from '../utils/qrGenerator';
 import { downloadScholarBadgePNG } from '../utils/badgeImageGenerator';
 
@@ -8,9 +9,16 @@ interface ScholarQRModalProps {
   scholar: Scholar;
   onClose: () => void;
   onSimulateScan?: (payload: string) => void;
+  readOnly?: boolean;
 }
 
-export const ScholarQRModal: React.FC<ScholarQRModalProps> = ({ scholar, onClose, onSimulateScan }) => {
+export const ScholarQRModal: React.FC<ScholarQRModalProps> = ({
+  scholar,
+  onClose,
+  onSimulateScan,
+  readOnly,
+}) => {
+  const isReadOnly = Boolean(readOnly) || adminAuthService.isViewOnly();
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
@@ -217,81 +225,89 @@ export const ScholarQRModal: React.FC<ScholarQRModalProps> = ({ scholar, onClose
             </div>
           </div>
 
-          {/* Action Buttons */}
-          <div className="mt-6 w-full grid grid-cols-2 gap-2 text-xs font-mono">
-            {/* Primary: Export ID Badge as PNG File */}
-            <button
-              type="button"
-              onClick={handleDownloadBadgePNG}
-              disabled={loading || isDownloadingBadge}
-              className="col-span-2 px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md disabled:opacity-50"
-            >
-              <Download className="w-4 h-4" />
-              <span>{isDownloadingBadge ? 'Rendering High-Res Badge...' : 'Export ID Badge as PNG File'}</span>
-            </button>
+          {/* Action Buttons (Hidden in View Only mode) */}
+          {isReadOnly ? (
+            <div className="mt-5 w-full px-3.5 py-2.5 rounded-xl bg-purple-950/40 border border-purple-500/35 text-purple-200 text-[11px] font-mono text-center">
+              View Only Mode • Credential Inspection Only (Downloads, Printing &amp; Test Scans Disabled)
+            </div>
+          ) : (
+            <>
+              <div className="mt-6 w-full grid grid-cols-2 gap-2 text-xs font-mono">
+                {/* Primary: Export ID Badge as PNG File */}
+                <button
+                  type="button"
+                  onClick={handleDownloadBadgePNG}
+                  disabled={loading || isDownloadingBadge}
+                  className="col-span-2 px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md disabled:opacity-50"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>{isDownloadingBadge ? 'Rendering High-Res Badge...' : 'Export ID Badge as PNG File'}</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={handleDownloadQR}
-              disabled={loading}
-              className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5 text-emerald-400" />
-              Download QR Only
-            </button>
-            <button
-              type="button"
-              onClick={handleDownloadSVG}
-              disabled={loading}
-              className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5 text-teal-400" />
-              Download QR SVG
-            </button>
-            <button
-              type="button"
-              onClick={handlePrintBadge}
-              className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5 text-blue-400" />
-              Print Badge
-            </button>
-            <button
-              type="button"
-              onClick={handleCopyPayload}
-              className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-amber-400" />}
-              {copied ? 'Copied!' : 'Copy Code'}
-            </button>
-          </div>
+                <button
+                  type="button"
+                  onClick={handleDownloadQR}
+                  disabled={loading}
+                  className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-emerald-400" />
+                  Download QR Only
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadSVG}
+                  disabled={loading}
+                  className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-teal-400" />
+                  Download QR SVG
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintBadge}
+                  className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5 text-blue-400" />
+                  Print Badge
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyPayload}
+                  className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-amber-400" />}
+                  {copied ? 'Copied!' : 'Copy Code'}
+                </button>
+              </div>
 
-          {/* Direct Simulation button */}
-          {onSimulateScan && (
-            <button
-              type="button"
-              onClick={() => {
-                onSimulateScan(scholar.qrPayload);
-                onClose();
-              }}
-              className={`mt-3 w-full py-2.5 px-4 rounded-xl text-xs font-mono font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                scholar.archived
-                  ? 'bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/30'
-                  : 'bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30'
-              }`}
-            >
-              {scholar.archived ? (
-                <>
-                  <AlertTriangle className="w-4 h-4 text-amber-400" />
-                  Test Scan Inactive QR (Will Reject - Account Archived)
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-4 h-4" />
-                  Simulate Instant Scan with this QR
-                </>
+              {/* Direct Simulation button */}
+              {onSimulateScan && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSimulateScan(scholar.qrPayload);
+                    onClose();
+                  }}
+                  className={`mt-3 w-full py-2.5 px-4 rounded-xl text-xs font-mono font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                    scholar.archived
+                      ? 'bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/30'
+                      : 'bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30'
+                  }`}
+                >
+                  {scholar.archived ? (
+                    <>
+                      <AlertTriangle className="w-4 h-4 text-amber-400" />
+                      Test Scan Inactive QR (Will Reject - Account Archived)
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4" />
+                      Simulate Instant Scan with this QR
+                    </>
+                  )}
+                </button>
               )}
-            </button>
+            </>
           )}
         </div>
       </div>

@@ -11,6 +11,7 @@ import { AttendanceFilter, AttendanceLog, DailyScholarDutyTotal, DutyAction, Exp
 import { rosterService } from './rosterService';
 import { compareSemesters, settingsService } from './settingsService';
 import { syncService } from './syncService';
+import { adminAuthService } from './adminAuthService';
 
 const COLLECTION_NAME = 'attendance_logs';
 const LOCAL_STORAGE_KEY = 'osc_duty_attendance_logs_cache_v2';
@@ -491,7 +492,7 @@ class AttendanceService {
     }
 
     // Clean up redundant duplicate Firestore documents in the background
-    if (redundantCloudIds.length > 0) {
+    if (redundantCloudIds.length > 0 && !adminAuthService.isViewOnly()) {
       setTimeout(() => {
         redundantCloudIds.forEach(async (id) => {
           if (this.pendingMutations.has(id)) return;
@@ -944,6 +945,9 @@ class AttendanceService {
     semester?: string;
     notes?: string;
   }): Promise<AttendanceLog> {
+    if (adminAuthService.isViewOnly()) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     const scholar = rosterService.getScholarById(entry.scholarId);
     if (!scholar) throw new Error('Scholar not found');
 
@@ -1086,6 +1090,9 @@ class AttendanceService {
     semester?: string;
     notes?: string;
   }): Promise<{ inLog: AttendanceLog; outLog: AttendanceLog }> {
+    if (adminAuthService.isViewOnly()) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     const scholar = rosterService.getScholarById(entry.scholarId);
     if (!scholar) throw new Error('Scholar not found in active roster.');
 
@@ -1192,6 +1199,9 @@ class AttendanceService {
   }
 
   public async deleteLog(id: string): Promise<void> {
+    if (adminAuthService.isViewOnly()) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     this.pendingMutations.set(id, {
       type: 'delete',
       expiresAt: Date.now() + 10_000,
@@ -1212,6 +1222,9 @@ class AttendanceService {
    * Updates an existing attendance record and recalculates duration automatically
    */
   public async updateLog(id: string, updates: Partial<AttendanceLog>): Promise<AttendanceLog> {
+    if (adminAuthService.isViewOnly()) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     const idx = this.logs.findIndex((l) => l.id === id);
     if (idx === -1) throw new Error('Attendance log not found');
 
@@ -1276,6 +1289,9 @@ class AttendanceService {
     batchTitle?: string;
     completedSemester?: string;
   }): Promise<{ archivedCount: number; batchId: string }> {
+    if (adminAuthService.isViewOnly()) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     const batchId = `ARCHIVE_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const nowIso = new Date().toISOString();
     const reason = options.reason || 'Term/Semester Rollover - Restart on New Duty Hours';
@@ -1342,6 +1358,9 @@ class AttendanceService {
   public async resetDutyHours(options: {
     scholarId?: string; // If provided, deletes only this scholar's logs; otherwise deletes all logs
   }): Promise<{ deletedCount: number }> {
+    if (adminAuthService.isViewOnly()) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     let deletedCount = 0;
     const idsToDelete: string[] = [];
 
@@ -1390,6 +1409,9 @@ class AttendanceService {
     scholarId?: string;
     batchId?: string;
   }): Promise<{ restoredCount: number }> {
+    if (adminAuthService.isViewOnly()) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     let count = 0;
     const targetIds: string[] = [];
 
@@ -1900,6 +1922,7 @@ class AttendanceService {
     filenamePrefix = 'OSC_Duty_Attendance_Logs',
     exportMeta?: ExportMetadata
   ) {
+    if (adminAuthService.isViewOnly()) return;
     let csvContent = this.exportToCSV(logsToExport);
     if (exportMeta) {
       const esc = (v: string) => `"${(v || '').replace(/"/g, '""')}"`;
@@ -2236,6 +2259,7 @@ class AttendanceService {
     systemGoalHours = 50,
     exportMeta?: ExportMetadata
   ) {
+    if (adminAuthService.isViewOnly()) return;
     const headers = [
       'Scholar ID',
       'Student ID Number',

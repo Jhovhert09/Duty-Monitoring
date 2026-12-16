@@ -32,12 +32,14 @@ import {
 } from '../services/updatesService';
 import { SystemRelease, SystemUpdateItem, UpdateCategory } from '../types';
 import { UpdateFormModal } from './UpdateFormModal';
+import { adminAuthService } from '../services/adminAuthService';
 
 interface SystemUpdatesViewProps {
   onNavigateToTab?: (tab: 'logs' | 'scholars' | 'reports' | 'analytics' | 'adminlogs' | 'updates') => void;
 }
 
 export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigateToTab }) => {
+  const isViewOnly = adminAuthService.isViewOnly();
   const [releases, setReleases] = useState<SystemRelease[]>(() => updatesService.getReleases());
   const [allItems, setAllItems] = useState<SystemUpdateItem[]>(() => updatesService.getItems());
   const [lastSyncedAt, setLastSyncedAt] = useState<string>(() => updatesService.getLastSyncedAt());
@@ -63,6 +65,7 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
   }, []);
 
   const handleDelete = async (id: string, title: string) => {
+    if (isViewOnly) return;
     try {
       await updatesService.deleteItem(id);
       setConfirmDeleteId(null);
@@ -188,17 +191,19 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
 
           {/* Quick Version Badge Card & Add Update Button */}
           <div className="flex items-center gap-3 flex-wrap">
-            <button
-              type="button"
-              onClick={() => {
-                setItemToEdit(null);
-                setShowFormModal(true);
-              }}
-              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-xs font-semibold flex items-center gap-2 shadow-lg transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add System Update</span>
-            </button>
+            {!isViewOnly && (
+              <button
+                type="button"
+                onClick={() => {
+                  setItemToEdit(null);
+                  setShowFormModal(true);
+                }}
+                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-xs font-semibold flex items-center gap-2 shadow-lg transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add System Update</span>
+              </button>
+            )}
 
             <RunningNeonCard
               variant="fuchsia"
@@ -418,46 +423,50 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
 
                       {/* Action buttons (Edit, Delete, Expand) */}
                       <div className="flex items-center gap-1.5 self-start shrink-0">
-                        {/* Edit button */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setItemToEdit(item);
-                            setShowFormModal(true);
-                          }}
-                          title="Edit this update entry"
-                          className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white transition-colors cursor-pointer"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
+                        {!isViewOnly && (
+                          <>
+                            {/* Edit button */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setItemToEdit(item);
+                                setShowFormModal(true);
+                              }}
+                              title="Edit this update entry"
+                              className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white transition-colors cursor-pointer"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
 
-                        {/* Delete button */}
-                        {confirmDeleteId === item.id ? (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(item.id, item.title)}
-                              className="px-2 py-1 rounded bg-red-600 hover:bg-red-500 text-white font-mono text-[10px] font-bold cursor-pointer"
-                            >
-                              Confirm
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="px-2 py-1 rounded bg-neutral-800 text-neutral-400 hover:text-white font-mono text-[10px] cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(item.id)}
-                            title="Delete this update record"
-                            className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-red-400 transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                            {/* Delete button */}
+                            {confirmDeleteId === item.id ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDelete(item.id, item.title)}
+                                  className="px-2 py-1 rounded bg-red-600 hover:bg-red-500 text-white font-mono text-[10px] font-bold cursor-pointer"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="px-2 py-1 rounded bg-neutral-800 text-neutral-400 hover:text-white font-mono text-[10px] cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(item.id)}
+                                title="Delete this update record"
+                                className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-red-400 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </>
                         )}
 
                         {/* Expand / Details Toggle */}
@@ -517,7 +526,7 @@ export const SystemUpdatesView: React.FC<SystemUpdatesViewProps> = ({ onNavigate
       </div>
 
       {/* Add / Edit Update Modal */}
-      {showFormModal && (
+      {!isViewOnly && showFormModal && (
         <UpdateFormModal
           itemToEdit={itemToEdit}
           onClose={() => {

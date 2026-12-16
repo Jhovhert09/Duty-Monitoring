@@ -41,7 +41,7 @@ service cloud.firestore {
       && data.id == accountId
       && data.username is string && data.username.size() >= 3 && data.username.size() <= 64
       && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 128
-      && data.role in ['Co-Admin', 'Duty Officer', 'Staff Monitor']
+      && data.role in ['Co-Admin', 'Duty Officer', 'Staff Monitor', 'View Only']
       && data.passwordHash is string && data.passwordHash.size() >= 8 && data.passwordHash.size() <= 256
       && data.salt is string && data.salt.size() >= 8 && data.salt.size() <= 64
       && data.active is bool

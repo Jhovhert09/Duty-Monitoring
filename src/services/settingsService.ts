@@ -7,6 +7,7 @@ import {
   SystemOrganizationConfig,
   SystemSignatories,
 } from '../types';
+import { adminAuthService } from './adminAuthService';
 import { syncService } from './syncService';
 
 const COLLECTION_NAME = 'system_settings';
@@ -330,10 +331,10 @@ class SettingsService {
         this.settings = normalized;
         this.saveToCache(this.settings);
         this.notify();
-        if (migrated) {
+        if (migrated && !adminAuthService.isViewOnly()) {
           this.saveSettingsToFirestore(this.settings).catch(() => {});
         }
-      } else {
+      } else if (!adminAuthService.isViewOnly()) {
         await this.saveSettingsToFirestore(DEFAULT_DUTY_SETTINGS).catch(() => {});
       }
     } catch (err) {
@@ -455,6 +456,9 @@ class SettingsService {
   }
 
   public async updateSettings(updates: Partial<DutyGoalSettings>, updatedBy = 'Admin'): Promise<DutyGoalSettings> {
+    if (adminAuthService.isViewOnly()) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     const updated: DutyGoalSettings = {
       ...this.settings,
       ...updates,

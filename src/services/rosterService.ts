@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 import { cleanObjectForFirestore, db, isQuotaExceededError } from '../firebase';
 import { Scholar } from '../types';
+import { adminAuthService } from './adminAuthService';
 import { syncService } from './syncService';
 
 const COLLECTION_NAME = 'scholars';
@@ -396,6 +397,9 @@ class RosterService {
   }
 
   public async addScholar(data: Omit<Scholar, 'id' | 'qrPayload' | 'createdAt'>): Promise<Scholar> {
+    if (adminAuthService.isViewOnly()) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     const nextNum = Date.now().toString().slice(-4);
     const newId = `SCH-${nextNum}`;
     const affiliationType = data.affiliationType || 'Scholar';
@@ -441,6 +445,9 @@ class RosterService {
   }
 
   public async updateScholar(id: string, updates: Partial<Omit<Scholar, 'id' | 'createdAt'>>): Promise<void> {
+    if (adminAuthService.isViewOnly()) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     const existing = this.getScholarById(id);
     if (!existing) throw new Error('Scholar not found');
 
@@ -543,6 +550,9 @@ class RosterService {
   }
 
   public async updateAllScholarsSemester(dutySemester: string): Promise<number> {
+    if (adminAuthService.isViewOnly()) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     const trimmed = dutySemester.trim();
     if (!trimmed) throw new Error('Semester cannot be empty');
     const nowIso = new Date().toISOString();
@@ -582,6 +592,9 @@ class RosterService {
   }
 
   public async deleteScholar(id: string): Promise<void> {
+    if (adminAuthService.isViewOnly()) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     const mappedDocId = this.docIdByScholarId.get(id);
     this.pendingMutations.set(id, {
       type: 'delete',

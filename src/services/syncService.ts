@@ -207,6 +207,14 @@ class SyncService {
   }
 
   public async sendTestPing(): Promise<SyncPing> {
+    if (
+      typeof window !== 'undefined' &&
+      sessionStorage.getItem('osc_admin_auth') === 'true' &&
+      sessionStorage.getItem('osc_admin_account_type') === 'access' &&
+      sessionStorage.getItem('osc_admin_role') === 'View Only'
+    ) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     const ping: SyncPing = {
       id: `PING-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
       senderDeviceId: this.currentDeviceId,

@@ -37,12 +37,15 @@ import {
 interface SystemSettingsModalProps {
   onClose: () => void;
   onSaved?: () => void;
+  readOnly?: boolean;
 }
 
 export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
   onClose,
   onSaved,
+  readOnly,
 }) => {
+  const isReadOnly = Boolean(readOnly) || adminAuthService.isViewOnly();
   const currentSettings = settingsService.getSettings();
 
   // Active section tab inside settings modal
@@ -177,6 +180,7 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
   };
 
   const handleSaveAll = async () => {
+    if (isReadOnly) return;
     setIsSaving(true);
     setError(null);
     try {
@@ -254,6 +258,7 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
   };
 
   const handleResetDefaults = () => {
+    if (isReadOnly) return;
     if (
       window.confirm(
         'Reset all settings to default values? Any custom signatories and programs will be restored to defaults.'
@@ -409,9 +414,18 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
             </div>
           )}
 
+          {isReadOnly && (
+            <div className="p-3.5 rounded-xl bg-purple-950/40 border border-purple-500/40 text-purple-200 flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-purple-400 shrink-0" />
+              <span>
+                <strong>View Only Mode:</strong> Viewing live system policies, signatories, lunch schedule, programs, branding, and access summary in read-only mode.
+              </span>
+            </div>
+          )}
+
           {/* 1. DUTY GOALS & SEMESTER SECTION */}
           {activeSection === 'goals' && (
-            <div className="space-y-4">
+            <fieldset disabled={isReadOnly} className="space-y-4 disabled:opacity-90">
               <div className="p-3 rounded-2xl bg-neutral-950/60 border border-neutral-800 text-neutral-300">
                 <span className="font-bold text-neutral-100 flex items-center gap-1.5">
                   <Target className="w-4 h-4 text-emerald-400" />
@@ -431,8 +445,9 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
                   onChange={setSemesterTitle}
                   availableSemesters={settingsService.getSemesters()}
                   accent="emerald"
-                  showNextButton
-                  showQuickPresets
+                  showNextButton={!isReadOnly}
+                  showQuickPresets={!isReadOnly}
+                  disabled={isReadOnly}
                   helperText="Manually configure the default Academic Year and Term used for new student registrations and duty logs."
                 />
               </div>
@@ -518,12 +533,12 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
                   <p className="text-[10px] text-neutral-500">Requirement for dual-classification roles.</p>
                 </div>
               </div>
-            </div>
+            </fieldset>
           )}
 
           {/* 2. CLEARANCE SIGNATORIES SECTION */}
           {activeSection === 'signatories' && (
-            <div className="space-y-4">
+            <fieldset disabled={isReadOnly} className="space-y-4 disabled:opacity-90">
               <div className="p-3 rounded-2xl bg-neutral-950/60 border border-neutral-800 text-neutral-300">
                 <span className="font-bold text-neutral-100 flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-emerald-400" />
@@ -614,12 +629,12 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
                   />
                 </div>
               </div>
-            </div>
+            </fieldset>
           )}
 
           {/* 3. LUNCH BREAK POLICY SECTION */}
           {activeSection === 'lunch' && (
-            <div className="space-y-4">
+            <fieldset disabled={isReadOnly} className="space-y-4 disabled:opacity-90">
               <div className="p-3 rounded-2xl bg-neutral-950/60 border border-neutral-800 text-neutral-300">
                 <span className="font-bold text-neutral-100 flex items-center gap-1.5">
                   <Clock className="w-4 h-4 text-emerald-400" />
@@ -698,7 +713,7 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
                   </div>
                 </div>
               )}
-            </div>
+            </fieldset>
           )}
 
           {/* 4. DYNAMIC PROGRAMS & SHIFTS CATALOG */}
@@ -715,24 +730,26 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
               </div>
 
               {/* Add program input */}
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={newProgram}
-                  onChange={(e) => setNewProgram(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddProgram())}
-                  placeholder="e.g. BS Electrical Engineering, BS Biology..."
-                  className="flex-1 bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-neutral-100 focus:outline-none focus:border-emerald-500"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddProgram}
-                  className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Add Program</span>
-                </button>
-              </div>
+              {!isReadOnly && (
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newProgram}
+                    onChange={(e) => setNewProgram(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddProgram())}
+                    placeholder="e.g. BS Electrical Engineering, BS Biology..."
+                    className="flex-1 bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-neutral-100 focus:outline-none focus:border-emerald-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddProgram}
+                    className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add Program</span>
+                  </button>
+                </div>
+              )}
 
               {/* Programs Tag cloud */}
               <div className="flex flex-wrap gap-2 p-3 bg-neutral-950/40 border border-neutral-800 rounded-2xl max-h-40 overflow-y-auto">
@@ -742,13 +759,15 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
                     className="px-2.5 py-1 rounded-xl bg-neutral-900 border border-neutral-800 text-neutral-200 text-[11px] flex items-center gap-1.5"
                   >
                     <span>{prog}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveProgram(prog)}
-                      className="text-neutral-500 hover:text-red-400 cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveProgram(prog)}
+                        className="text-neutral-500 hover:text-red-400 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
                   </span>
                 ))}
               </div>
@@ -761,24 +780,26 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={newShift}
-                  onChange={(e) => setNewShift(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddShift())}
-                  placeholder="e.g. Weekend Shift (09:00 - 13:00)..."
-                  className="flex-1 bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-neutral-100 focus:outline-none focus:border-emerald-500"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddShift}
-                  className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Add Shift</span>
-                </button>
-              </div>
+              {!isReadOnly && (
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newShift}
+                    onChange={(e) => setNewShift(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddShift())}
+                    placeholder="e.g. Weekend Shift (09:00 - 13:00)..."
+                    className="flex-1 bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-neutral-100 focus:outline-none focus:border-emerald-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddShift}
+                    className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add Shift</span>
+                  </button>
+                </div>
+              )}
 
               <div className="flex flex-wrap gap-2 p-3 bg-neutral-950/40 border border-neutral-800 rounded-2xl">
                 {shifts.map((sh) => (
@@ -787,13 +808,15 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
                     className="px-2.5 py-1 rounded-xl bg-neutral-900 border border-neutral-800 text-neutral-200 text-[11px] flex items-center gap-1.5"
                   >
                     <span>{sh}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveShift(sh)}
-                      className="text-neutral-500 hover:text-red-400 cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveShift(sh)}
+                        className="text-neutral-500 hover:text-red-400 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
                   </span>
                 ))}
               </div>
@@ -806,24 +829,26 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={newUnit}
-                  onChange={(e) => setNewUnit(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddUnit())}
-                  placeholder="e.g. Graphic Design Hub, Archives..."
-                  className="flex-1 bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-neutral-100 focus:outline-none focus:border-emerald-500"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddUnit}
-                  className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Add Unit</span>
-                </button>
-              </div>
+              {!isReadOnly && (
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newUnit}
+                    onChange={(e) => setNewUnit(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddUnit())}
+                    placeholder="e.g. Graphic Design Hub, Archives..."
+                    className="flex-1 bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-neutral-100 focus:outline-none focus:border-emerald-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddUnit}
+                    className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add Unit</span>
+                  </button>
+                </div>
+              )}
 
               <div className="flex flex-wrap gap-2 p-3 bg-neutral-950/40 border border-neutral-800 rounded-2xl">
                 {units.map((u) => (
@@ -832,13 +857,15 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
                     className="px-2.5 py-1 rounded-xl bg-neutral-900 border border-neutral-800 text-neutral-200 text-[11px] flex items-center gap-1.5"
                   >
                     <span>{u}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveUnit(u)}
-                      className="text-neutral-500 hover:text-red-400 cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveUnit(u)}
+                        className="text-neutral-500 hover:text-red-400 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
                   </span>
                 ))}
               </div>
@@ -847,7 +874,7 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
 
           {/* 5. OFFICE BRANDING SECTION */}
           {activeSection === 'branding' && (
-            <div className="space-y-4">
+            <fieldset disabled={isReadOnly} className="space-y-4 disabled:opacity-90">
               <div className="p-3 rounded-2xl bg-neutral-950/60 border border-neutral-800 text-neutral-300">
                 <span className="font-bold text-neutral-100 flex items-center gap-1.5">
                   <Building className="w-4 h-4 text-emerald-400" />
@@ -911,7 +938,7 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
                   />
                 </div>
               </div>
-            </div>
+            </fieldset>
           )}
 
           {/* Tab 6: Security & Credentials */}
@@ -994,7 +1021,13 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
                   className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs font-mono flex items-center gap-2 transition-all cursor-pointer shadow-lg whitespace-nowrap"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
-                  <span>{adminAuthService.isMasterAdmin() ? 'Manage Access Accounts' : 'My Access Password'}</span>
+                  <span>
+                    {adminAuthService.isMasterAdmin()
+                      ? 'Manage Access Accounts'
+                      : isReadOnly
+                      ? 'View Access Status'
+                      : 'My Access Password'}
+                  </span>
                 </button>
               </div>
 
@@ -1026,14 +1059,18 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
 
         {/* Modal Footer */}
         <div className="p-4 border-t border-neutral-800 bg-neutral-950/70 flex flex-wrap items-center justify-between gap-3 text-xs font-mono shrink-0">
-          <button
-            type="button"
-            onClick={handleResetDefaults}
-            className="px-3.5 py-1.5 rounded-xl text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 transition-colors cursor-pointer flex items-center gap-1.5"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Restore Defaults</span>
-          </button>
+          {!isReadOnly ? (
+            <button
+              type="button"
+              onClick={handleResetDefaults}
+              className="px-3.5 py-1.5 rounded-xl text-neutral-400 hover:text-amber-400 hover:bg-neutral-800 transition-colors cursor-pointer flex items-center gap-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Restore Defaults</span>
+            </button>
+          ) : (
+            <span className="text-purple-300 text-[11px]">Read-Only Inspection</span>
+          )}
 
           <div className="flex items-center gap-3">
             <button
@@ -1042,17 +1079,19 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({
               disabled={isSaving}
               className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white transition-colors cursor-pointer"
             >
-              Cancel
+              {isReadOnly ? 'Close' : 'Cancel'}
             </button>
-            <button
-              type="button"
-              onClick={handleSaveAll}
-              disabled={isSaving}
-              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-2 transition-colors cursor-pointer shadow-lg disabled:opacity-50"
-            >
-              <Check className="w-4 h-4" />
-              <span>{isSaving ? 'Syncing to Cloud...' : 'Save & Sync Live'}</span>
-            </button>
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={handleSaveAll}
+                disabled={isSaving}
+                className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-2 transition-colors cursor-pointer shadow-lg disabled:opacity-50"
+              >
+                <Check className="w-4 h-4" />
+                <span>{isSaving ? 'Syncing to Cloud...' : 'Save & Sync Live'}</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

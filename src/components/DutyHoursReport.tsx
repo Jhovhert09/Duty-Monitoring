@@ -64,7 +64,12 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
   privacyShield = false,
   restrictedExportOnly = false,
 }) => {
-  const isRestricted = restrictedExportOnly || !adminAuthService.isMasterAdmin();
+  const isMaster = adminAuthService.isMasterAdmin();
+  const isViewOnly = adminAuthService.isViewOnly();
+  const isScopedDelegated = Boolean(restrictedExportOnly) || (!isMaster && !isViewOnly);
+  const canViewFullAnalytics = !isScopedDelegated;
+  const canExport = !isViewOnly;
+  const canManagePolicies = isMaster && !isViewOnly;
   const [viewMode, setViewMode] = useState<'table' | 'graphs'>('table');
   const [period, setPeriod] = useState<'all' | 'this-month' | 'this-week' | 'today' | 'custom'>('this-month');
   const [customStart, setCustomStart] = useState('');
@@ -111,9 +116,9 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
     return () => unsub();
   }, []);
 
-  // Subscribe to all-time exported shifts count (Master Admin only)
+  // Subscribe to all-time exported shifts count (Master Admin & View Only)
   useEffect(() => {
-    if (isRestricted) {
+    if (!canViewFullAnalytics) {
       setTotalExportedShifts(0);
       return;
     }
@@ -121,11 +126,11 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
       setTotalExportedShifts(exportStatsService.computeSummary(records).totalExportedDtrs);
     });
     return () => unsub();
-  }, [isRestricted]);
+  }, [canViewFullAnalytics]);
 
-  // Enforce scoped export-only mode for delegated access credentials
+  // Enforce scoped export-only mode for delegated access credentials and read-only guard for View Only
   useEffect(() => {
-    if (isRestricted) {
+    if (isScopedDelegated) {
       setViewMode('table');
       setShowGoalModal(false);
       setShowArchiveResetModal(false);
@@ -134,8 +139,11 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
       setShowExportedShiftsModal(false);
       setIncludeArchivedHours(false);
       setIncludeHidden(false);
+    } else if (isViewOnly) {
+      setShowArchiveResetModal(false);
+      setShowDTRTemplateModal(false);
     }
-  }, [isRestricted]);
+  }, [isScopedDelegated, isViewOnly]);
 
   // Compute duty hours summaries from attendanceService
   const allSummaries = attendanceService.getDutyHoursSummary(
@@ -227,7 +235,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
   };
 
   const handleConfirmPendingExport = async (exportMeta: ExportMetadata) => {
-    if (!pendingExport) return;
+    if (!pendingExport || !canExport) return;
     const action = pendingExport;
     const scopeDescription = getReportScopeLabel();
 
@@ -381,6 +389,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
   };
 
   const handleExportPDF = () => {
+    if (!canExport) return;
     setPendingExport({
       type: 'summary-pdf',
       label: `Official Duty Hours Summary Report (PDF • ${filteredSummaries.length} profiles)`,
@@ -388,7 +397,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
   };
 
   const handleExportAllShiftBreakdowns = () => {
-    if (filteredSummaries.length === 0) return;
+    if (!canExport || filteredSummaries.length === 0) return;
     setPendingExport({
       type: 'all-dtr-zip',
       label: `All Scholar DTRs Bundle (ZIP • ${filteredSummaries.length} PDF files)`,
@@ -396,6 +405,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
   };
 
   const handleExportCSV = () => {
+    if (!canExport) return;
     setPendingExport({
       type: 'summary-csv',
       label: `Duty Hours Report Spreadsheet (CSV • ${filteredSummaries.length} profiles)`,
@@ -403,6 +413,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
   };
 
   const handlePrint = () => {
+    if (!canExport) return;
     window.print();
   };
 
@@ -415,19 +426,21 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
         <div className="min-w-0">
           <h2 className="text-base font-bold text-neutral-100 font-mono uppercase tracking-wide flex items-center gap-2">
             <Clock className="w-4 h-4 text-emerald-400" />
-            {isRestricted
+            {isScopedDelegated
               ? 'Export Total Duty Hours Report'
               : 'Duty Hours Summary & Clearance Report'}
           </h2>
           <p className="text-xs text-neutral-400 font-mono">
-            {isRestricted
+            {isScopedDelegated
               ? 'Total accrued duty hours per scholar with official PDF, ZIP, and CSV exports'
+              : isViewOnly
+              ? 'View-only inspection of accrued duty hours, shift histories, and clearance metrics (exports disabled)'
               : 'Accrued duty hours and completed shift statistics per scholar profile'}
           </p>
         </div>
 
         <div className="flex items-center gap-2 print:hidden flex-wrap">
-          {!isRestricted && (
+          {canViewFullAnalytics && (
             <>
               {/* View Mode Toggle: Table View vs Graph Analytics */}
               <div className="flex items-center p-1 rounded-xl bg-neutral-950 border border-neutral-800 text-xs font-mono shrink-0">
@@ -458,30 +471,34 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
               </div>
 
               {/* Admin can adjust / set Duty Goal button */}
-              <button
-                type="button"
-                onClick={() => setShowGoalModal(true)}
-                className="px-3.5 py-2 rounded-xl bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-500/30 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
-              >
-                <Target className="w-3.5 h-3.5 text-blue-400" />
-                Adjust Duty Goal ({targetGoalHours}h)
-              </button>
+              {canManagePolicies && (
+                <button
+                  type="button"
+                  onClick={() => setShowGoalModal(true)}
+                  className="px-3.5 py-2 rounded-xl bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-500/30 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
+                >
+                  <Target className="w-3.5 h-3.5 text-blue-400" />
+                  Adjust Duty Goal ({targetGoalHours}h)
+                </button>
+              )}
 
               {/* Admin: Archive or Reset Duty Hours to Restart New Hours Cycle */}
-              <button
-                type="button"
-                onClick={() => {
-                  setTargetScholarForReset(null);
-                  setShowArchiveResetModal(true);
-                }}
-                className="px-3.5 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
-                title="Archive or reset existing duty hours to start a fresh duty hours cycle for all scholars or an individual student"
-              >
-                <Archive className="w-3.5 h-3.5 text-amber-400" />
-                <span>Archive / Reset Duty Hours</span>
-              </button>
+              {canManagePolicies && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTargetScholarForReset(null);
+                    setShowArchiveResetModal(true);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
+                  title="Archive or reset existing duty hours to start a fresh duty hours cycle for all scholars or an individual student"
+                >
+                  <Archive className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Archive / Reset Duty Hours</span>
+                </button>
+              )}
 
-              {/* Admin: View All Archived Hours Per Person (Start Date, Last Date, Shift History) */}
+              {/* View All Archived Hours Per Person (Start Date, Last Date, Shift History) */}
               <button
                 type="button"
                 onClick={() => setShowArchivedRepositoryModal(true)}
@@ -492,12 +509,12 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                 <span>View Archived Hours</span>
               </button>
 
-              {/* Superadmin Only: View All-Time Total Exported DTRs From Start */}
+              {/* View All-Time Total Exported DTRs From Start */}
               <button
                 type="button"
                 onClick={() => setShowExportedShiftsModal(true)}
                 className="px-3.5 py-2 rounded-xl bg-purple-600/20 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
-                title="Superadmin Only: View cumulative total of exported DTRs from the start and full DTR export ledger"
+                title="View cumulative total of exported DTRs from the start and full DTR export ledger"
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-purple-400" />
                 <span>Total Exported DTR:</span>
@@ -509,17 +526,19 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           )}
 
           {/* Primary Action: Export Organized PDF Report */}
-          <button
-            type="button"
-            onClick={handleExportPDF}
-            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-lg shadow-emerald-950/50 whitespace-nowrap shrink-0"
-            title="Download clean, structured PDF report with KPI summary, clearance stats & signature blocks"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            Export Official Report (PDF)
-          </button>
+          {canExport && (
+            <button
+              type="button"
+              onClick={handleExportPDF}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-lg shadow-emerald-950/50 whitespace-nowrap shrink-0"
+              title="Download clean, structured PDF report with KPI summary, clearance stats & signature blocks"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              Export Official Report (PDF)
+            </button>
+          )}
 
-          {!isRestricted && (
+          {canManagePolicies && (
             <button
               type="button"
               onClick={() => setShowDTRTemplateModal(true)}
@@ -532,56 +551,63 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
           )}
 
           {/* 1-Click Export All Shift Breakdowns as Individual per-name PDFs in ZIP */}
-          <button
-            type="button"
-            onClick={handleExportAllShiftBreakdowns}
-            disabled={filteredSummaries.length === 0 || isExportingAllBreakdowns}
-            className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-lg shadow-teal-950/50 disabled:opacity-50 whitespace-nowrap shrink-0"
-            title="Export all individual shift breakdown reports in one click (ZIP file containing per-name PDF files)"
-          >
-            {isExportingAllBreakdowns ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>
-                  Packaging {breakdownProgress?.current || 0}/{breakdownProgress?.total || filteredSummaries.length}...
-                </span>
-              </>
-            ) : (
-              <>
-                <FolderArchive className="w-3.5 h-3.5" />
-                <span>Export All Shift Breakdowns (ZIP)</span>
-              </>
-            )}
-          </button>
+          {canExport && (
+            <button
+              type="button"
+              onClick={handleExportAllShiftBreakdowns}
+              disabled={filteredSummaries.length === 0 || isExportingAllBreakdowns}
+              className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-lg shadow-teal-950/50 disabled:opacity-50 whitespace-nowrap shrink-0"
+              title="Export all individual shift breakdown reports in one click (ZIP file containing per-name PDF files)"
+            >
+              {isExportingAllBreakdowns ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>
+                    Packaging {breakdownProgress?.current || 0}/{breakdownProgress?.total || filteredSummaries.length}...
+                  </span>
+                </>
+              ) : (
+                <>
+                  <FolderArchive className="w-3.5 h-3.5" />
+                  <span>Export All Shift Breakdowns (ZIP)</span>
+                </>
+              )}
+            </button>
+          )}
 
-          {/* Secondary: CSV export */}
-          <button
-            type="button"
-            onClick={handleExportCSV}
-            className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0"
-            title="Download spreadsheet CSV"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-neutral-400" />
-            CSV
-          </button>
+          {/* Secondary: CSV export & Print */}
+          {canExport && (
+            <>
+              <button
+                type="button"
+                onClick={handleExportCSV}
+                className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                title="Download spreadsheet CSV"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-neutral-400" />
+                CSV
+              </button>
 
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            title="Print sheet directly via browser dialog"
-          >
-            <Printer className="w-3.5 h-3.5 text-neutral-400" />
-            Print
-          </button>
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                title="Print sheet directly via browser dialog"
+              >
+                <Printer className="w-3.5 h-3.5 text-neutral-400" />
+                Print
+              </button>
+            </>
+          )}
         </div>
       </div>
 
-      {!isRestricted && viewMode === 'graphs' ? (
+      {canViewFullAnalytics && viewMode === 'graphs' ? (
         <VisualAnalyticsReport
           scholars={displayScholars}
           logs={logs}
           privacyShield={privacyShield}
+          readOnly={isViewOnly}
         />
       ) : (
         <>
@@ -644,7 +670,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                   <Award className="w-3.5 h-3.5 text-purple-400" />
                   Met Duty Goal ({targetGoalHours}h)
                 </span>
-                {!isRestricted && (
+                {canManagePolicies && (
                   <button
                     type="button"
                     onClick={() => setShowGoalModal(true)}
@@ -764,7 +790,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
             <Target className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span>Goal:</span>
             <span className="font-bold font-mono text-emerald-400">{targetGoalHours}h</span>
-            {!isRestricted && (
+            {canManagePolicies && (
               <button
                 type="button"
                 onClick={() => setShowGoalModal(true)}
@@ -821,7 +847,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
             </select>
           </div>
 
-          {!isRestricted && (
+          {canViewFullAnalytics && (
             <>
               {/* Toggle between Active-only duty hours and Archived duty hours */}
               <button
@@ -941,20 +967,22 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                 <th className="py-3.5 px-4 text-right print:hidden">
                   <div className="flex items-center justify-end gap-2">
                     <span>Shift Breakdown</span>
-                    <button
-                      type="button"
-                      onClick={handleExportAllShiftBreakdowns}
-                      disabled={filteredSummaries.length === 0 || isExportingAllBreakdowns}
-                      className="px-2 py-1 rounded-lg bg-teal-600/30 hover:bg-teal-600 text-teal-300 hover:text-white border border-teal-500/40 text-[10px] font-mono font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                      title="Export all individual shift breakdown reports in one click (ZIP file containing per-name PDF files)"
-                    >
-                      {isExportingAllBreakdowns ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <FolderArchive className="w-3 h-3" />
-                      )}
-                      <span>Export All</span>
-                    </button>
+                    {canExport && (
+                      <button
+                        type="button"
+                        onClick={handleExportAllShiftBreakdowns}
+                        disabled={filteredSummaries.length === 0 || isExportingAllBreakdowns}
+                        className="px-2 py-1 rounded-lg bg-teal-600/30 hover:bg-teal-600 text-teal-300 hover:text-white border border-teal-500/40 text-[10px] font-mono font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                        title="Export all individual shift breakdown reports in one click (ZIP file containing per-name PDF files)"
+                      >
+                        {isExportingAllBreakdowns ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <FolderArchive className="w-3 h-3" />
+                        )}
+                        <span>Export All</span>
+                      </button>
+                    )}
                   </div>
                 </th>
               </tr>
@@ -1082,7 +1110,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                             <span className={metGoal ? 'text-emerald-400 font-bold' : 'text-neutral-400'}>
                               {percentOfGoal}% {metGoal ? '✓ Cleared' : ''}
                             </span>
-                            {isRestricted ? (
+                            {!canManagePolicies ? (
                               <span className="text-neutral-400">Goal: {scholarGoal}h</span>
                             ) : (
                               <button
@@ -1123,25 +1151,27 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                       {/* Shift Breakdown Action & Transcript PDF Download */}
                       <td className="py-3 px-4 text-right whitespace-nowrap print:hidden">
                         <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setPendingExport({
-                                type: 'scholar-dtr-pdf',
-                                summary,
-                                label: `Student DTR (PDF) — ${summary.name} (${summary.studentId})`,
-                              });
-                            }}
-                            title="Download Official Scholar Daily Time Record (DTR PDF)"
-                            className="p-1.5 rounded-lg bg-neutral-800 hover:bg-emerald-950/60 text-neutral-400 hover:text-emerald-300 border border-neutral-700/80 hover:border-emerald-500/40 transition-colors cursor-pointer flex items-center gap-1 text-[11px] font-mono"
-                          >
-                            <FileText className="w-3.5 h-3.5 text-emerald-400" />
-                            <span className="hidden lg:inline text-[10px]">PDF</span>
-                          </button>
+                          {canExport && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPendingExport({
+                                  type: 'scholar-dtr-pdf',
+                                  summary,
+                                  label: `Student DTR (PDF) — ${summary.name} (${summary.studentId})`,
+                                });
+                              }}
+                              title="Download Official Scholar Daily Time Record (DTR PDF)"
+                              className="p-1.5 rounded-lg bg-neutral-800 hover:bg-emerald-950/60 text-neutral-400 hover:text-emerald-300 border border-neutral-700/80 hover:border-emerald-500/40 transition-colors cursor-pointer flex items-center gap-1 text-[11px] font-mono"
+                            >
+                              <FileText className="w-3.5 h-3.5 text-emerald-400" />
+                              <span className="hidden lg:inline text-[10px]">PDF</span>
+                            </button>
+                          )}
 
                           {/* Per-scholar Archive/Reset button (Master Admin Only) */}
-                          {!isRestricted && (
+                          {canManagePolicies && (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -1226,7 +1256,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                     {activeScholarSummary.name}
                   </h3>
                   <div className="text-xs font-mono text-neutral-400">
-                    ID: {activeScholarSummary.studentId} • {activeScholarSummary.program}
+                    ID: {activeScholarSummary.confidential && privacyShield ? maskStudentId(activeScholarSummary.studentId, true) : activeScholarSummary.studentId} • {activeScholarSummary.program}
                   </div>
                 </div>
               </div>
@@ -1256,7 +1286,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
               <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-neutral-400">Clearance Goal:</span>
-                  {!isRestricted && (
+                  {canManagePolicies && (
                     <button
                       type="button"
                       onClick={() => setShowGoalModal(true)}
@@ -1351,22 +1381,24 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
             {/* Modal Footer */}
             <div className="p-4 border-t border-neutral-800 bg-neutral-950/70 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPendingExport({
-                      type: 'scholar-dtr-pdf',
-                      summary: activeScholarSummary,
-                      label: `Student DTR (PDF) — ${activeScholarSummary.name} (${activeScholarSummary.studentId})`,
-                    });
-                  }}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-2 transition-all cursor-pointer shadow-md"
-                >
-                  <FileText className="w-4 h-4" />
-                  Download Scholar DTR (PDF)
-                </button>
+                {canExport && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingExport({
+                        type: 'scholar-dtr-pdf',
+                        summary: activeScholarSummary,
+                        label: `Student DTR (PDF) — ${activeScholarSummary.name} (${activeScholarSummary.studentId})`,
+                      });
+                    }}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-2 transition-all cursor-pointer shadow-md"
+                  >
+                    <FileText className="w-4 h-4" />
+                    Download Scholar DTR (PDF)
+                  </button>
+                )}
 
-                {!isRestricted && (
+                {canManagePolicies && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1379,6 +1411,12 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
                     <Archive className="w-3.5 h-3.5 text-amber-400" />
                     <span>Archive/Reset Hours</span>
                   </button>
+                )}
+
+                {isViewOnly && (
+                  <span className="px-3 py-1.5 rounded-xl bg-purple-950/60 border border-purple-500/30 text-[11px] font-mono text-purple-300">
+                    View Only • Exports &amp; Edits Disabled
+                  </span>
                 )}
               </div>
 
@@ -1395,10 +1433,11 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
       )}
 
       {/* ======================================================== */}
-      {/* ADJUST DUTY GOAL MODAL (Master Admin Only)              */}
+      {/* ADJUST DUTY GOAL MODAL (Master Admin / Read-Only)        */}
       {/* ======================================================== */}
-      {!isRestricted && showGoalModal && (
+      {(canManagePolicies || isViewOnly) && showGoalModal && (
         <DutyGoalModal
+          readOnly={isViewOnly}
           onClose={() => setShowGoalModal(false)}
           onGoalUpdated={(newGoal) => setTargetGoalHours(newGoal)}
         />
@@ -1407,7 +1446,7 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
       {/* ======================================================== */}
       {/* ARCHIVE / RESET DUTY HOURS MODAL (Master Admin Only)    */}
       {/* ======================================================== */}
-      {!isRestricted && showArchiveResetModal && (
+      {canManagePolicies && showArchiveResetModal && (
         <ResetArchivedHoursModal
           scholars={scholars}
           initialScholarId={targetScholarForReset}
@@ -1426,26 +1465,31 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
       )}
 
       {/* ======================================================== */}
-      {/* ARCHIVED HOURS REPOSITORY MODAL (Master Admin Only)     */}
+      {/* ARCHIVED HOURS REPOSITORY MODAL                          */}
       {/* ======================================================== */}
-      {!isRestricted && showArchivedRepositoryModal && (
+      {canViewFullAnalytics && showArchivedRepositoryModal && (
         <ArchivedHoursRepositoryModal
           scholars={scholars}
+          readOnly={isViewOnly}
           onClose={() => setShowArchivedRepositoryModal(false)}
           onRestoreSuccess={() => {
             setSelectedScholarSummary(null);
           }}
-          onOpenArchiveModal={(scholarId) => {
-            setTargetScholarForReset(scholarId || null);
-            setShowArchiveResetModal(true);
-          }}
+          onOpenArchiveModal={
+            canManagePolicies
+              ? (scholarId) => {
+                  setTargetScholarForReset(scholarId || null);
+                  setShowArchiveResetModal(true);
+                }
+              : undefined
+          }
         />
       )}
 
       {/* ======================================================== */}
       {/* EXPORT DTR TEST TEMPLATE MODAL (Master Admin Only)      */}
       {/* ======================================================== */}
-      {!isRestricted && showDTRTemplateModal && (
+      {canManagePolicies && showDTRTemplateModal && (
         <DTRTestTemplateModal
           scholars={scholars}
           onClose={() => setShowDTRTemplateModal(false)}
@@ -1455,18 +1499,20 @@ export const DutyHoursReport: React.FC<DutyHoursReportProps> = ({
       {/* ======================================================== */}
       {/* PRE-EXPORT VERIFICATION MODAL                            */}
       {/* ======================================================== */}
-      <ExportDetailsModal
-        isOpen={pendingExport !== null}
-        fileLabel={pendingExport?.label || ''}
-        isExporting={isRunningSingleExport}
-        onConfirm={handleConfirmPendingExport}
-        onClose={() => setPendingExport(null)}
-      />
+      {canExport && (
+        <ExportDetailsModal
+          isOpen={pendingExport !== null}
+          fileLabel={pendingExport?.label || ''}
+          isExporting={isRunningSingleExport}
+          onConfirm={handleConfirmPendingExport}
+          onClose={() => setPendingExport(null)}
+        />
+      )}
 
       {/* ======================================================== */}
-      {/* SUPERADMIN EXPORTED SHIFTS LEDGER (Master Admin Only)   */}
+      {/* EXPORTED SHIFTS LEDGER MODAL                             */}
       {/* ======================================================== */}
-      {!isRestricted && showExportedShiftsModal && (
+      {canViewFullAnalytics && showExportedShiftsModal && (
         <ExportedShiftsModal onClose={() => setShowExportedShiftsModal(false)} />
       )}
     </div>

@@ -391,7 +391,7 @@
         },
         "role": {
           "type": "string",
-          "enum": ["Co-Admin", "Duty Officer", "Staff Monitor"],
+          "enum": ["Co-Admin", "Duty Officer", "Staff Monitor", "View Only"],
           "description": "Assigned access role label"
         },
         "department": {

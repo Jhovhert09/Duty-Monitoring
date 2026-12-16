@@ -125,6 +125,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [showCredentialsModal, setShowCredentialsModal] = useState<boolean>(false);
   const [credentialsModalInitialTab, setCredentialsModalInitialTab] = useState<'accounts' | 'master'>('accounts');
   const isMaster = isAuthenticated && currentAdminRole === 'Master Admin' && adminAuthService.isMasterAdmin();
+  const isViewOnly = isAuthenticated && currentAdminRole === 'View Only' && adminAuthService.isViewOnly();
+  const isScopedDelegated = isAuthenticated && !isMaster && !isViewOnly;
 
   // Confidentiality & Privacy Shield State
   const [privacyShield, setPrivacyShield] = useState<boolean>(true); // default true: confidential accounts have masked PII
@@ -300,9 +302,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     };
   }, [isAuthenticated, usernameInput]);
 
-  // Superadmin-only live cumulative exported shifts counter
+  // Live cumulative exported shifts counter (Master Admin & View Only)
   useEffect(() => {
-    if (!isAuthenticated || !isMaster) {
+    if (!isAuthenticated || (!isMaster && !isViewOnly)) {
       setExportedShiftsTotal(0);
       setShowExportedShiftsModal(false);
       return;
@@ -311,13 +313,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       setExportedShiftsTotal(exportStatsService.computeSummary(records).totalExportedDtrs);
     });
     return () => unsub();
-  }, [isAuthenticated, isMaster]);
+  }, [isAuthenticated, isMaster, isViewOnly]);
 
-  // Enforce scoped access for delegated Account Access Credentials:
-  // Can ONLY access Attendance Logs ('logs'), Exporting Total Duty Hours ('reports'),
-  // and Scholar Roster ('scholars' - view & add new only; cannot delete or edit existing).
+  // Enforce scoped access for delegated Account Access Credentials and strict read-only for View Only:
+  // - Scoped delegated: Logs, Export Total Duty Hours, Scholar Roster (view & add only).
+  // - View Only: All 6 views & read-only tools visible, zero actions/mutations/exports allowed.
   useEffect(() => {
-    if (isAuthenticated && !isMaster) {
+    if (isScopedDelegated) {
       if (activeTab !== 'logs' && activeTab !== 'reports' && activeTab !== 'scholars') {
         setActiveTab('logs');
       }
@@ -342,8 +344,27 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       setShowDTRTemplateModal(false);
       setShowExportedShiftsModal(false);
       setPrivacyShield(true);
+    } else if (isViewOnly) {
+      setShowScholarForm(false);
+      setScholarToEdit(null);
+      setConfirmDeleteScholarId(null);
+      setScholarToArchiveModal(null);
+      setScholarToUnarchiveModal(null);
+      setConfirmConfidentialId(null);
+      setConfirmUnconfidentialId(null);
+      setConfirmHideId(null);
+      setConfirmUnhideId(null);
+      setShowManualLog(false);
+      setEditingLog(null);
+      setConfirmDeleteLogId(null);
+      setShowArchiveResetModal(false);
+      setShowDTRTemplateModal(false);
+      setShowBatchPrint(false);
+      setPendingAttendanceExport(null);
+      setPendingRosterExport(null);
+      setPrivacyShield(true);
     }
-  }, [isAuthenticated, isMaster, activeTab, scholarToEdit]);
+  }, [isScopedDelegated, isViewOnly, activeTab, scholarToEdit]);
 
   // Lockout countdown timer
   useEffect(() => {
@@ -405,6 +426,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   }, [isAuthenticated, activeTab, filter]);
 
   const handleTestSyncPing = async () => {
+    if (!isMaster) return;
     setIsPinging(true);
     try {
       await syncService.sendTestPing();
@@ -617,6 +639,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   const handleDownloadSingleBadge = async (scholar: Scholar) => {
+    if (isViewOnly) return;
     try {
       setExportingBadgeId(scholar.id);
       await downloadScholarBadgePNG(scholar);
@@ -638,7 +661,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [isExportingRosterPdf, setIsExportingRosterPdf] = useState<boolean>(false);
 
   const handleConfirmRosterPDFExport = async (exportMeta: ExportMetadata) => {
-    if (!pendingRosterExport) return;
+    if (!pendingRosterExport || isViewOnly) return;
     setIsExportingRosterPdf(true);
     try {
       const { scholars: exportList, scopeDescription } = pendingRosterExport;
@@ -700,7 +723,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   const handleConfirmAttendanceExport = async (exportMeta: ExportMetadata) => {
-    if (!pendingAttendanceExport) return;
+    if (!pendingAttendanceExport || isViewOnly) return;
     setIsExportingAttendanceFile(true);
     try {
       const scopeDesc = buildAttendanceExportScopeDesc();
@@ -762,6 +785,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   const handleExportPDF = () => {
+    if (isViewOnly) return;
     setPendingAttendanceExport('pdf');
   };
 
@@ -770,6 +794,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   }, [scholars, logs, filter.includeArchived, filter.sortBy]);
 
   const handleExportCSV = () => {
+    if (isViewOnly) return;
     setPendingAttendanceExport('csv');
   };
 
@@ -1055,17 +1080,25 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               title={
                 isMaster
                   ? 'Create isolated account access credentials or manage Master Admin login'
+                  : isViewOnly
+                  ? 'View your read-only account status'
                   : 'Update your own access password'
               }
             >
-              <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
+              <KeyRound className={`w-3.5 h-3.5 ${isViewOnly ? 'text-purple-400' : 'text-emerald-400'}`} />
               <span>
                 {isMaster
                   ? `Admin: ${currentAdminUser}`
                   : `${currentAdminRole}: ${currentAdminUser}`}
               </span>
-              <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded border border-emerald-500/30 font-bold">
-                {isMaster ? 'Access' : 'Password'}
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded border font-bold ${
+                  isViewOnly
+                    ? 'bg-purple-500/20 text-purple-300 border-purple-500/40'
+                    : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                }`}
+              >
+                {isMaster ? 'Access' : isViewOnly ? 'View Only' : 'Password'}
               </span>
             </button>
 
@@ -1109,7 +1142,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               }`}
             >
               <Clock className="w-3.5 h-3.5" />
-              <span>{isMaster ? 'Duty Reports' : 'Export Total Duty Hours'}</span>
+              <span>{isScopedDelegated ? 'Export Total Duty Hours' : 'Duty Reports'}</span>
             </button>
 
             <button
@@ -1125,7 +1158,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <span>Scholar Roster ({scholars.length})</span>
             </button>
 
-            {isMaster && (
+            {(isMaster || isViewOnly) && (
               <>
                 <button
                   type="button"
@@ -1164,13 +1197,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               aria-expanded={toolsDropdownOpen}
               aria-haspopup="menu"
               className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap border ${
-                toolsDropdownOpen || (isMaster && activeTab === 'updates')
+                toolsDropdownOpen || ((isMaster || isViewOnly) && activeTab === 'updates')
                   ? 'bg-neutral-800 text-white border-emerald-500/60 shadow-md'
                   : 'bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border-neutral-700'
               }`}
             >
               <Settings className="w-3.5 h-3.5 text-emerald-400" />
-              <span>{isMaster && activeTab === 'updates' ? 'System Updates' : 'More Tools'}</span>
+              <span>{(isMaster || isViewOnly) && activeTab === 'updates' ? 'System Updates' : 'More Tools'}</span>
               <ChevronDown
                 className={`w-3.5 h-3.5 text-neutral-400 transition-transform duration-150 ${
                   toolsDropdownOpen ? 'rotate-180 text-emerald-400' : ''
@@ -1183,8 +1216,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 role="menu"
                 className="absolute right-0 mt-2 w-72 sm:w-80 max-w-[calc(100vw-2rem)] max-h-[75dvh] overflow-y-auto rounded-2xl bg-neutral-950/95 backdrop-blur-xl border border-neutral-700/80 shadow-2xl p-2 space-y-1 z-50 font-mono text-xs"
               >
-                {/* Contextual Quick Actions for Active Tab */}
-                {activeTab === 'logs' && (
+                {/* Contextual Quick Actions for Active Tab (Hidden in View Only mode) */}
+                {activeTab === 'logs' && !isViewOnly && (
                   <div className="pb-1.5 mb-1.5 border-b border-neutral-800 space-y-1">
                     <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
                       Attendance Actions
@@ -1240,7 +1273,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   </div>
                 )}
 
-                {activeTab === 'scholars' && (
+                {activeTab === 'scholars' && !isViewOnly && (
                   <div className="pb-1.5 mb-1.5 border-b border-neutral-800 space-y-1">
                     <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
                       Roster Actions
@@ -1411,6 +1444,130 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       </button>
                     </div>
                   </>
+                ) : isViewOnly ? (
+                  <>
+                    <div className="space-y-1">
+                      <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-purple-400">
+                        View-Only System Inspection
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToolsDropdownOpen(false);
+                          setShowSystemSettingsModal(true);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-neutral-800/90 text-neutral-200 hover:text-white flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                      >
+                        <Settings className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span>System Settings (Read-Only)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToolsDropdownOpen(false);
+                          setShowDutyGoalModal(true);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-blue-950/60 text-blue-300 hover:text-blue-200 flex items-center justify-between gap-2 transition-colors cursor-pointer text-left"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Target className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                          <span>Duty Goal Target</span>
+                        </span>
+                        <span className="text-[11px] font-bold text-blue-300">{currentDutyGoal}h</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToolsDropdownOpen(false);
+                          setShowArchivedRepositoryModal(true);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-amber-950/50 text-amber-300 hover:text-amber-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                      >
+                        <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span>View Archived Hours</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToolsDropdownOpen(false);
+                          setShowExportedShiftsModal(true);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-purple-950/50 text-purple-300 hover:text-purple-200 flex items-center justify-between gap-2 transition-colors cursor-pointer text-left"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Layers className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                          <span>Total Exported DTR</span>
+                        </span>
+                        <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-purple-950/70 border border-purple-500/40 text-purple-200 tabular-nums">
+                          {exportedShiftsTotal.toLocaleString()}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToolsDropdownOpen(false);
+                          setCredentialsModalInitialTab('accounts');
+                          setShowCredentialsModal(true);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-purple-950/50 text-purple-300 hover:text-purple-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left"
+                      >
+                        <KeyRound className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                        <span>Account Status (View Only)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setNeonRunningEnabled(!neonRunningEnabled)}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-neutral-800/90 text-neutral-200 hover:text-white flex items-center justify-between gap-2 transition-colors cursor-pointer text-left"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Zap className={`w-3.5 h-3.5 shrink-0 ${neonRunningEnabled ? 'text-emerald-400' : 'text-neutral-500'}`} />
+                          <span>Running Neon</span>
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                            neonRunningEnabled
+                              ? 'bg-emerald-950 text-emerald-300 border-emerald-500/50'
+                              : 'bg-neutral-900 text-neutral-400 border-neutral-700'
+                          }`}
+                        >
+                          {neonRunningEnabled ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+                    </div>
+
+                    <div className="pt-1.5 mt-1.5 border-t border-neutral-800 space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('updates');
+                          setToolsDropdownOpen(false);
+                        }}
+                        className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 transition-colors cursor-pointer text-left ${
+                          activeTab === 'updates'
+                            ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 font-semibold'
+                            : 'hover:bg-neutral-800/90 text-neutral-300 hover:text-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <History className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span>System Updates</span>
+                          {latestBuildBadge.todayCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9px] font-bold">
+                              +{latestBuildBadge.todayCount} Today
+                            </span>
+                          )}
+                        </span>
+                        <span className="text-[10px] text-emerald-300 font-semibold">
+                          {latestBuildBadge.version} · {latestBuildBadge.shortDate}
+                        </span>
+                      </button>
+                    </div>
+                  </>
                 ) : (
                   <div className="space-y-1">
                     <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
@@ -1493,11 +1650,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   Central Cloud Database Connected (Live Multi-Device Sync)
                 </span>
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                {!isMaster && (
+                {isViewOnly ? (
+                  <span className="px-2 py-0.5 rounded-md bg-purple-950/70 border border-purple-500/40 text-purple-300 text-[10px] font-bold uppercase tracking-wider">
+                    View Only • All Functions Visible (No Actions Allowed)
+                  </span>
+                ) : isScopedDelegated ? (
                   <span className="px-2 py-0.5 rounded-md bg-cyan-950/70 border border-cyan-500/40 text-cyan-300 text-[10px] font-bold uppercase tracking-wider">
                     Scoped Access: Logs, Duty Exports &amp; Add Scholar
                   </span>
-                )}
+                ) : null}
               </div>
               <p className="text-xs text-neutral-400 font-mono mt-0.5">
                 Database: <span className="text-neutral-200">ai-studio-oscdutyscholarat-bef53089-5c76-43df-adf8-9a99491a3a03</span> • Device: <span className="text-emerald-400">{syncService.currentDeviceId}</span>
@@ -1505,6 +1666,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <p className="text-[11px] text-neutral-500 font-mono mt-0.5">
                 {isMaster
                   ? 'Any information added, edited, deleted, or scanned is instantly reflected across all browsers & devices.'
+                  : isViewOnly
+                  ? 'View-only access: inspect all logs, duty reports, visual analytics, scholar roster, admin logs, and settings with all write and export actions disabled.'
                   : 'Delegated access credential: view & filter attendance logs, export total duty hours, and add new scholar roster entries (deletion protected).'}
               </p>
               {lastSyncPing && (
@@ -1522,30 +1685,30 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 {syncSuccessMessage}
               </span>
             )}
+            {(isMaster || isViewOnly) && (
+              <button
+                type="button"
+                onClick={() => setShowExportedShiftsModal(true)}
+                className="px-3.5 py-2 rounded-xl bg-purple-950/60 hover:bg-purple-900/70 text-purple-200 hover:text-white border border-purple-500/40 text-xs font-mono flex items-center gap-2 transition-colors cursor-pointer shadow-sm"
+                title="View total exported DTRs cumulative from the start and full DTR export ledger"
+              >
+                <Layers className="w-3.5 h-3.5 text-purple-400" />
+                <span>Total Exported DTR:</span>
+                <span className="px-1.5 py-0.5 rounded-md bg-purple-900/80 border border-purple-400/40 font-bold text-white tabular-nums">
+                  {exportedShiftsTotal.toLocaleString()}
+                </span>
+              </button>
+            )}
             {isMaster && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setShowExportedShiftsModal(true)}
-                  className="px-3.5 py-2 rounded-xl bg-purple-950/60 hover:bg-purple-900/70 text-purple-200 hover:text-white border border-purple-500/40 text-xs font-mono flex items-center gap-2 transition-colors cursor-pointer shadow-sm"
-                  title="Superadmin Only: View total exported DTRs cumulative from the start and full DTR export ledger"
-                >
-                  <Layers className="w-3.5 h-3.5 text-purple-400" />
-                  <span>Total Exported DTR:</span>
-                  <span className="px-1.5 py-0.5 rounded-md bg-purple-900/80 border border-purple-400/40 font-bold text-white tabular-nums">
-                    {exportedShiftsTotal.toLocaleString()}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleTestSyncPing}
-                  disabled={isPinging}
-                  className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  <Radio className="w-3.5 h-3.5 text-emerald-400" />
-                  {isPinging ? 'Broadcasting...' : 'Broadcast Test Sync Ping'}
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={handleTestSyncPing}
+                disabled={isPinging}
+                className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white border border-neutral-700 text-xs font-mono flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <Radio className="w-3.5 h-3.5 text-emerald-400" />
+                {isPinging ? 'Broadcasting...' : 'Broadcast Test Sync Ping'}
+              </button>
             )}
           </div>
         </div>
@@ -1823,7 +1986,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
-                {!isMaster && (
+                {isScopedDelegated && (
                   <>
                     <button
                       type="button"
@@ -2176,15 +2339,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             scholars={scholars}
             logs={logs}
             privacyShield={privacyShield}
-            restrictedExportOnly={!isMaster}
+            restrictedExportOnly={isScopedDelegated}
           />
         )}
 
         {/* ======================================================== */}
-        {/* VISUAL ANALYTICS & GRAPH REPORTS TAB (Master Admin Only)*/}
+        {/* VISUAL ANALYTICS & GRAPH REPORTS TAB                     */}
         {/* ======================================================== */}
-        {isMaster && activeTab === 'analytics' && (
-          <VisualAnalyticsReport scholars={scholars} logs={logs} privacyShield={privacyShield} />
+        {(isMaster || isViewOnly) && activeTab === 'analytics' && (
+          <VisualAnalyticsReport
+            scholars={scholars}
+            logs={logs}
+            privacyShield={privacyShield}
+            readOnly={isViewOnly}
+          />
         )}
 
         {/* ======================================================== */}
@@ -2416,96 +2584,102 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     <h3 className="text-sm font-bold text-neutral-100 font-mono uppercase tracking-wide">
                       Registered OSC Duty Scholars &amp; Volunteers
                     </h3>
-                    {!isMaster && (
+                    {isViewOnly ? (
+                      <span className="px-2 py-0.5 rounded-md bg-purple-950/70 border border-purple-500/40 text-purple-300 text-[10px] font-mono font-bold uppercase tracking-wider">
+                        View Only • All Actions Disabled
+                      </span>
+                    ) : isScopedDelegated ? (
                       <span className="px-2 py-0.5 rounded-md bg-cyan-950/70 border border-cyan-500/40 text-cyan-300 text-[10px] font-mono font-bold uppercase tracking-wider">
                         Add &amp; View Only • Deletion Protected
                       </span>
-                    )}
+                    ) : null}
                   </div>
                   <p className="text-xs text-neutral-400 font-mono">
                     Official roster with downloadable QR credentials ({activeCount} active, {confidentialCount} confidential, {hiddenCount} hidden, {archivedCount} archived)
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={filteredRoster.length === 0}
-                    onClick={() => {
-                      const statusLabel =
-                        rosterStatusFilter === 'all'
-                          ? 'All Statuses'
-                          : rosterStatusFilter.charAt(0).toUpperCase() + rosterStatusFilter.slice(1);
-                      const roleLabel =
-                        rosterAffiliationFilter === 'all'
-                          ? 'All Roles'
-                          : rosterAffiliationFilter === 'Both'
-                          ? 'Scholar & Volunteer'
-                          : `${rosterAffiliationFilter}s`;
-                      const semLabel =
-                        rosterSemesterFilter === 'all' ? 'All Semesters' : rosterSemesterFilter;
-                      const parts = [statusLabel, roleLabel, semLabel];
-                      if (rosterSearch.trim()) {
-                        parts.push(`Search: "${rosterSearch.trim()}"`);
-                      }
-                      setPendingRosterExport({
-                        scholars: filteredRoster,
-                        scopeDescription: parts.join(' • '),
-                      });
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                    title="Export the filtered list of scholars & volunteers as an official PDF directory"
-                  >
-                    <FileText className="w-3.5 h-3.5 text-blue-400" />
-                    Export List (PDF)
-                  </button>
+                {!isViewOnly && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={filteredRoster.length === 0}
+                      onClick={() => {
+                        const statusLabel =
+                          rosterStatusFilter === 'all'
+                            ? 'All Statuses'
+                            : rosterStatusFilter.charAt(0).toUpperCase() + rosterStatusFilter.slice(1);
+                        const roleLabel =
+                          rosterAffiliationFilter === 'all'
+                            ? 'All Roles'
+                            : rosterAffiliationFilter === 'Both'
+                            ? 'Scholar & Volunteer'
+                            : `${rosterAffiliationFilter}s`;
+                        const semLabel =
+                          rosterSemesterFilter === 'all' ? 'All Semesters' : rosterSemesterFilter;
+                        const parts = [statusLabel, roleLabel, semLabel];
+                        if (rosterSearch.trim()) {
+                          parts.push(`Search: "${rosterSearch.trim()}"`);
+                        }
+                        setPendingRosterExport({
+                          scholars: filteredRoster,
+                          scopeDescription: parts.join(' • '),
+                        });
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                      title="Export the filtered list of scholars & volunteers as an official PDF directory"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-blue-400" />
+                      Export List (PDF)
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setShowBatchPrint(true)}
-                    className="px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <FolderArchive className="w-3.5 h-3.5 text-emerald-400" />
-                    Export All Badges (PNG)
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowBatchPrint(true)}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <FolderArchive className="w-3.5 h-3.5 text-emerald-400" />
+                      Export All Badges (PNG)
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setShowBatchPrint(true)}
-                    className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Printer className="w-3.5 h-3.5 text-blue-400" />
-                    Print All Badges
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowBatchPrint(true)}
+                      className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Printer className="w-3.5 h-3.5 text-blue-400" />
+                      Print All Badges
+                    </button>
 
-                  {isMaster && (
+                    {isMaster && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTargetScholarForReset(null);
+                          setResetModalInitialAction('semester');
+                          setShowArchiveResetModal(true);
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                        title="Assign shift semester for all scholars or an individual student"
+                      >
+                        <Calendar className="w-3.5 h-3.5 text-cyan-400" />
+                        Set Shift Semester
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => {
-                        setTargetScholarForReset(null);
-                        setResetModalInitialAction('semester');
-                        setShowArchiveResetModal(true);
+                        setScholarToEdit(null);
+                        setShowScholarForm(true);
                       }}
-                      className="px-3.5 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                      title="Assign shift semester for all scholars or an individual student"
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      <Calendar className="w-3.5 h-3.5 text-cyan-400" />
-                      Set Shift Semester
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Scholar / Volunteer
                     </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setScholarToEdit(null);
-                      setShowScholarForm(true);
-                    }}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Add Scholar / Volunteer
-                  </button>
-                </div>
+                  </div>
+                )}
               </div>
 
               {/* Roster Filter Bar */}
@@ -3313,22 +3487,24 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               </button>
 
                               <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleDownloadSingleBadge(scholar);
-                                  }}
-                                  disabled={exportingBadgeId === scholar.id}
-                                  title="Export Individual ID Badge as PNG File"
-                                  className="p-1.5 rounded-lg text-neutral-400 hover:text-emerald-400 hover:bg-neutral-800 transition-colors cursor-pointer"
-                                >
-                                  {exportingBadgeId === scholar.id ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
-                                  ) : (
-                                    <FileImage className="w-3.5 h-3.5" />
-                                  )}
-                                </button>
+                                {!isViewOnly && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleDownloadSingleBadge(scholar);
+                                    }}
+                                    disabled={exportingBadgeId === scholar.id}
+                                    title="Export Individual ID Badge as PNG File"
+                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-emerald-400 hover:bg-neutral-800 transition-colors cursor-pointer"
+                                  >
+                                    {exportingBadgeId === scholar.id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                                    ) : (
+                                      <FileImage className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                )}
 
                                 {isMaster && (
                                   <>
@@ -3797,6 +3973,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
                                 </div>
+                              ) : isViewOnly ? (
+                                <span className="px-2 py-1 rounded-md bg-purple-950/60 border border-purple-500/30 text-[10px] font-mono text-purple-300">
+                                  Read-Only View
+                                </span>
                               ) : (
                                 <span className="px-2 py-1 rounded-md bg-neutral-900 border border-neutral-800 text-[10px] font-mono text-neutral-400">
                                   Deletion Disabled
@@ -4021,19 +4201,21 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               </button>
 
                               {/* Download PNG Badge */}
-                              <button
-                                type="button"
-                                onClick={() => handleDownloadSingleBadge(scholar)}
-                                disabled={exportingBadgeId === scholar.id}
-                                title="Download PNG Badge"
-                                className="p-1.5 rounded-lg text-neutral-400 hover:text-emerald-400 hover:bg-neutral-800 cursor-pointer"
-                              >
-                                {exportingBadgeId === scholar.id ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
-                                ) : (
-                                  <FileImage className="w-3.5 h-3.5" />
-                                )}
-                              </button>
+                              {!isViewOnly && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadSingleBadge(scholar)}
+                                  disabled={exportingBadgeId === scholar.id}
+                                  title="Download PNG Badge"
+                                  className="p-1.5 rounded-lg text-neutral-400 hover:text-emerald-400 hover:bg-neutral-800 cursor-pointer"
+                                >
+                                  {exportingBadgeId === scholar.id ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                                  ) : (
+                                    <FileImage className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              )}
 
                               {isMaster && (
                                 <>
@@ -4146,14 +4328,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         {/* ======================================================== */}
         {/* ADMIN SECURITY & ACCESS AUDIT LOGS TAB                  */}
         {/* ======================================================== */}
-        {isMaster && activeTab === 'adminlogs' && (
+        {(isMaster || isViewOnly) && activeTab === 'adminlogs' && (
           <AdminLogsView currentAdminUsername={currentAdminUser} />
         )}
 
         {/* ======================================================== */}
         {/* SYSTEM UPDATES & CHANGELOG TAB                          */}
         {/* ======================================================== */}
-        {isMaster && activeTab === 'updates' && (
+        {(isMaster || isViewOnly) && activeTab === 'updates' && (
           <SystemUpdatesView onNavigateToTab={(tab) => setActiveTab(tab)} />
         )}
       </main>
@@ -4161,7 +4343,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       {/* ======================================================== */}
       {/* MODALS                                                   */}
       {/* ======================================================== */}
-      {showScholarForm && (isMaster || !scholarToEdit) && (
+      {!isViewOnly && showScholarForm && (isMaster || !scholarToEdit) && (
         <ScholarFormModal
           scholarToEdit={isMaster ? scholarToEdit : null}
           onClose={() => {
@@ -4175,6 +4357,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       {showQRModal && selectedScholarForQR && (
         <ScholarQRModal
           scholar={selectedScholarForQR}
+          readOnly={isViewOnly}
           onClose={() => {
             setShowQRModal(false);
             setSelectedScholarForQR(null);
@@ -4205,22 +4388,24 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         />
       )}
 
-      {showBatchPrint && (
+      {!isViewOnly && showBatchPrint && (
         <BatchPrintBadges
           scholars={scholars}
           onClose={() => setShowBatchPrint(false)}
         />
       )}
 
-      {isMaster && showDutyGoalModal && (
+      {(isMaster || isViewOnly) && showDutyGoalModal && (
         <DutyGoalModal
+          readOnly={isViewOnly}
           onClose={() => setShowDutyGoalModal(false)}
           onGoalUpdated={(newGoal) => setCurrentDutyGoal(newGoal)}
         />
       )}
 
-      {isMaster && showSystemSettingsModal && (
+      {(isMaster || isViewOnly) && showSystemSettingsModal && (
         <SystemSettingsModal
+          readOnly={isViewOnly}
           onClose={() => setShowSystemSettingsModal(false)}
           onSaved={() => {
             setCurrentDutyGoal(settingsService.getSettings().defaultGoalHours || 50);
@@ -4493,26 +4678,35 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         />
       )}
 
-      {/* Archived Duty Hours Repository Modal (Master Admin Only) */}
-      {isMaster && showArchivedRepositoryModal && (
+      {/* Archived Duty Hours Repository Modal */}
+      {(isMaster || isViewOnly) && showArchivedRepositoryModal && (
         <ArchivedHoursRepositoryModal
           scholars={scholars}
+          readOnly={isViewOnly}
           onClose={() => setShowArchivedRepositoryModal(false)}
           onRestoreSuccess={() => {
             setLogs(attendanceService.filterLogs(filter));
             setRosterActionNotice('Archived duty hours restored back to active duty calculation!');
             setTimeout(() => setRosterActionNotice(null), 4000);
           }}
-          onOpenArchiveModal={(scholarId) => {
-            setTargetScholarForReset(scholarId || null);
-            setResetModalInitialAction('archive');
-            setShowArchiveResetModal(true);
-          }}
-          onSetNewSemester={(scholarId) => {
-            setTargetScholarForReset(scholarId || null);
-            setResetModalInitialAction('semester');
-            setShowArchiveResetModal(true);
-          }}
+          onOpenArchiveModal={
+            isMaster
+              ? (scholarId) => {
+                  setTargetScholarForReset(scholarId || null);
+                  setResetModalInitialAction('archive');
+                  setShowArchiveResetModal(true);
+                }
+              : undefined
+          }
+          onSetNewSemester={
+            isMaster
+              ? (scholarId) => {
+                  setTargetScholarForReset(scholarId || null);
+                  setResetModalInitialAction('semester');
+                  setShowArchiveResetModal(true);
+                }
+              : undefined
+          }
         />
       )}
 
@@ -4529,33 +4723,37 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       )}
 
       {/* Pre-Export Verification Details Modal (Attendance Logs) */}
-      <ExportDetailsModal
-        isOpen={pendingAttendanceExport !== null}
-        fileLabel={
-          pendingAttendanceExport === 'csv'
-            ? `Attendance Logs Spreadsheet (CSV • ${logs.length} records)`
-            : `Attendance & Student Summary Audit Report (PDF • ${logs.length} records)`
-        }
-        isExporting={isExportingAttendanceFile}
-        onConfirm={handleConfirmAttendanceExport}
-        onClose={() => setPendingAttendanceExport(null)}
-      />
+      {!isViewOnly && (
+        <ExportDetailsModal
+          isOpen={pendingAttendanceExport !== null}
+          fileLabel={
+            pendingAttendanceExport === 'csv'
+              ? `Attendance Logs Spreadsheet (CSV • ${logs.length} records)`
+              : `Attendance & Student Summary Audit Report (PDF • ${logs.length} records)`
+          }
+          isExporting={isExportingAttendanceFile}
+          onConfirm={handleConfirmAttendanceExport}
+          onClose={() => setPendingAttendanceExport(null)}
+        />
+      )}
 
       {/* Pre-Export Verification Details Modal (Scholar Roster List PDF — Superadmin & Admin) */}
-      <ExportDetailsModal
-        isOpen={pendingRosterExport !== null}
-        fileLabel={
-          pendingRosterExport
-            ? `Registered Scholars & Volunteers Directory (PDF • ${pendingRosterExport.scholars.length} profiles)`
-            : ''
-        }
-        isExporting={isExportingRosterPdf}
-        onConfirm={handleConfirmRosterPDFExport}
-        onClose={() => setPendingRosterExport(null)}
-      />
+      {!isViewOnly && (
+        <ExportDetailsModal
+          isOpen={pendingRosterExport !== null}
+          fileLabel={
+            pendingRosterExport
+              ? `Registered Scholars & Volunteers Directory (PDF • ${pendingRosterExport.scholars.length} profiles)`
+              : ''
+          }
+          isExporting={isExportingRosterPdf}
+          onConfirm={handleConfirmRosterPDFExport}
+          onClose={() => setPendingRosterExport(null)}
+        />
+      )}
 
-      {/* Superadmin Cumulative Exported Shifts Ledger Modal (Master Admin Only) */}
-      {isMaster && showExportedShiftsModal && (
+      {/* Cumulative Exported Shifts Ledger Modal */}
+      {(isMaster || isViewOnly) && showExportedShiftsModal && (
         <ExportedShiftsModal onClose={() => setShowExportedShiftsModal(false)} />
       )}
     </div>

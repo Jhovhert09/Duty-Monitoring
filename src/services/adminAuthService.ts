@@ -351,6 +351,14 @@ class AdminAuthService {
     return this.getCurrentAccountType() === 'master';
   }
 
+  public isViewOnly(): boolean {
+    return (
+      this.isAuthenticated() &&
+      this.getCurrentAccountType() === 'access' &&
+      this.getCurrentAccountRole() === 'View Only'
+    );
+  }
+
   public getCurrentAccessAccount(): AdminAccessAccount | null {
     if (this.getCurrentAccountType() !== 'access') return null;
     const accId = this.getCurrentAccountId();
@@ -720,6 +728,13 @@ class AdminAuthService {
       return { success: false, error: 'Active access account session not found.' };
     }
 
+    if (account.role === 'View Only') {
+      return {
+        success: false,
+        error: 'View Only credentials cannot modify passwords or perform actions.',
+      };
+    }
+
     if (!currentPassword) {
       return { success: false, error: 'Current password is required to verify this update.' };
     }
@@ -811,7 +826,7 @@ class AdminAuthService {
       return { success: false, error: 'Access password must be between 8 and 128 characters.' };
     }
 
-    const validRoles: AccessAccountRole[] = ['Co-Admin', 'Duty Officer', 'Staff Monitor'];
+    const validRoles: AccessAccountRole[] = ['Co-Admin', 'Duty Officer', 'Staff Monitor', 'View Only'];
     const role: AccessAccountRole = validRoles.includes(input.role) ? input.role : 'Duty Officer';
 
     const salt = generateRandomSalt();
@@ -888,7 +903,7 @@ class AdminAuthService {
       nextLockoutUntil = null;
     }
 
-    const validRoles: AccessAccountRole[] = ['Co-Admin', 'Duty Officer', 'Staff Monitor'];
+    const validRoles: AccessAccountRole[] = ['Co-Admin', 'Duty Officer', 'Staff Monitor', 'View Only'];
     const nextRole =
       updates.role && validRoles.includes(updates.role) ? updates.role : existing.role;
 

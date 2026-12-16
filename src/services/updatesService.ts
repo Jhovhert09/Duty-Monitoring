@@ -7,6 +7,7 @@ import {
 } from 'firebase/firestore';
 import { cleanObjectForFirestore, db, isQuotaExceededError } from '../firebase';
 import { SystemRelease, SystemUpdateItem } from '../types';
+import { adminAuthService } from './adminAuthService';
 import { syncService } from './syncService';
 
 const COLLECTION_NAME = 'system_updates';
@@ -749,9 +750,11 @@ class UpdatesService {
         const deprecatedCloudIds = cloudItems
           .filter((item) => DEPRECATED_BUILTIN_IDS.has(item.id))
           .map((item) => item.id);
-        deprecatedCloudIds.forEach((depId) => {
-          deleteDoc(doc(db, COLLECTION_NAME, depId)).catch(() => {});
-        });
+        if (!adminAuthService.isViewOnly()) {
+          deprecatedCloudIds.forEach((depId) => {
+            deleteDoc(doc(db, COLLECTION_NAME, depId)).catch(() => {});
+          });
+        }
         const refreshBuiltIns = this.shouldUpgradeBuiltInDefinitions();
         const { merged, itemsToSyncToCloud } = this.mergeWithBuiltIns(
           cloudItems,
@@ -761,16 +764,18 @@ class UpdatesService {
         this.saveToCache(this.items);
         this.notify();
 
-        if (itemsToSyncToCloud.length > 0) {
-          this.syncBuiltInItemsToFirestore(itemsToSyncToCloud)
-            .then(() => {
-              if (refreshBuiltIns) this.markBuiltInRevSynced();
-            })
-            .catch(() => {});
-        } else if (refreshBuiltIns) {
-          this.markBuiltInRevSynced();
+        if (!adminAuthService.isViewOnly()) {
+          if (itemsToSyncToCloud.length > 0) {
+            this.syncBuiltInItemsToFirestore(itemsToSyncToCloud)
+              .then(() => {
+                if (refreshBuiltIns) this.markBuiltInRevSynced();
+              })
+              .catch(() => {});
+          } else if (refreshBuiltIns) {
+            this.markBuiltInRevSynced();
+          }
         }
-      } else {
+      } else if (!adminAuthService.isViewOnly()) {
         await this.syncBuiltInItemsToFirestore(INITIAL_SYSTEM_ITEMS)
           .then(() => this.markBuiltInRevSynced())
           .catch(() => {});
@@ -891,6 +896,9 @@ class UpdatesService {
   public async addUpdate(
     itemData: Omit<SystemUpdateItem, 'id' | 'createdAt'>
   ): Promise<SystemUpdateItem> {
+    if (adminAuthService.isViewOnly()) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     const id = `upd-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
     const resolvedDate = itemData.date?.trim() || formatCurrentSystemDate();
     const newItem: SystemUpdateItem = {
@@ -949,6 +957,9 @@ class UpdatesService {
     id: string,
     updates: Partial<SystemUpdateItem>
   ): Promise<SystemUpdateItem> {
+    if (adminAuthService.isViewOnly()) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     const idx = this.items.findIndex((i) => i.id === id);
     if (idx === -1) throw new Error('Update item not found');
 
@@ -979,6 +990,9 @@ class UpdatesService {
   }
 
   public async deleteItem(id: string): Promise<void> {
+    if (adminAuthService.isViewOnly()) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     this.markBuiltInDismissed(id);
     this.items = this.items.filter((i) => i.id !== id);
     this.lastSyncedAt = new Date().toISOString();

@@ -16,6 +16,7 @@ interface AcademicYearSemesterInputProps {
   required?: boolean;
   showNextButton?: boolean;
   showQuickPresets?: boolean;
+  disabled?: boolean;
   helperText?: string;
 }
 
@@ -27,6 +28,7 @@ export const AcademicYearSemesterInput: React.FC<AcademicYearSemesterInputProps>
   required = false,
   showNextButton = true,
   showQuickPresets = true,
+  disabled = false,
   helperText,
 }) => {
   const initialParts = parseSemesterParts(value);
@@ -99,7 +101,7 @@ export const AcademicYearSemesterInput: React.FC<AcademicYearSemesterInputProps>
       : 'bg-cyan-600 text-white font-bold';
 
   return (
-    <div className="space-y-2.5">
+    <fieldset disabled={disabled} className="space-y-2.5 disabled:opacity-80">
       {/* Row 1: Manual Academic Year + Term / Semester Builders */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         {/* Manual Academic Year */}
@@ -237,6 +239,6 @@ export const AcademicYearSemesterInput: React.FC<AcademicYearSemesterInputProps>
       {helperText && (
         <p className="text-[11px] text-neutral-400 font-mono leading-relaxed">{helperText}</p>
       )}
-    </div>
+    </fieldset>
   );
 };

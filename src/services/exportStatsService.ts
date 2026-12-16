@@ -467,6 +467,7 @@ class ExportStatsService {
     includeRecent?: boolean;
     existingCloudIds?: Set<string>;
   }): Promise<number> {
+    if (!adminAuthService.isMasterAdmin()) return 0;
     const includeRecent = options?.includeRecent ?? false;
     const candidates = this.getUnsyncedArchivedDtrBatches();
     if (candidates.length === 0) return 0;
@@ -526,6 +527,9 @@ class ExportStatsService {
   }
 
   public async recordExport(input: RecordShiftExportInput): Promise<ShiftExportRecord> {
+    if (adminAuthService.isViewOnly()) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     const now = new Date();
     const randomSuffix = Math.random().toString(36).substring(2, 8);
     const id = `EXP-${now.getTime()}-${randomSuffix}`;

@@ -90,6 +90,7 @@ function formatDateTime(iso: string | null): string {
 
 export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClose }) => {
   const isMaster = adminAuthService.isMasterAdmin();
+  const isViewOnly = adminAuthService.isViewOnly();
   const [records, setRecords] = useState<ShiftExportRecord[]>(() =>
     exportStatsService.getRecords()
   );
@@ -112,7 +113,9 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
     const refreshUnsynced = () => {
       setUnsyncedArchivedCount(exportStatsService.getUnsyncedArchivedDtrBatches().length);
     };
-    void exportStatsService.syncHistoricalArchivedDtrs({ includeRecent: false });
+    if (isMaster) {
+      void exportStatsService.syncHistoricalArchivedDtrs({ includeRecent: false });
+    }
     const unsubStats = exportStatsService.subscribe((updated) => {
       setRecords(updated);
       refreshUnsynced();
@@ -128,7 +131,7 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
       unsubAttendance();
       unsubRoster();
     };
-  }, []);
+  }, [isMaster]);
 
   useEffect(() => {
     if (!actionFeedback) return;
@@ -137,6 +140,7 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
   }, [actionFeedback]);
 
   const handleSyncArchivedDtrs = async () => {
+    if (!isMaster || isViewOnly) return;
     setIsSyncingArchived(true);
     setSyncNotice(null);
     try {
@@ -154,7 +158,7 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
   };
 
   const handleConfirmDelete = async () => {
-    if (!confirmDeleteRecord || !isMaster || deletingRecordId) return;
+    if (!confirmDeleteRecord || !isMaster || isViewOnly || deletingRecordId) return;
     const target = confirmDeleteRecord;
     setDeletingRecordId(target.id);
     setActionFeedback(null);
@@ -223,7 +227,7 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
     [filteredRecords]
   );
 
-  if (!isMaster) {
+  if (!isMaster && !isViewOnly) {
     return null;
   }
 
@@ -254,7 +258,7 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
                   </h3>
                   <span className="px-2 py-0.5 rounded-full bg-purple-950/80 border border-purple-500/40 text-purple-300 text-[10px] font-mono font-bold uppercase tracking-wider flex items-center gap-1">
                     <ShieldCheck className="w-3 h-3 text-purple-400" />
-                    Superadmin Only
+                    {isViewOnly ? 'View Only • Read-Only' : 'Superadmin Only'}
                   </span>
                 </div>
                 <p className="text-[11px] text-neutral-400 font-mono truncate">
@@ -264,36 +268,40 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
             </div>
 
             <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-              <button
-                type="button"
-                onClick={handleSyncArchivedDtrs}
-                disabled={isSyncingArchived}
-                className={`px-3 py-1.5 rounded-xl border text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
-                  unsyncedArchivedCount > 0
-                    ? 'bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border-amber-500/40'
-                    : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border-neutral-700'
-                }`}
-                title="Import previous DTR export counts from Archived Duty Hours records"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingArchived ? 'animate-spin' : ''}`} />
-                <span className="sm:hidden">Sync</span>
-                <span className="hidden sm:inline">Sync Archived DTRs</span>
-                {unsyncedArchivedCount > 0 && (
-                  <span className="px-1.5 py-0.5 rounded bg-amber-950/90 border border-amber-400/50 text-amber-200 text-[10px] font-bold">
-                    +{unsyncedArchivedCount}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => exportStatsService.exportLedgerCSV()}
-                disabled={summary.dtrExportEvents === 0}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
-                title="Download exported DTR history as CSV"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Export DTR Ledger CSV</span>
-              </button>
+              {isMaster && !isViewOnly && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleSyncArchivedDtrs}
+                    disabled={isSyncingArchived}
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
+                      unsyncedArchivedCount > 0
+                        ? 'bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border-amber-500/40'
+                        : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border-neutral-700'
+                    }`}
+                    title="Import previous DTR export counts from Archived Duty Hours records"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncingArchived ? 'animate-spin' : ''}`} />
+                    <span className="sm:hidden">Sync</span>
+                    <span className="hidden sm:inline">Sync Archived DTRs</span>
+                    {unsyncedArchivedCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-950/90 border border-amber-400/50 text-amber-200 text-[10px] font-bold">
+                        +{unsyncedArchivedCount}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => exportStatsService.exportLedgerCSV()}
+                    disabled={summary.dtrExportEvents === 0}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
+                    title="Download exported DTR history as CSV"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Export DTR Ledger CSV</span>
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={onClose}
@@ -523,15 +531,17 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
                       <th className="py-3 px-3">Scope / Coverage</th>
                       <th className="py-3 px-3">Exported By &amp; Office</th>
                       <th className="py-3 px-3">Portal Session</th>
-                      <th className="py-3 px-3 text-center sticky right-0 z-10 bg-neutral-950 border-l border-neutral-800/80">
-                        Delete
-                      </th>
+                      {!isViewOnly && (
+                        <th className="py-3 px-3 text-center sticky right-0 z-10 bg-neutral-950 border-l border-neutral-800/80">
+                          Delete
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-800/60">
                     {filteredRecords.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="py-12 text-center text-neutral-500 font-mono text-xs">
+                        <td colSpan={isViewOnly ? 6 : 7} className="py-12 text-center text-neutral-500 font-mono text-xs">
                           {records.length === 0
                             ? 'No exported DTRs have been recorded yet. Individual Scholar DTRs, ZIP DTR bundles, and Archived DTRs will be counted here automatically.'
                             : 'No DTR export records match the active filter.'}
@@ -599,18 +609,20 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
                                 {rec.accountRole}
                               </div>
                             </td>
-                            <td className="py-3 px-3 text-center whitespace-nowrap sticky right-0 z-10 bg-neutral-950/95 group-hover:bg-neutral-900/95 border-l border-neutral-800/60 transition-colors">
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteRecord(rec)}
-                                disabled={deletingRecordId === rec.id}
-                                className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-red-950/40 hover:bg-red-600 text-red-400 hover:text-white border border-red-500/35 hover:border-red-400 transition-colors cursor-pointer disabled:opacity-40"
-                                title="Delete this export transaction (Superadmin only)"
-                                aria-label={`Delete export transaction ${rec.exportTitle}`}
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </td>
+                            {!isViewOnly && (
+                              <td className="py-3 px-3 text-center whitespace-nowrap sticky right-0 z-10 bg-neutral-950/95 group-hover:bg-neutral-900/95 border-l border-neutral-800/60 transition-colors">
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteRecord(rec)}
+                                  disabled={deletingRecordId === rec.id}
+                                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-red-950/40 hover:bg-red-600 text-red-400 hover:text-white border border-red-500/35 hover:border-red-400 transition-colors cursor-pointer disabled:opacity-40"
+                                  title="Delete this export transaction (Superadmin only)"
+                                  aria-label={`Delete export transaction ${rec.exportTitle}`}
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </td>
+                            )}
                           </tr>
                         );
                       })
@@ -639,7 +651,7 @@ export const ExportedShiftsModal: React.FC<ExportedShiftsModalProps> = ({ onClos
       </div>
 
       {/* Superadmin Delete Transaction Confirmation Dialog */}
-      {confirmDeleteRecord && (
+      {isMaster && !isViewOnly && confirmDeleteRecord && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150"
           onClick={() => {

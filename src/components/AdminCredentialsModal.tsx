@@ -86,6 +86,7 @@ export const AdminCredentialsModal: React.FC<AdminCredentialsModalProps> = ({
   initialTab = 'accounts',
 }) => {
   const isMaster = adminAuthService.isMasterAdmin();
+  const isViewOnly = adminAuthService.isViewOnly();
   const masterUsername = adminAuthService.getMasterUsername();
   const currentAccessAccount = adminAuthService.getCurrentAccessAccount();
 
@@ -492,7 +493,13 @@ export const AdminCredentialsModal: React.FC<AdminCredentialsModalProps> = ({
             }`}
           >
             <Users className="w-3.5 h-3.5" />
-            <span>{isMaster ? 'Account Access Credentials' : 'My Access Password'}</span>
+            <span>
+              {isMaster
+                ? 'Account Access Credentials'
+                : isViewOnly
+                ? 'View Only Access Status'
+                : 'My Access Password'}
+            </span>
             {isMaster && (
               <span className="px-1.5 py-0.5 rounded bg-black/30 text-[10px] font-bold">
                 {activeAccountsCount}/{accessAccounts.length}
@@ -531,10 +538,12 @@ export const AdminCredentialsModal: React.FC<AdminCredentialsModalProps> = ({
                 <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <div className="space-y-0.5">
                   <div className="font-bold text-emerald-300">
-                    Master Admin Login Isolation &amp; Scoped Access Active
+                    Master Admin Login Isolation &amp; Role Access Control Active
                   </div>
                   <p className="text-[11px] text-neutral-300 leading-relaxed">
-                    Accounts created here can <strong>only access Attendance Logs, Exporting Total Duty Hours, and adding new Scholar Roster entries</strong> (cannot delete existing scholars). They use isolated storage and per-account cooldowns, and will <strong>never affect</strong> Master Admin credentials (<code className="text-emerald-300 font-bold">{masterUsername}</code>).
+                    Create isolated credentials without affecting Master Admin login (<code className="text-emerald-300 font-bold">{masterUsername}</code>).{' '}
+                    <strong>Duty Officer / Staff Monitor / Co-Admin</strong> can manage Attendance Logs, Export Total Duty Hours, and add Scholar Roster entries (no delete).{' '}
+                    <strong className="text-purple-300">View Only</strong> credentials can inspect <strong>every system tab, analytics, audit logs, settings &amp; updates</strong> with <strong>zero actions</strong> (no create, edit, delete, or exports).
                   </p>
                 </div>
               </div>
@@ -617,9 +626,10 @@ export const AdminCredentialsModal: React.FC<AdminCredentialsModalProps> = ({
                           onChange={(e) => setAccRole(e.target.value as AccessAccountRole)}
                           className="w-full bg-neutral-900 border border-neutral-700 rounded-xl px-3 py-2 text-xs text-neutral-100 font-mono focus:outline-none focus:border-emerald-500 cursor-pointer"
                         >
-                          <option value="Duty Officer">Duty Officer</option>
-                          <option value="Staff Monitor">Staff Monitor</option>
-                          <option value="Co-Admin">Co-Admin</option>
+                          <option value="Duty Officer">Duty Officer (Attendance &amp; Reports)</option>
+                          <option value="Staff Monitor">Staff Monitor (Attendance &amp; Reports)</option>
+                          <option value="Co-Admin">Co-Admin (Attendance &amp; Reports)</option>
+                          <option value="View Only">View Only (All Views • Zero Actions)</option>
                         </select>
                       </div>
 
@@ -821,7 +831,13 @@ export const AdminCredentialsModal: React.FC<AdminCredentialsModalProps> = ({
                                 <code className="px-2 py-0.5 rounded bg-neutral-900 border border-neutral-700 text-[11px] font-mono text-emerald-300">
                                   @{acc.username}
                                 </code>
-                                <span className="px-2 py-0.5 rounded-md bg-cyan-950/60 border border-cyan-500/40 text-[10px] font-mono font-bold text-cyan-300">
+                                <span
+                                  className={`px-2 py-0.5 rounded-md border text-[10px] font-mono font-bold ${
+                                    acc.role === 'View Only'
+                                      ? 'bg-purple-950/60 border-purple-500/40 text-purple-300'
+                                      : 'bg-cyan-950/60 border-cyan-500/40 text-cyan-300'
+                                  }`}
+                                >
                                   {acc.role}
                                 </span>
                                 <span
@@ -952,9 +968,10 @@ export const AdminCredentialsModal: React.FC<AdminCredentialsModalProps> = ({
                                     }
                                     className="w-full bg-neutral-900 border border-neutral-700 rounded-lg px-2.5 py-1.5 text-xs text-neutral-100 font-mono focus:outline-none focus:border-emerald-500"
                                   >
-                                    <option value="Duty Officer">Duty Officer</option>
-                                    <option value="Staff Monitor">Staff Monitor</option>
-                                    <option value="Co-Admin">Co-Admin</option>
+                                    <option value="Duty Officer">Duty Officer (Attendance &amp; Reports)</option>
+                                    <option value="Staff Monitor">Staff Monitor (Attendance &amp; Reports)</option>
+                                    <option value="Co-Admin">Co-Admin (Attendance &amp; Reports)</option>
+                                    <option value="View Only">View Only (All Views • Zero Actions)</option>
                                   </select>
                                 </div>
                               </div>
@@ -1051,9 +1068,40 @@ export const AdminCredentialsModal: React.FC<AdminCredentialsModalProps> = ({
           )}
 
           {/* =========================================================
+              TAB 1 (VIEW ONLY USER): READ-ONLY ACCESS NOTICE
+             ========================================================= */}
+          {activeTab === 'accounts' && !isMaster && isViewOnly && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-purple-950/30 border border-purple-500/35 text-xs font-mono text-purple-200 flex items-start gap-3">
+                <Eye className="w-5 h-5 text-purple-400 shrink-0 mt-0.5" />
+                <div className="space-y-1.5">
+                  <div className="font-bold text-purple-300 text-sm">
+                    View Only Credential Active: @{adminAuthService.getUsername()}
+                  </div>
+                  <p className="text-[11px] text-neutral-300 leading-relaxed">
+                    This credential provides <strong>complete visibility across all system modules</strong> (Attendance Logs, Duty Hours Reports, Scholar Roster, Visual Analytics, Admin Security Logs, System Settings, Archived Hours, and System Updates) strictly in <strong>read-only inspection mode</strong>.
+                  </p>
+                  <p className="text-[11px] text-neutral-400 leading-relaxed">
+                    No actions can be performed on this account: adding, editing, deleting, archiving, exporting, printing, or changing passwords is disabled. Contact the Master Admin (<code className="text-emerald-300">{masterUsername}</code>) for password resets.
+                  </p>
+                </div>
+              </div>
+              <div className="pt-2 flex justify-end border-t border-neutral-800">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-mono text-xs cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* =========================================================
               TAB 1 (DELEGATED USER VIEW): UPDATE OWN ACCESS PASSWORD
              ========================================================= */}
-          {activeTab === 'accounts' && !isMaster && (
+          {activeTab === 'accounts' && !isMaster && !isViewOnly && (
             <form onSubmit={handleOwnPasswordSubmit} className="space-y-4">
               <div className="p-3.5 rounded-xl bg-cyan-950/30 border border-cyan-500/30 text-xs font-mono text-cyan-200 flex items-start gap-2.5">
                 <ShieldCheck className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />

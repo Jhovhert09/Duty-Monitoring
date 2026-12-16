@@ -179,13 +179,15 @@ class AdminLogService {
     this.notifyListeners();
 
     // Persist to Firestore in background
-    try {
-      for (const item of initial) {
-        const clean = cleanObjectForFirestore(item);
-        await setDoc(doc(db, COLLECTION_NAME, item.id), clean);
+    if (!adminAuthService.isViewOnly()) {
+      try {
+        for (const item of initial) {
+          const clean = cleanObjectForFirestore(item);
+          await setDoc(doc(db, COLLECTION_NAME, item.id), clean);
+        }
+      } catch (e) {
+        // ignore
       }
-    } catch (e) {
-      // ignore
     }
   }
 
@@ -267,6 +269,9 @@ class AdminLogService {
    * Clears admin logs from Firestore and cache
    */
   public async clearAllLogs(): Promise<void> {
+    if (!adminAuthService.isMasterAdmin() || adminAuthService.isViewOnly()) {
+      throw new Error('Action not permitted for View Only credentials.');
+    }
     const prev = [...this.logs];
     this.logs = [];
     this.saveToCache();
@@ -291,7 +296,7 @@ class AdminLogService {
    * Export all logs as a standard CSV
    */
   public exportCSV(): void {
-    if (this.logs.length === 0) return;
+    if (adminAuthService.isViewOnly() || this.logs.length === 0) return;
 
     const headers = [
       'Log ID',

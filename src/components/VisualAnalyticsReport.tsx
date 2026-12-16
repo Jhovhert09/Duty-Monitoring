@@ -41,6 +41,7 @@ interface VisualAnalyticsReportProps {
   scholars: Scholar[];
   logs: AttendanceLog[];
   privacyShield?: boolean;
+  readOnly?: boolean;
 }
 
 type PeriodFilter = '7days' | '14days' | '30days' | 'this-month' | 'semester' | 'all';
@@ -80,8 +81,11 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
   scholars,
   logs,
   privacyShield = false,
+  readOnly = false,
 }) => {
   const isMaster = adminAuthService.isMasterAdmin();
+  const isViewOnly = Boolean(readOnly) || adminAuthService.isViewOnly();
+  const canExportAnalytics = isMaster && !isViewOnly;
   const [period, setPeriod] = useState<PeriodFilter>('30days');
   const [affiliationFilter, setAffiliationFilter] = useState<AffiliationFilter>('all');
   const [includeArchivedHours, setIncludeArchivedHours] = useState<boolean>(true);
@@ -469,6 +473,7 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
 
   // Print Report Handler
   const handlePrint = () => {
+    if (isViewOnly) return;
     window.print();
   };
 
@@ -561,7 +566,7 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
   };
 
   const handleConfirmAnalyticsExport = async (exportMeta: ExportMetadata) => {
-    if (!pendingExport || !isMaster) return;
+    if (!pendingExport || !canExportAnalytics) return;
     setIsExportingAnalytics(true);
     try {
       const payload = buildAnalyticsExportPayload();
@@ -712,7 +717,7 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
           </button>
 
           {/* Superadmin Only: Export Overall Visual Analytics Reports */}
-          {isMaster && (
+          {canExportAnalytics && (
             <>
               <button
                 type="button"
@@ -746,15 +751,17 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
           )}
 
           {/* Print Button */}
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white transition-colors cursor-pointer flex items-center gap-1.5 print:hidden"
-            title="Print or Save Visual Analytics as PDF"
-          >
-            <Printer className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Print View</span>
-          </button>
+          {!isViewOnly && (
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white transition-colors cursor-pointer flex items-center gap-1.5 print:hidden"
+              title="Print or Save Visual Analytics as PDF"
+            >
+              <Printer className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Print View</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1314,7 +1321,7 @@ export const VisualAnalyticsReport: React.FC<VisualAnalyticsReportProps> = ({
       </div>
 
       {/* Superadmin Only: Pre-Export Verification Modal */}
-      {isMaster && (
+      {canExportAnalytics && (
         <ExportDetailsModal
           isOpen={pendingExport !== null}
           fileLabel={pendingExport?.label || ''}

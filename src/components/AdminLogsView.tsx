@@ -57,6 +57,7 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const isMasterAdmin = adminAuthService.isMasterAdmin();
+  const isViewOnly = adminAuthService.isViewOnly();
   const [totalExportedShifts, setTotalExportedShifts] = useState<number>(0);
   const [showExportedShiftsModal, setShowExportedShiftsModal] = useState<boolean>(false);
 
@@ -68,9 +69,9 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
     return () => unsub();
   }, []);
 
-  // Subscribe to cumulative exported shifts from the start (Master Admin only)
+  // Subscribe to cumulative exported shifts from the start (Master Admin & View Only)
   useEffect(() => {
-    if (!isMasterAdmin) {
+    if (!isMasterAdmin && !isViewOnly) {
       setTotalExportedShifts(0);
       setShowExportedShiftsModal(false);
       return;
@@ -79,7 +80,7 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
       setTotalExportedShifts(exportStatsService.computeSummary(records).totalExportedDtrs);
     });
     return () => unsub();
-  }, [isMasterAdmin]);
+  }, [isMasterAdmin, isViewOnly]);
 
   // Fetch current session device and location
   useEffect(() => {
@@ -99,6 +100,7 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
   };
 
   const handleRequestGps = async () => {
+    if (isViewOnly) return;
     setIsRequestingGps(true);
     setGpsNotice(null);
     try {
@@ -258,12 +260,12 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
 
         {/* Action Controls */}
         <div className="flex items-center gap-2 flex-wrap">
-          {isMasterAdmin && (
+          {(isMasterAdmin || isViewOnly) && (
             <button
               type="button"
               onClick={() => setShowExportedShiftsModal(true)}
               className="px-3.5 py-1.5 rounded-xl bg-purple-600/20 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/40 text-xs font-mono font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
-              title="Superadmin Only: View cumulative total of exported DTRs from the start and full DTR export ledger"
+              title="View cumulative total of exported DTRs from the start and full DTR export ledger"
             >
               <Layers className="w-3.5 h-3.5 text-purple-400" />
               <span>Total Exported DTR:</span>
@@ -284,35 +286,39 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
             <span>Refresh</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => adminLogService.exportCSV()}
-            disabled={logs.length === 0}
-            className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm disabled:opacity-50"
-            title="Download full admin audit trail as CSV spreadsheet"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
-          </button>
+          {!isViewOnly && (
+            <>
+              <button
+                type="button"
+                onClick={() => adminLogService.exportCSV()}
+                disabled={logs.length === 0}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm disabled:opacity-50"
+                title="Download full admin audit trail as CSV spreadsheet"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export CSV</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-            title="Print audit trail"
-          >
-            <Printer className="w-3.5 h-3.5 text-neutral-400" />
-            <span>Print View</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                title="Print audit trail"
+              >
+                <Printer className="w-3.5 h-3.5 text-neutral-400" />
+                <span>Print View</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setShowClearConfirm(true)}
-            className="p-1.5 rounded-xl bg-neutral-800 hover:bg-red-950/60 hover:text-red-400 text-neutral-400 transition-colors cursor-pointer"
-            title="Clear audit log history"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
+              <button
+                type="button"
+                onClick={() => setShowClearConfirm(true)}
+                className="p-1.5 rounded-xl bg-neutral-800 hover:bg-red-950/60 hover:text-red-400 text-neutral-400 transition-colors cursor-pointer"
+                title="Clear audit log history"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -408,15 +414,17 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={handleRequestGps}
-            disabled={isRequestingGps}
-            className="px-3 py-1 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer self-start md:self-auto"
-          >
-            <Navigation className={`w-3.5 h-3.5 ${isRequestingGps ? 'animate-spin text-emerald-400' : 'text-emerald-400'}`} />
-            <span>{isRequestingGps ? 'Locating...' : 'Verify GPS Coordinates'}</span>
-          </button>
+          {!isViewOnly && (
+            <button
+              type="button"
+              onClick={handleRequestGps}
+              disabled={isRequestingGps}
+              className="px-3 py-1 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer self-start md:self-auto"
+            >
+              <Navigation className={`w-3.5 h-3.5 ${isRequestingGps ? 'animate-spin text-emerald-400' : 'text-emerald-400'}`} />
+              <span>{isRequestingGps ? 'Locating...' : 'Verify GPS Coordinates'}</span>
+            </button>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs font-mono">
@@ -865,7 +873,7 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
       )}
 
       {/* Clear Logs Confirmation Modal */}
-      {showClearConfirm && (
+      {!isViewOnly && showClearConfirm && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <div className="bg-neutral-900 neon-border-amber rounded-3xl p-5 sm:p-6 max-w-md w-full max-h-[92dvh] overflow-y-auto shadow-2xl font-mono text-xs space-y-4">
             <div className="w-10 h-10 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-400 flex items-center justify-center">
@@ -902,8 +910,8 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ currentAdminUserna
         </div>
       )}
 
-      {/* Superadmin Cumulative Exported Shifts Ledger Modal */}
-      {isMasterAdmin && showExportedShiftsModal && (
+      {/* Cumulative Exported Shifts Ledger Modal */}
+      {(isMasterAdmin || isViewOnly) && showExportedShiftsModal && (
         <ExportedShiftsModal onClose={() => setShowExportedShiftsModal(false)} />
       )}
     </div>

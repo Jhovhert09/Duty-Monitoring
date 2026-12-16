@@ -32,6 +32,7 @@ import { collectAllSemesterOptions, compareSemesters } from '../services/setting
 import { maskStudentId } from '../utils/privacyHelper';
 import { ExportDetailsModal } from './ExportDetailsModal';
 import { exportStatsService } from '../services/exportStatsService';
+import { adminAuthService } from '../services/adminAuthService';
 
 interface ArchivedHoursRepositoryModalProps {
   scholars: Scholar[];
@@ -39,6 +40,7 @@ interface ArchivedHoursRepositoryModalProps {
   onRestoreSuccess?: () => void;
   onOpenArchiveModal?: (scholarId?: string) => void;
   onSetNewSemester?: (scholarId?: string) => void;
+  readOnly?: boolean;
 }
 
 export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModalProps> = ({
@@ -47,7 +49,9 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
   onRestoreSuccess,
   onOpenArchiveModal,
   onSetNewSemester,
+  readOnly = false,
 }) => {
+  const isReadOnly = Boolean(readOnly) || adminAuthService.isViewOnly();
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedScholarId, setSelectedScholarId] = useState<string | null>(null);
   const [affiliationFilter, setAffiliationFilter] = useState<'all' | 'Scholar' | 'Volunteer' | 'Intern' | 'Both'>('all');
@@ -128,6 +132,7 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
   const totalArchivedShifts = allArchivedSummaries.reduce((acc, curr) => acc + curr.totalArchivedShiftsCount, 0);
 
   const handleRestoreScholar = async (scholarId: string, scholarName: string, batchId?: string) => {
+    if (isReadOnly) return;
     setIsRestoring(true);
     setRestoringScholarId(scholarId);
     setNotice(null);
@@ -171,11 +176,12 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
   };
 
   const handleExportArchivedPDF = (summary: ScholarArchivedDutySummary) => {
+    if (isReadOnly) return;
     setPendingExportSummary(summary);
   };
 
   const handleConfirmArchivedPDFExport = async (exportMeta: ExportMetadata) => {
-    if (!pendingExportSummary) return;
+    if (!pendingExportSummary || isReadOnly) return;
     setIsExportingArchivedPdf(true);
     try {
       await pdfReportService.generateScholarIndividualReportPDF(
@@ -233,13 +239,18 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
               <Archive className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-sm font-bold text-neutral-100 font-mono tracking-wide uppercase">
                   Archived Duty Hours Repository
                 </h3>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-950 text-amber-300 border border-amber-500/40 font-bold">
                   Per-Person Registry
                 </span>
+                {isReadOnly && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-purple-950/80 text-purple-300 border border-purple-500/40 font-bold uppercase">
+                    Read-Only
+                  </span>
+                )}
               </div>
               <p className="text-[11px] text-neutral-400 font-mono">
                 Historical record of previous semesters &amp; rolled-over duty hours with start and last duty dates
@@ -248,7 +259,7 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
           </div>
 
           <div className="flex items-center gap-2">
-            {onOpenArchiveModal && (
+            {!isReadOnly && onOpenArchiveModal && (
               <button
                 type="button"
                 onClick={() => {
@@ -528,17 +539,19 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
                         <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-end gap-1.5">
                             {/* Download PDF Transcript */}
-                            <button
-                              type="button"
-                              onClick={() => handleExportArchivedPDF(summary)}
-                              title="Download official clearance transcript of archived hours (PDF)"
-                              className="p-1.5 rounded-lg bg-neutral-800 hover:bg-emerald-950 text-neutral-300 hover:text-emerald-300 border border-neutral-700 hover:border-emerald-500/40 transition-colors cursor-pointer"
-                            >
-                              <FileText className="w-3.5 h-3.5" />
-                            </button>
+                            {!isReadOnly && (
+                              <button
+                                type="button"
+                                onClick={() => handleExportArchivedPDF(summary)}
+                                title="Download official clearance transcript of archived hours (PDF)"
+                                className="p-1.5 rounded-lg bg-neutral-800 hover:bg-emerald-950 text-neutral-300 hover:text-emerald-300 border border-neutral-700 hover:border-emerald-500/40 transition-colors cursor-pointer"
+                              >
+                                <FileText className="w-3.5 h-3.5" />
+                              </button>
+                            )}
 
                             {/* Assign New Shift Semester */}
-                            {onSetNewSemester && (
+                            {!isReadOnly && onSetNewSemester && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -554,20 +567,22 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
                             )}
 
                             {/* Restore back to active duty */}
-                            <button
-                              type="button"
-                              onClick={() => handleRestoreScholar(summary.scholarId, summary.name)}
-                              disabled={isRestoring && restoringScholarId === summary.scholarId}
-                              title="Restore these archived hours back to active duty calculations"
-                              className="px-2.5 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                            >
-                              {isRestoring && restoringScholarId === summary.scholarId ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                              ) : (
-                                <RotateCcw className="w-3 h-3" />
-                              )}
-                              <span>Restore</span>
-                            </button>
+                            {!isReadOnly && (
+                              <button
+                                type="button"
+                                onClick={() => handleRestoreScholar(summary.scholarId, summary.name)}
+                                disabled={isRestoring && restoringScholarId === summary.scholarId}
+                                title="Restore these archived hours back to active duty calculations"
+                                className="px-2.5 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                {isRestoring && restoringScholarId === summary.scholarId ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <RotateCcw className="w-3 h-3" />
+                                )}
+                                <span>Restore</span>
+                              </button>
+                            )}
 
                             {/* View Itemized Breakdown */}
                             <button
@@ -604,7 +619,7 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
                     <h4 className="text-sm font-bold text-white font-sans flex items-center gap-2">
                       <span>{selectedSummary.name}</span>
                       <span className="text-xs font-mono text-neutral-400">
-                        ({selectedSummary.studentId})
+                        ({selectedSummary.confidential ? maskStudentId(selectedSummary.studentId, true) : selectedSummary.studentId})
                       </span>
                     </h4>
                     <p className="text-[11px] text-neutral-400 font-mono">
@@ -632,7 +647,7 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
                     </select>
                   )}
 
-                  {onSetNewSemester && (
+                  {!isReadOnly && onSetNewSemester && (
                     <button
                       type="button"
                       onClick={() => {
@@ -646,24 +661,28 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
                     </button>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => handleExportArchivedPDF(selectedSummary)}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    <span>Export Transcript (PDF)</span>
-                  </button>
+                  {!isReadOnly && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleExportArchivedPDF(selectedSummary)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>Export Transcript (PDF)</span>
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={() => handleRestoreScholar(selectedSummary.scholarId, selectedSummary.name, selectedBatchId)}
-                    disabled={isRestoring}
-                    className="px-3 py-1.5 rounded-xl bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Restore Hours</span>
-                  </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRestoreScholar(selectedSummary.scholarId, selectedSummary.name, selectedBatchId)}
+                        disabled={isRestoring}
+                        className="px-3 py-1.5 rounded-xl bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Restore Hours</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -753,17 +772,19 @@ export const ArchivedHoursRepositoryModal: React.FC<ArchivedHoursRepositoryModal
         </div>
       </div>
 
-      <ExportDetailsModal
-        isOpen={pendingExportSummary !== null}
-        fileLabel={
-          pendingExportSummary
-            ? `Archived Student DTR (PDF) — ${pendingExportSummary.name} (${pendingExportSummary.studentId})`
-            : ''
-        }
-        isExporting={isExportingArchivedPdf}
-        onConfirm={handleConfirmArchivedPDFExport}
-        onClose={() => setPendingExportSummary(null)}
-      />
+      {!isReadOnly && (
+        <ExportDetailsModal
+          isOpen={pendingExportSummary !== null}
+          fileLabel={
+            pendingExportSummary
+              ? `Archived Student DTR (PDF) — ${pendingExportSummary.name} (${pendingExportSummary.studentId})`
+              : ''
+          }
+          isExporting={isExportingArchivedPdf}
+          onConfirm={handleConfirmArchivedPDFExport}
+          onClose={() => setPendingExportSummary(null)}
+        />
+      )}
     </div>
   );
 };

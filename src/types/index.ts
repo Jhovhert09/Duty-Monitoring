@@ -250,7 +250,7 @@ export interface AdminCredentials {
   lockoutUntil?: string | null;
 }
 
-export type AccessAccountRole = 'Co-Admin' | 'Duty Officer' | 'Staff Monitor';
+export type AccessAccountRole = 'Co-Admin' | 'Duty Officer' | 'Staff Monitor' | 'View Only';
 
 export interface AdminAccessAccount {
   id: string;
